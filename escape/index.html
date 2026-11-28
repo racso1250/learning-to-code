@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>The Puzzle House</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>The Puzzle House</h1>
+    <p id="goal">Twenty-eight locked rooms. Thirty-seven puzzles. One front door</p>
+    <div class="screen">
+      <canvas id="game"></canvas>
+
+      <!-- Everything you see while you play -->
+      <div id="hud" hidden>
+        <p id="where"></p>
+        <div id="pockets"></div>
+        <div id="buttons">
+          <button id="notes-button">N: notebook</button>
+          <button id="hint-button">H: hint</button>
+        </div>
+        <div id="crosshair">+</div>
+        <p id="hint" hidden></p>
+      </div>
+      <p id="toast" hidden></p>
+
+      <!-- The close-up view of a puzzle, a note, or your notebook -->
+      <div id="panel" class="overlay" hidden></div>
+
+      <div id="won" class="overlay" hidden>
+        <h2 class="logo">You escaped!</h2>
+        <p id="won-text"></p>
+        <button id="won-close">Back to the start</button>
+      </div>
+
+      <div id="intro" class="overlay">
+        <h2 class="logo">The Puzzle House</h2>
+        <p>Your great-aunt, Captain Juniper Finch, sailed round the world three times and loved nothing better than a puzzle. She has left you her house. There is just one catch: every room is locked, and the only way to keep the house is to find your own way out of it.</p>
+        <p>Your name: <input id="your-name" type="text" maxlength="14" value="Explorer"></p>
+        <p class="keys">W, A, S, D: walk &nbsp; Mouse (click first) or arrow keys: look &nbsp; E or click: use what you are looking at<br>N: your notebook of clues &nbsp; H: a hint, if you are stuck &nbsp; Esc: close a puzzle</p>
+        <button id="continue" hidden>Continue</button>
+        <button id="start" class="big">Go in</button>
+      </div>
+    </div>
+    <p class="help">Look at everything: notes, paintings and posters are all clues, and whatever you read is kept in your notebook (N). The little cross in the middle turns yellow when you are looking at something you can use. Stuck? Press H for a hint, and H again for a bigger one. The game saves itself as you go. If it runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=1"></script>
+    <script src="scene.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>
