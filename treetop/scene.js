@@ -101,7 +101,7 @@ function forestAt(x, z) {
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r + 3) return 0;
   }
-  for (const nest of NESTS) {
+  for (const nest of NESTS.concat(PET_NESTS)) {
     if (gap(here, nest) < 6) return 0;
   }
   if (gap(here, MEADOW) < MEADOW.r * 0.85) return 0.05;
@@ -297,6 +297,7 @@ function wadeLine(angle) {
   finds.fish = [];
   for (let n = 0; n < FINDS.fish.count; n++) finds.fish.push({ x: 0, z: 0, y: -0.35, back: 0, angle: n * 0.7, speed: (n % 2 ? 1 : -1) * (0.05 + dice() * 0.05) });
   finds.egg = NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
+  for (const nest of PET_NESTS) finds[nest.egg] = [{ x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }];
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
   // Old crates in the ruins, and the training whistle on the ranger's desk
   finds.crate = [];
@@ -315,6 +316,10 @@ const FIND_LOOKS = {
   vine:  { shape: new THREE.CylinderGeometry(0.07, 0.05, 3.6, 5), colour: 0xa8e03a, each: 1 },
   fish:  { shape: new THREE.SphereGeometry(1, 8, 6), colour: 0xff8a3a, each: 1 },
   egg:   { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xf4ecd0, each: 1 },
+  compyEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8e8a0, each: 1, size: 0.6 },
+  galliEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8e0f0, each: 1, size: 1.1 },
+  paraEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xffc8e0, each: 1, size: 1.25 },
+  triEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8c0b0, each: 1, size: 1.4 },
   tooth: { shape: new THREE.ConeGeometry(0.28, 1.1, 6), colour: 0xfffbe8, each: 1 },
   crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
   whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
@@ -344,7 +349,10 @@ function drawFinds(type, now) {
       else if (type === "stone") helper.rotation.set(n, n * 2, 0), helper.position.y += 0.15;
       else if (type === "vine") helper.position.y += 2.2;
       else if (type === "fish") helper.rotation.set(0, -find.angle + (find.speed > 0 ? 0 : Math.PI), 0), helper.scale.set(0.16 * here, 0.2 * here, 0.55 * here);
-      else if (type === "egg") helper.scale.set(0.24 * here, 0.32 * here, 0.24 * here);
+      else if (type === "egg" || FIND_LOOKS[type].size) {
+        const s = FIND_LOOKS[type].size || 1;
+        helper.scale.set(0.24 * s * here, 0.32 * s * here, 0.24 * s * here);
+      }
       else if (type === "tooth") helper.rotation.set(0.3, 0, 0.4), helper.position.y += 0.5;
       else if (type === "crate") helper.rotation.set(0, n * 0.7, 0), helper.scale.set(1, find.back <= now ? 1 : 0.35, 1), helper.position.y += find.back <= now ? 0.35 : 0.12;
       else if (type === "whistle") helper.rotation.set(0, 0, Math.PI / 2);
@@ -368,7 +376,7 @@ function drawFinds(type, now) {
   bushes.frustumCulled = false;
   bushes.castShadow = true;
   scene.add(bushes);
-  for (const nest of NESTS) {
+  for (const nest of NESTS.concat(PET_NESTS)) {
     const g = new THREE.Group();
     g.position.set(nest.x, groundAt(nest.x, nest.z), nest.z);
     for (let n = 0; n < 12; n++) {

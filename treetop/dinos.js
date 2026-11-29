@@ -97,7 +97,14 @@ function noticeRange(d) {
 // Your grown-up raptors guard you. Is one of them near this spot?
 function guardNear(thing, far) {
   return dinos.find(function (d) {
-    return d.isPet && state.pets[d.pet] && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
+    return d.isPet && state.pets[d.pet] && ["raptor", "tri"].includes(state.pets[d.pet].kind) && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
+  });
+}
+
+// A grown-up pet of one kind, near a spot (if there is one)
+function petNear(kind, thing, far) {
+  return dinos.find(function (d) {
+    return d.isPet && state.pets[d.pet] && state.pets[d.pet].kind === kind && state.pets[d.pet].grow >= 1 && me.riding !== d.pet && gap(d, thing) < far;
   });
 }
 
@@ -143,7 +150,8 @@ function updateDinos(dt) {
     } else if (act === "calm") {
       roam(d, dt);
     } else if (act === "grumpy") {
-      if (reach && far < 7) {
+      if (reach && (far < 7 || (state.time < (d.angryUntil || 0) && far < 45))) {
+        if (state.time < (d.angryUntil || 0)) d.warn = 9;      // (you took its egg!)
         // It warns you first (a "?" over its head), and then it charges
         d.warn += dt;
         d.mood = d.warn > 1.5 || far < 4 ? "chase" : "warn";
@@ -212,6 +220,16 @@ function updateDinos(dt) {
         else if (lost) say("You kept still, and the T. rex lost sight of you.", 4);
         continue;
       }
+      const tri = petNear("tri", d, 22);
+      if (tri) {
+        // Your Triceratops charges, horns first. Even a T. rex backs off!
+        tri.goal = { x: d.x, z: d.z };
+        tri.goalUntil = state.time + 5;
+        scare(d, tri, 40);
+        soundGrowl();
+        say(state.pets[tri.pet].name + " lowers its horns and charges! The " + SPECIES[d.kind].name + " runs away!", 4);
+        continue;
+      }
       const guard = d.kind === "raptor" && guardNear(d, 16);
       if (guard) {
         // Your grown-up raptor sees it off
@@ -248,6 +266,11 @@ function updateDinos(dt) {
 }
 
 function startChase(d) {
+  const para = petNear("para", me, 40);
+  if (para && !me.up) {
+    sound(function () { playTone(0, 0.7, 260, 240, 0.25); playTone(0.8, 0.9, 260, 230, 0.25); });
+    say(state.pets[para.pet].name + " honks a warning! A " + SPECIES[d.kind].name + " is coming! RUN!", 4);
+  }
   d.mood = "chase";
   d.goal = null;
   d.chaseUntil = state.time + (d.kind === "rex" ? 24 : 30);
@@ -264,10 +287,14 @@ function startChase(d) {
 // state.pets is the list of your raptors: { name, grow, fedAt, skill, trainedAt, fetchAt }.
 // Each one also has a dinosaur on the island, with isPet set and "pet" saying which one it is.
 function addPets() {
+  let raptors = 0;
   state.pets.forEach(function (p, n) {
+    // Raptors take turns at the four raptor colours. Other kinds have a look of their own.
+    const look = p.kind === "raptor" ? (raptors % 4 ? "pet" + (raptors % 4) : "pet") : "pet" + p.kind;
+    if (p.kind === "raptor") raptors++;
     if (dinos.some(function (d) { return d.isPet && d.pet === n; })) return;
     const foot = homeSpot("foot");
-    dinos.push({ kind: n ? "pet" + n : "pet", isPet: true, pet: n, herd: { walk: 3, run: 9.5, act: "pet" }, x: foot.x + 2 + n, z: foot.z + 2, y: 0, yaw: 0, mood: "roam", goal: null, wait: 0, stun: 0, fleeUntil: 0, moving: 0, model: null, sign: null, id: 999 + n });
+    dinos.push({ kind: look, isPet: true, pet: n, herd: { walk: 3, run: 9.5, act: "pet" }, x: foot.x + 2 + n, z: foot.z + 2, y: 0, yaw: 0, mood: "roam", goal: null, wait: 0, stun: 0, fleeUntil: 0, moving: 0, model: null, sign: null, id: 999 + n });
   });
 }
 
@@ -279,6 +306,24 @@ function updatePet(d, dt) {
   const p = state.pets[d.pet];
   d.hop = 0;
   if (d.course !== undefined) return runCourse(d, p, dt);
+  if (me.riding === d.pet) {
+    // You are riding it: it goes wherever you go
+    d.x = me.x;
+    d.z = me.z;
+    d.yaw = me.yaw;
+    d.moving = me.moving ? (me.running ? 11 : 7) : 0;
+    return;
+  }
+  // A grown-up Compsognathus sniffs out berries for you
+  if (p.kind === "compy" && p.grow >= 1 && !me.up && !state.stay && gap(d, me) < 14) {
+    if (!p.fetchAt) p.fetchAt = state.time + 30;
+    else if (state.time > p.fetchAt) {
+      p.fetchAt = state.time + 35 + Math.random() * 15;
+      give("berry", 2);
+      soundPick();
+      say(p.name + " scampers back with two berries in its mouth!", 3);
+    }
+  }
   if (d.goal) {
     // Seeing off a dinosaur
     if (stepTo(d, d.goal.x, d.goal.z, d.herd.run, dt) < 3 || gap(d, me) > 50 || state.time > (d.goalUntil || 0)) d.goal = null;
@@ -297,8 +342,9 @@ function updatePet(d, dt) {
   }
   if (state.stay) return;
   const base = me.up ? homeSpot("foot") : me;
-  const slot = d.pet * 1.57 + 2.3;
-  const to = { x: base.x + Math.cos(slot) * 2.6, z: base.z + Math.sin(slot) * 2.6 };
+  const slot = d.pet * 0.785 + 2.3;
+  const away = 2.2 + SPECIES[d.kind].size * 0.45;           // (big pets walk a bit further off)
+  const to = { x: base.x + Math.cos(slot) * away, z: base.z + Math.sin(slot) * away };
   const far = gap(d, to);
   if (far > 60) {
     // Left far behind: it catches up in a flash

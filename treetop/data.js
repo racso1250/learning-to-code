@@ -11,6 +11,13 @@ const MEADOW = { x: -135, z: 15, r: 62, name: "Sunny Meadow" };
 const WOODS = { x: 105, z: -125, r: 55, name: "Raptor Woods" };
 const RIDGE = { x: -45, z: -170, r: 70, name: "Rex Ridge" };
 const NESTS = [{ x: 96, z: -118 }, { x: 128, z: -140 }, { x: 108, z: -160 }];
+// Other dinosaurs' nests. Each has one egg, which you can take home and hatch into a pet.
+const PET_NESTS = [
+  { kind: "compy", egg: "compyEgg", x: 30, z: 72 },
+  { kind: "galli", egg: "galliEgg", x: -120, z: 42 },
+  { kind: "para", egg: "paraEgg", x: -108, z: -8 },
+  { kind: "tri", egg: "triEgg", x: -168, z: -42 },
+];
 
 // ----- Old buildings, left to fall down long ago -----
 // Each wall is a box { x0, z0, x1, z1, h } measured from the middle of the ruin. You can't walk
@@ -143,12 +150,17 @@ const ROWS = [
   ["pet1", "your raptor", "R", 3, 0x4aa84a, 0xe0f0c0, 0xff8a2a, "feathers"],
   ["pet2", "your raptor", "R", 3, 0x8a5ac8, 0xe8dcf8, 0xffd23a, "feathers"],
   ["pet3", "your raptor", "R", 3, 0xd84a3a, 0xf8e0c8, 0x2a2a2a, "feathers"],
+  // Your other kinds of pet: brighter than wild ones, and the big ones are a smaller sort
+  ["petcompy", "your Compsognathus", "R", 1.3, 0xffd23a, 0xfff4c0, 0x4aa84a, ""],
+  ["petgalli", "your Gallimimus", "O", 4.2, 0x4ac8d8, 0xe8f8f8, 0x2a6a8a, ""],
+  ["petpara", "your Parasaurolophus", "H", 5, 0xff8ac8, 0xfff0f8, 0x8a3a9a, "tube"],
+  ["pettri", "your Triceratops", "C", 4.6, 0x6a8ad8, 0xe0e8f8, 0xf4ecd8, "frill horns3"],
   // Pterosaurs fly, so they are built by a builder of their own (makeFlyer in scene.js)
   ["ptero", "Pteranodon", "F", 3, 0x8a7a6a, 0xd8ccb8, 0xd8442e, ""],
 ];
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero"].includes(row[0]) || row[0].indexOf("pet") === 0 ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -185,6 +197,10 @@ const ITEMS = {
   scrap: { name: "Scrap metal" },
   whistle: { name: "Training whistle" },
   flare: { name: "Flares" },
+  compyEgg: { name: "Compy egg" },
+  galliEgg: { name: "Gallimimus egg" },
+  paraEgg: { name: "Parasaurolophus egg" },
+  triEgg: { name: "Triceratops egg" },
 };
 
 // Things lying about the island for you to pick up: how many there are, and how many seconds until they grow back
@@ -198,6 +214,10 @@ const FINDS = {
   tooth: { count: 1, back: 99999, gives: 1, word: "Pick up the giant tooth" },
   crate: { count: 7, back: 420, gives: 1, word: "Search the old crate" },
   whistle: { count: 1, back: 99999, gives: 1, word: "Pick up the old whistle" },
+  compyEgg: { count: 1, back: 500, gives: 1, word: "Take the Compsognathus egg" },
+  galliEgg: { count: 1, back: 500, gives: 1, word: "Take the Gallimimus egg" },
+  paraEgg: { count: 1, back: 500, gives: 1, word: "Take the Parasaurolophus egg" },
+  triEgg: { count: 1, back: 500, gives: 1, word: "Take the Triceratops egg" },
 };
 
 // ----- Things you can make at your workbench -----
@@ -217,7 +237,26 @@ const MAKES = {
   bridge:  { name: "Rope bridge and hatchery", type: "part", needs: { wood: 10, vine: 4, rope: 3 }, what: "A bridge to the next tree, and a deck with three more nest boxes. Raise a whole pack of raptors!" },
   scarer:  { name: "Bird scarer", type: "part", needs: { wood: 3, vine: 2, scrap: 3 }, what: "Shiny spinning blades on your roof. Pterosaurs leave your treehouse alone" },
 };
-const MAX_PETS = 4;
+const MAX_PETS = 8;
+
+// The kinds of pet you can hatch. "egg" is what you carry home, "eats" is what babies eat,
+// and "power" is what a grown-up one does for you.
+const PET_KINDS = {
+  raptor: { name: "raptor", egg: "egg", eats: ["fish", "meal", "egg", "berry"], names: ["Pip", "Scamper", "Nibbles", "Dash", "Fang", "Zip", "Claw", "Swift"],
+    power: "It guards you from Compsognathus and raptors, and it can learn tricks in a training yard" },
+  compy: { name: "Compsognathus", egg: "compyEgg", eats: ["fish", "meal", "egg", "berry"], names: ["Peanut", "Tiny", "Button", "Squeak"],
+    power: "It sniffs out berries and brings them to you" },
+  galli: { name: "Gallimimus", egg: "galliEgg", eats: ["berry"], names: ["Zoom", "Sprint", "Breeze", "Rocket"],
+    power: "You can ride it! Press E beside it to climb on. It runs faster than any raptor" },
+  para: { name: "Parasaurolophus", egg: "paraEgg", eats: ["berry"], names: ["Toot", "Honker", "Melody", "Bugle"],
+    power: "It hears hunters coming and honks a warning, and while it is with you your map shows where they are" },
+  tri: { name: "Triceratops", egg: "triEgg", eats: ["berry"], names: ["Tank", "Boulder", "Horns", "Brick"],
+    power: "Your bodyguard: it charges at any hunter that comes for you, even the T. rex" },
+};
+const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg"];
+function eggKind(egg) {
+  return Object.keys(PET_KINDS).find(function (kind) { return PET_KINDS[kind].egg === egg; });
+}
 
 // What your raptors learn in the training yard, one trick at a time
 const TRICKS = [
@@ -267,5 +306,6 @@ const GOALS = [
   "Build the Raptor training yard, and train your raptor there (press E at the post by the yard's gate)",
   "Build the Rope bridge and hatchery, and raise a second raptor",
   "Build the Bird scarer, so pterosaurs leave your treehouse alone",
+  "Take an egg from another dinosaur's nest (look in the meadow and the forest) and hatch a new kind of pet",
   "Live on the island for 7 nights",
 ];
