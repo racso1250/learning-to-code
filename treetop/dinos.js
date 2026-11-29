@@ -122,6 +122,21 @@ function updateDinos(dt) {
       continue;
     }
     const reach = !me.up && !me.out;                    // can it get at you at all?
+    // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
+    const lure = flareNear(d, act === "hunter" ? 55 : 14);
+    if (lure && act === "hunter") {
+      d.mood = "lured";
+      d.goal = null;
+      const near = d.kind === "rex" ? 7 : 3.5;
+      const slot = d.id * 1.3;
+      if (stepTo(d, lure.x + Math.cos(slot) * near, lure.z + Math.sin(slot) * near, d.herd.run * 0.8, dt) < 0.5) stepTo(d, lure.x, lure.z, 0.01, dt);
+      continue;
+    }
+    if (lure && (act === "thief" || act === "spitter" || act === "shy")) {
+      scare(d, lure, 6);
+      continue;
+    }
+    if (d.mood === "lured") d.mood = "roam";
     if (act === "shy") {
       if (reach && far < 11) scare(d, me, 3);
       else roam(d, dt);
@@ -354,8 +369,9 @@ function makeFlyers() {
   pteroAt = state.time + 90;
 }
 
+// Can the pterosaurs see you (and get at you)? Not under thick trees, and not close to a burning flare.
 function inTheOpen() {
-  return me.up || forestAt(me.x, me.z) < 0.3;
+  return (me.up || forestAt(me.x, me.z) < 0.3) && !flareNear(me, 18);
 }
 
 function scareFlyer(f, seconds) {
@@ -408,7 +424,8 @@ function updateFlyers(dt) {
     } else if (f.mode === "dive") {
       if (!inTheOpen() || safeUp) {
         scareFlyer(f, 6);
-        if (!inTheOpen()) say("The pterosaur can't see you under the trees.", 3);
+        if (flareNear(me, 18)) say("The pterosaur swerves away from the flare!", 3);
+        else if (!inTheOpen()) say("The pterosaur can't see you under the trees.", 3);
         continue;
       }
       const far = flyTo(f, me.x, me.y - 0.35, me.z, 19, dt);
@@ -511,7 +528,7 @@ function poseDinos(t) {
     const angry = d.mood === "chase" && d.herd.act !== "thief";
     m.head.rotation.x = d.mood === "roam" && !d.moving && d.id % 2 && SPECIES[d.kind].diet === "plants" ? -0.45 + Math.sin(t * 3 + d.id) * 0.06 : 0;
     if (m.jaw) m.jaw.rotation.x = angry ? -0.4 - Math.sin(t * 6) * 0.15 : -0.05;
-    const sign = angry ? "hunt" : d.mood === "warn" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
+    const sign = angry ? "hunt" : d.mood === "warn" || d.mood === "lured" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
     if (sign) {
       d.sign.visible = true;
       d.sign.material = SIGNS[sign];

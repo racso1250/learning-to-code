@@ -713,16 +713,120 @@ function jab() {
   }
 }
 
+// ===== 6b. Flares =====
+// X throws a flare the way you are looking. It flies in a curve, lands, and burns bright red.
+// (dinos.js makes hunters go and stare at a burning flare, and small creatures keep away from it.)
+const flares = [];             // { x, y, z, vx, vy, vz, landed, until, slot }
+const FLARE_TIME = 25;
+// Three flares can burn at once. Their lights are made now, at the start, because adding
+// new lights in the middle of the game makes everything stop for a moment.
+const flareKit = [0, 1, 2].map(function () {
+  const g = new THREE.Group();
+  piece(g, new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), paint(0xd8242e), 0, 0.05, 0).rotation.z = 1.2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xff3a2a, depthWrite: false, transparent: true }));
+  glow.scale.setScalar(2.6);
+  glow.position.y = 0.25;
+  g.add(glow);
+  const sparks = [];
+  for (let n = 0; n < 5; n++) sparks.push(piece(g, new THREE.BoxGeometry(0.06, 0.06, 0.06), bright(n % 2 ? 0xffe14a : 0xff7a2a), 0, 0.3, 0));
+  const light = new THREE.PointLight(0xff3a2a, 0, 36);
+  light.position.y = 0.8;
+  g.add(light);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, glow: glow, sparks: sparks, light: light };
+});
+
+function throwFlare() {
+  if (!state.bag.flare) return say("You have no flares. Make some at your workbench.", 3);
+  state.bag.flare--;
+  // Use the free slot, or the one that has been burning longest
+  const used = flares.map(function (f) { return f.slot; });
+  let slot = [0, 1, 2].find(function (n) { return !used.includes(n); });
+  if (slot === undefined) {
+    flares.sort(function (a, b) { return a.until - b.until; });
+    slot = flares.shift().slot;
+  }
+  const ahead = Math.cos(me.pitch);
+  flares.push({
+    x: me.x, y: me.y - 0.2, z: me.z,
+    vx: -Math.sin(me.yaw) * ahead * 13, vy: Math.sin(me.pitch) * 13 + 4, vz: -Math.cos(me.yaw) * ahead * 13,
+    landed: false, until: state.time + FLARE_TIME, slot: slot,
+  });
+  sound(function () { playNoise(0, 0.6, 2500, 900, 0.15); });
+  if (!state.flared) say("Fssssss! The flare lands and burns bright red. Hunters will go and look at it instead of you.", 6);
+  state.flared = true;
+}
+
+function updateFlares(dt) {
+  for (let n = flares.length - 1; n >= 0; n--) {
+    const f = flares[n];
+    if (!f.landed) {
+      f.vy -= 14 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.z += f.vz * dt;
+      const floor = groundAt(f.x, f.z);
+      // It lands on the treehouse floor if it comes down there
+      const onDeck = Math.hypot(f.x - HOME.x, f.z - HOME.z) < DECK_R && f.y > homeY + DECK - 0.5 && f.y < homeY + DECK + 0.3 && f.vy < 0;
+      if (onDeck || f.y < Math.max(floor, 0) + 0.05) {
+        if (!onDeck && floor < -0.2) {
+          say("The flare fizzles out in the water.", 2);
+          flares.splice(n, 1);
+          continue;
+        }
+        f.landed = true;
+        f.y = onDeck ? homeY + DECK : floor;
+        f.until = state.time + FLARE_TIME;
+      }
+    }
+    if (state.time > f.until) flares.splice(n, 1);
+  }
+}
+
+// The nearest burning flare to a spot, if there is one closer than "far"
+function flareNear(thing, far) {
+  let best = null;
+  for (const f of flares) {
+    if (!f.landed) continue;
+    const d = Math.hypot(f.x - thing.x, f.z - thing.z);
+    if (d < far) {
+      best = f;
+      far = d;
+    }
+  }
+  return best;
+}
+
+function drawFlares() {
+  flareKit.forEach(function (kit, n) {
+    const f = flares.find(function (one) { return one.slot === n; });
+    kit.group.visible = !!f;
+    kit.light.intensity = 0;
+    if (!f) return;
+    kit.group.position.set(f.x, f.y, f.z);
+    const left = f.until - state.time;
+    const strength = f.landed ? Math.min(1, left / 3) : 0.6;       // (it fades out at the very end)
+    kit.light.intensity = (1.6 + Math.sin(wall * 23 + n) * 0.3) * strength;
+    kit.glow.scale.setScalar((2.2 + Math.sin(wall * 17 + n) * 0.4) * Math.max(0.3, strength));
+    kit.sparks.forEach(function (spark, m) {
+      const t = (wall * 2.5 + m * 0.37) % 1;
+      spark.visible = f.landed && strength > 0.2;
+      spark.position.set(Math.cos(m * 2.4) * t * 0.6, 0.3 + t * 1.2 - t * t * 1.1, Math.sin(m * 2.4) * t * 0.6);
+    });
+  });
+}
+
 // ===== 7. Making things at your workbench =====
 function drawMake() {
   let html = "";
   for (const id in MAKES) {
     const item = MAKES[id];
-    const have = item.type === "tool" ? state.tools[id] : state.built[id];
+    const have = item.type === "kit" ? false : item.type === "tool" ? state.tools[id] : state.built[id];
     const needs = Object.keys(item.needs).map(function (type) {
       return '<span class="' + (state.bag[type] >= item.needs[type] ? "got" : "need") + '">' + ITEMS[type].name + " " + item.needs[type] + "</span>";
     }).join(", ");
-    html += '<button data-make="' + id + '"' + (have || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + needs) + "</button>";
+    html += '<button data-make="' + id + '"' + (have || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + needs) + "</button>";
   }
   el("make-list").innerHTML = html;
 }
@@ -743,6 +847,14 @@ function make(id) {
   const item = MAKES[id];
   if (!item || !canPay(item.needs) || state.tools[id] || state.built[id]) return soundNo();
   for (const type in item.needs) state.bag[type] -= item.needs[type];
+  if (item.type === "kit") {
+    for (const type in item.gives) give(type, item.gives[type]);
+    soundMake();
+    drawMake();
+    say("You made " + item.gives.flare + " flares! Press X to throw one.", 4);
+    save();
+    return;
+  }
   if (item.type === "tool") state.tools[id] = true;
   else state.built[id] = true;
   rebuildHome();
@@ -846,6 +958,7 @@ function tick(dt) {
   me.out = state.time < state.safeUntil;
   updateDinos(dt);
   updateFlyers(dt);
+  updateFlares(dt);
 
   // Fish swim round the lake
   for (const fish of finds.fish) {
@@ -982,6 +1095,7 @@ function drawHud() {
   if (foodCount()) tools.push("Q: eat");
   if (state.tools.spear) tools.push("Space: spear");
   if (state.tools.torch) tools.push("T: torch" + (state.lit ? " (lit)" : ""));
+  if (state.bag.flare) tools.push("X: flare (" + state.bag.flare + ")");
   if (state.built.horn) tools.push("H: horn" + (state.time < state.hornAt ? " (wait)" : ""));
   if (state.pets.some(function (p) { return p.skill >= 1; })) tools.push("R: " + (state.stay ? "call your raptors" : "raptors stay"));
   if (state.pets.some(function (p) { return p.skill >= 3; })) tools.push("G: go get them");
@@ -1086,6 +1200,7 @@ function draw(dt) {
   }
   drawFinds("fish", state.time);
   poseDinos(wall);
+  drawFlares();
   drawHud();
 }
 
@@ -1144,6 +1259,7 @@ function begin(saved) {
   }
   dinos.length = 0;
   spits.length = 0;
+  flares.length = 0;
   makeDinos();
   addPets();
   makeFlyers();
@@ -1197,6 +1313,7 @@ window.addEventListener("keydown", function (e) {
   else if (e.code === "KeyQ") eat();
   else if (e.code === "KeyH") blowHorn();
   else if (e.code === "KeyR") toggleStay();
+  else if (e.code === "KeyX") throwFlare();
   else if (e.code === "KeyG") sendPack();
   else if (e.code === "KeyT") {
     if (!state.tools.torch) return say("You have no torch. Make one at your workbench.", 3);
@@ -1308,6 +1425,7 @@ if (testing) {
   closeDesigner();
   window.TT = {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
+    flares: flares, throwFlare: throwFlare, flareNear: flareNear,
     trainRaptor: trainRaptor, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },

@@ -184,6 +184,7 @@ const ITEMS = {
   rope:  { name: "Old rope" },
   scrap: { name: "Scrap metal" },
   whistle: { name: "Training whistle" },
+  flare: { name: "Flares" },
 };
 
 // Things lying about the island for you to pick up: how many there are, and how many seconds until they grow back
@@ -204,6 +205,8 @@ const FINDS = {
 const MAKES = {
   axe:     { name: "Stone axe", type: "tool", needs: { stick: 2, stone: 2, vine: 1 }, what: "Chop down trees for wood (press E at a tree)" },
   spear:   { name: "Spear", type: "tool", needs: { stick: 2, stone: 1, vine: 2 }, what: "Jab at dinosaurs with Space, and spear fish in the lake" },
+  // A "kit" can be made again and again: each time it puts things in your bag
+  flares:  { name: "Flares (makes 3)", type: "kit", gives: { flare: 3 }, needs: { stick: 1, vine: 2, stone: 1 }, what: "Press X to throw one. It burns bright red for 25 seconds. Hunters go to look at it instead of chasing you, and small dinosaurs and pterosaurs keep away" },
   torch:   { name: "Torch", type: "tool", needs: { stick: 1, vine: 1, wood: 1 }, what: "Press T to light it. Little dinosaurs are scared of fire" },
   fire:    { name: "Cooking fire", type: "part", needs: { stone: 4, wood: 3 }, what: "Cooks fish and eggs into big meals" },
   lookout: { name: "Lookout", type: "part", needs: { wood: 8, vine: 4 }, what: "A crow's nest high in the tree. Your map shows every dinosaur" },
