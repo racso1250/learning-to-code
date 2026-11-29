@@ -12,6 +12,63 @@ const WOODS = { x: 105, z: -125, r: 55, name: "Raptor Woods" };
 const RIDGE = { x: -45, z: -170, r: 70, name: "Rex Ridge" };
 const NESTS = [{ x: 96, z: -118 }, { x: 128, z: -140 }, { x: 108, z: -160 }];
 
+// ----- Old buildings, left to fall down long ago -----
+// Each wall is a box { x0, z0, x1, z1, h } measured from the middle of the ruin. You can't walk
+// through walls (or through "blocks", like the old truck), but you can walk in through the doorways.
+// "crates" are old boxes to search, and "whistle" is where the training whistle lies.
+function ruinRoom(walls, cx, cz, wide, deep, door, high) {
+  const x0 = cx - wide / 2, x1 = cx + wide / 2, z0 = cz - deep / 2, z1 = cz + deep / 2, t = 0.2;
+  const side = function (ax, az, bx, bz, hasDoor) {
+    // A wall from (ax, az) to (bx, bz). A doorway leaves a gap 1.8 metres wide in the middle.
+    const along = ax === bx ? "z" : "x";
+    const lo = along === "x" ? Math.min(ax, bx) : Math.min(az, bz);
+    const hi = along === "x" ? Math.max(ax, bx) : Math.max(az, bz);
+    const mid = (lo + hi) / 2;
+    const parts = hasDoor ? [[lo, mid - 0.9], [mid + 0.9, hi]] : [[lo, hi]];
+    for (const part of parts) {
+      if (along === "x") walls.push({ x0: part[0] - t, z0: az - t, x1: part[1] + t, z1: az + t, h: high });
+      else walls.push({ x0: ax - t, z0: part[0] - t, x1: ax + t, z1: part[1] + t, h: high });
+    }
+  };
+  side(x0, z0, x1, z0, door === "n");
+  side(x0, z1, x1, z1, door === "s");
+  side(x0, z0, x0, z1, door === "w");
+  side(x1, z0, x1, z1, door === "e");
+}
+const RUINS = [
+  { id: "ranger", name: "Old Ranger Station", x: -100, z: 105, r: 16, walls: [], blocks: [{ x0: -8.1, z0: 4.6, x1: -5.9, z1: 9.2, h: 1.6 }],
+    crates: [[-3.5, -1.8], [3.8, 1.6], [9, -5.6]], whistle: [0.5, -2.6] },
+  { id: "tower", name: "Fallen Watchtower", x: 65, z: 50, r: 13, walls: [], blocks: [{ x0: 3.6, z0: 2.2, x1: 7.4, z1: 5.8, h: 2.8 }, { x0: 2.3, z0: -3.7, x1: 2.9, z1: -3.1, h: 6 }, { x0: 5.1, z0: -3.7, x1: 5.7, z1: -3.1, h: 6 }, { x0: 2.3, z0: -0.9, x1: 2.9, z1: -0.3, h: 2 }, { x0: 5.1, z0: -0.9, x1: 5.7, z1: -0.3, h: 2.5 }],
+    crates: [[-4.6, 0.8], [1.6, 3.6]] },
+  { id: "boat", name: "Old Boathouse", x: 96, z: 167, r: 13, walls: [], blocks: [{ x0: -1.6, z0: 5.2, x1: 1.6, z1: 10.2, h: 1.2 }],
+    crates: [[-2.8, -1], [2.6, 1.4]] },
+];
+ruinRoom(RUINS[0].walls, 0, 0, 11, 7, "s", 2.6);
+ruinRoom(RUINS[0].walls, 9, -5.25, 4.5, 4, "w", 2.2);
+ruinRoom(RUINS[1].walls, -4, 0, 5, 4.5, "e", 2.2);
+ruinRoom(RUINS[2].walls, 0, 0, 9, 6, "n", 2.4);
+// Every wall and block on the island, in world positions (so the game can quickly check if a spot is free)
+const BLOCKS = [];
+for (const ruin of RUINS) {
+  for (const b of ruin.walls.concat(ruin.blocks)) BLOCKS.push({ x0: ruin.x + b.x0, z0: ruin.z + b.z0, x1: ruin.x + b.x1, z1: ruin.z + b.z1 });
+}
+// Is there a wall here? ("pad" is how fat the thing walking is)
+function blockedAt(x, z, pad) {
+  for (const b of BLOCKS) {
+    if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) return true;
+  }
+  return false;
+}
+
+// ----- The parts of your treehouse that reach out from the tree -----
+const LOOK_UP = 32;            // how far the lookout is above the treehouse floor (right at the top of the tree, above the leaves)
+const LOOK_R = 3.2;            // how far the lookout's floor reaches from the middle of the trunk
+const ANNEX = { a: -2.0, far: 13, r: 3.4 };      // the hatchery deck in the next tree: which way, how far, how big
+ANNEX.x = Math.cos(ANNEX.a) * ANNEX.far;
+ANNEX.z = Math.sin(ANNEX.a) * ANNEX.far;
+const YARD = { x: 4, z: 13, r: 5.2 };            // the raptor training yard, on the ground
+YARD.gate = Math.atan2(-YARD.z, -YARD.x);        // its gate faces your tree
+
 function seeded(seed) {
   let s = seed >>> 0;
   return function () {
@@ -59,6 +116,9 @@ function groundAt(x, z) {
 function placeAt(x, z) {
   const here = { x: x, z: z };
   if (gap(here, HOME) < 24) return "Home Glade";
+  for (const ruin of RUINS) {
+    if (gap(here, ruin) < ruin.r) return ruin.name;
+  }
   for (const place of [LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
     if (gap(here, place) < place.r) return place.name;
   }
@@ -79,10 +139,16 @@ const ROWS = [
   ["raptor", "Velociraptor", "R", 3.4, 0x8a5a3a, 0xe0c8a0, 0x2a2a2a, "feathers"],
   ["rex", "Tyrannosaurus rex", "T", 12.5, 0x6a4a3a, 0xd8b890, 0x3a2a1a, ""],
   ["pet", "your raptor", "R", 3, 0x3a9ad8, 0xd8ecf8, 0xffd23a, "feathers"],
+  // (Your second, third and fourth raptors each have their own colours)
+  ["pet1", "your raptor", "R", 3, 0x4aa84a, 0xe0f0c0, 0xff8a2a, "feathers"],
+  ["pet2", "your raptor", "R", 3, 0x8a5ac8, 0xe8dcf8, 0xffd23a, "feathers"],
+  ["pet3", "your raptor", "R", 3, 0xd84a3a, 0xf8e0c8, 0x2a2a2a, "feathers"],
+  // Pterosaurs fly, so they are built by a builder of their own (makeFlyer in scene.js)
+  ["ptero", "Pteranodon", "F", 3, 0x8a7a6a, 0xd8ccb8, 0xd8442e, ""],
 ];
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "pet"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero"].includes(row[0]) || row[0].indexOf("pet") === 0 ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -115,6 +181,9 @@ const ITEMS = {
   vine:  { name: "Vines" },
   wood:  { name: "Wood" },
   tooth: { name: "Giant tooth" },
+  rope:  { name: "Old rope" },
+  scrap: { name: "Scrap metal" },
+  whistle: { name: "Training whistle" },
 };
 
 // Things lying about the island for you to pick up: how many there are, and how many seconds until they grow back
@@ -126,6 +195,8 @@ const FINDS = {
   fish:  { count: 9, back: 120, gives: 1, word: "Spear the fish" },
   egg:   { count: 3, back: 500, gives: 1, word: "Take the egg" },
   tooth: { count: 1, back: 99999, gives: 1, word: "Pick up the giant tooth" },
+  crate: { count: 7, back: 420, gives: 1, word: "Search the old crate" },
+  whistle: { count: 1, back: 99999, gives: 1, word: "Pick up the old whistle" },
 };
 
 // ----- Things you can make at your workbench -----
@@ -138,7 +209,20 @@ const MAKES = {
   lookout: { name: "Lookout", type: "part", needs: { wood: 8, vine: 4 }, what: "A crow's nest high in the tree. Your map shows every dinosaur" },
   nest:    { name: "Nest box", type: "part", needs: { wood: 6, vine: 4, berry: 6 }, what: "Put a raptor egg in it to hatch a pet of your own" },
   horn:    { name: "Great horn", type: "part", needs: { wood: 6, vine: 3, tooth: 1 }, what: "Press H anywhere to blow it. Every hunter nearby runs away" },
+  // Extensions: bigger new parts that reach out from your tree
+  yard:    { name: "Raptor training yard", type: "part", needs: { wood: 8, stone: 4, rope: 2, scrap: 2, whistle: 1 }, what: "A fenced yard at the foot of your tree. Train your grown-up raptors there to learn new tricks" },
+  bridge:  { name: "Rope bridge and hatchery", type: "part", needs: { wood: 10, vine: 4, rope: 3 }, what: "A bridge to the next tree, and a deck with three more nest boxes. Raise a whole pack of raptors!" },
+  scarer:  { name: "Bird scarer", type: "part", needs: { wood: 3, vine: 2, scrap: 3 }, what: "Shiny spinning blades on your roof. Pterosaurs leave your treehouse alone" },
 };
+const MAX_PETS = 4;
+
+// What your raptors learn in the training yard, one trick at a time
+const TRICKS = [
+  "",
+  "STAY. Press R to tell your raptors to stay where they are, and R again to call them back",
+  "FETCH. It brings you sticks, stones, vines and berries that it finds",
+  "GO GET THEM. Press G to send your trained raptors after the nearest dangerous dinosaur (or pterosaur)",
+];
 
 // ----- The treehouse designer -----
 const PAINTS = [
@@ -171,10 +255,14 @@ const GOALS = [
   "Make a Spear at your workbench",
   "Get home before it is dark, and sleep in your hammock",
   "Build the Cooking fire. Spear a fish in Mirror Lake (east) and cook it",
-  "Build the Lookout, so your map shows where the dinosaurs are",
+  "Build the Lookout, then climb up to it: press E at the ladder on the tree trunk, inside your hut",
   "Take an egg from a nest in the Raptor Woods (north-east). Be careful: the raptors will not like it!",
   "Build the Nest box and put the egg in it. It hatches the next morning",
   "Feed your baby raptor (press E beside it) until it is fully grown",
   "Find the giant tooth on Rex Ridge (north) and build the Great horn",
+  "Explore the Old Ranger Station (south-west of your tree). Search its crates, and find the old training whistle",
+  "Build the Raptor training yard, and train your raptor there (press E at the post by the yard's gate)",
+  "Build the Rope bridge and hatchery, and raise a second raptor",
+  "Build the Bird scarer, so pterosaurs leave your treehouse alone",
   "Live on the island for 7 nights",
 ];

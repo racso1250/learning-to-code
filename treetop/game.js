@@ -21,7 +21,10 @@ function freshState() {
     built: {},               // the parts you have built on to the treehouse
     lit: false,              // is your torch burning?
     nestEgg: false,          // is there an egg in the nest box?
-    pet: null,               // your raptor: { name, grow, fedAt }
+    hatchery: 0,             // how many eggs are in the hatchery's three nest boxes
+    pets: [],                // your raptors: { name, grow, fedAt, skill, trainedAt, fetchAt }
+    stay: false,             // have you told your raptors to stay?
+    climbed: false,          // have you been up to the lookout?
     cooked: 0,
     chopped: [],             // the trees you have cut down
     back: {},                // when each berry bush, stick and so on comes back
@@ -34,7 +37,7 @@ function freshState() {
 
 let state = freshState();
 const homeY = groundAt(HOME.x, HOME.z);
-const me = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, up: true, out: false, sneak: false, moving: false, running: false, still: 0, stamina: 1 };
+const me = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, up: true, high: false, out: false, sneak: false, moving: false, running: false, still: 0, stamina: 1 };
 let mode = "intro";          // intro, design, play, make, card, name or won
 let near = null;             // what E would do right now: { text, act }
 let locked = false;          // is the mouse steering the camera?
@@ -50,6 +53,8 @@ let lastCheck = 0;
 let stepAt = 0;
 let spin = 0.6;              // which way the camera looks at the treehouse while you design it
 let redesign = false;        // true when you came to the designer from your workbench
+let zoom = false;            // looking through the telescope?
+let packReady = 0;           // when you can send your raptors off again
 const keys = {};
 
 function timeOfDay() {
@@ -79,6 +84,8 @@ function soundRoar() { sound(function () { playNoise(0, 1.4, 400, 60, 0.5); play
 function soundHurt() { sound(function () { playTone(0, 0.2, 300, 120, 0.25); }); }
 function soundSpit() { sound(function () { playNoise(0, 0.15, 2500, 900, 0.15); }); }
 function soundThud() { sound(function () { playTone(0, 0.25, 70, 40, 0.35); }); }
+function soundScreech() { sound(function () { playTone(0, 0.5, 1800, 900, 0.18); playNoise(0, 0.4, 3000, 1500, 0.1); }); }
+function soundWhistle() { sound(function () { playTone(0, 0.15, 1500, 1500, 0.15); playTone(0.18, 0.3, 1500, 2100, 0.15); }); }
 function soundHorn() { sound(function () { playTone(0, 1.4, 110, 150, 0.4); playTone(0, 1.4, 165, 220, 0.25); }); }
 
 const el = function (id) { return document.getElementById(id); };
@@ -111,7 +118,7 @@ function closeCard() {
 let homeModel = null;
 function rebuildHome() {
   if (homeModel) scene.remove(homeModel);
-  homeModel = makeTreehouse(state.design, state.built, state.nestEgg);
+  homeModel = makeTreehouse(state.design, state.built, state.nestEgg, state.hatchery);
   homeModel.position.set(HOME.x, homeY, HOME.z);
   scene.add(homeModel);
 }
@@ -168,6 +175,40 @@ function deckFree(x, z) {
   return doorway || Math.abs(wallFar - HUT[state.design.shape]) > 0.38;
 }
 
+// The rope bridge and the hatchery deck in the next tree (if you have built them)
+function bridgeFree(x, z) {
+  if (!state.built.bridge) return false;
+  const ux = Math.cos(ANNEX.a), uz = Math.sin(ANNEX.a);
+  const along = x * ux + z * uz;
+  const side = -x * uz + z * ux;
+  if (along > DECK_R - 0.8 && along < ANNEX.far - ANNEX.r + 0.6 && Math.abs(side) < 0.45) return true;
+  const far = Math.hypot(x - ANNEX.x, z - ANNEX.z);
+  return far > 1.1 && far < ANNEX.r - 0.4;
+}
+
+// Up on the lookout: a ring of floor round the trunk
+function lookoutFree(x, z) {
+  const far = Math.hypot(x, z);
+  return far > 1.05 && far < LOOK_R - 0.45;
+}
+
+// Down on the ground: old walls, and the training yard's fence (you go in through its gate)
+function groundFree(x, z) {
+  if (blockedAt(x, z, 0.35)) return false;
+  if (state.built.yard) {
+    const dx = x - (HOME.x + YARD.x);
+    const dz = z - (HOME.z + YARD.z);
+    const far = Math.hypot(dx, dz);
+    if (far < 0.75) return false;
+    if (Math.abs(far - YARD.r) < 0.4) {
+      let turn = Math.atan2(dz, dx) - YARD.gate;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) > 0.26) return false;
+    }
+  }
+  return true;
+}
+
 // ===== 4. Moving about =====
 function canWalk(x, z) {
   return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
@@ -185,6 +226,7 @@ function moveMe(dt) {
   if (me.running) me.stamina = Math.max(0, me.stamina - dt / 9);
   else me.stamina = Math.min(1, me.stamina + dt / (me.moving ? 9 : 4));
   const eyes = me.sneak ? 1.15 : 1.7;
+  if (me.moving) zoom = false;
   if (me.moving) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     const speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
@@ -192,13 +234,15 @@ function moveMe(dt) {
     const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed * dt;
     const z = me.z + (-Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side) / long * speed * dt;
     if (me.up) {
-      if (deckFree(x - HOME.x, me.z - HOME.z)) me.x = x;
-      if (deckFree(me.x - HOME.x, z - HOME.z)) me.z = z;
+      const free = me.high ? lookoutFree : function (dx, dz) { return deckFree(dx, dz) || bridgeFree(dx, dz); };
+      if (free(x - HOME.x, me.z - HOME.z)) me.x = x;
+      if (free(me.x - HOME.x, z - HOME.z)) me.z = z;
     } else {
-      if (canWalk(x, me.z)) me.x = x;
-      if (canWalk(me.x, z)) me.z = z;
-      // Tree trunks are solid: slide round them. (So is the giant trunk of your own tree.)
+      if (canWalk(x, me.z) && groundFree(x, me.z)) me.x = x;
+      if (canWalk(me.x, z) && groundFree(me.x, z)) me.z = z;
+      // Tree trunks are solid: slide round them. (So is the giant trunk of your own tree, and the hatchery's tree.)
       const solid = treesNear(me.x, me.z).concat([{ x: HOME.x, z: HOME.z, r: 2.1 }]);
+      if (state.built.bridge) solid.push({ x: HOME.x + ANNEX.x, z: HOME.z + ANNEX.z, r: 1 });
       for (const tree of solid) {
         const dx = me.x - tree.x;
         const dz = me.z - tree.z;
@@ -215,7 +259,7 @@ function moveMe(dt) {
       }
     }
   }
-  me.y = (me.up ? homeY + DECK : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
+  me.y = (me.up ? homeY + DECK + (me.high ? LOOK_UP : 0) : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
 }
 
 // ===== 5. Your bag, eating, and getting hurt =====
@@ -254,7 +298,9 @@ function stealFood(d) {
   if (!type) return;
   state.bag[type]--;
   soundNo();
-  say("A Compsognathus stole " + (type === "berry" ? "a berry" : type === "meal" ? "a meal" : type === "egg" ? "an egg" : "a fish") + " from your bag! A torch or a spear keeps them away.", 4);
+  const what = type === "berry" ? "a berry" : type === "meal" ? "a meal" : type === "egg" ? "an egg" : "a fish";
+  if (d.kind === "compy") say("A Compsognathus stole " + what + " from your bag! A torch or a spear keeps them away.", 4);
+  else say("The " + SPECIES[d.kind].name + " grabbed " + what + " from your bag!", 4);
 }
 
 function hurt(amount, from, text) {
@@ -266,7 +312,7 @@ function hurt(amount, from, text) {
   shake = Math.max(shake, 0.5);
   soundHurt();
   if (text) say(text, 3);
-  if (from) {
+  if (from && !me.up) {
     // Knocked back, away from whatever hit you
     const far = Math.max(0.1, gap(me, from));
     const x = me.x + (me.x - from.x) / far * 2.5;
@@ -289,12 +335,16 @@ function faint(from) {
   state.blind = 0;
   goHome();
   for (const d of dinos) d.mood = "roam";
+  for (const f of flyers) scareFlyer(f, 3);
+  pteroAt = state.time + 90;
   showCard((from ? "The " + SPECIES[from.kind].name + " was too much for you." : "You were too hungry to go on.") + " Everything goes dark...\n\nYou wake up in your hammock the next morning. You dropped half of the things in your bag on the way home.", save);
 }
 
 // Put you in the treehouse, standing in the doorway
 function goHome() {
   me.up = true;
+  me.high = false;
+  zoom = false;
   me.x = HOME.x;
   me.z = HOME.z + HUT[state.design.shape] - 0.9;
   me.yaw = Math.PI;
@@ -306,6 +356,22 @@ function take(type, find) {
   const rule = FINDS[type];
   if (type === "fish" && !state.tools.spear) return say("The fish are too quick to catch by hand. You need a spear.", 3);
   find.back = state.time + rule.back;
+  if (type === "crate") {
+    // An old crate has a bit of rope and some scrap metal in it
+    give("rope", 1);
+    give("scrap", 1);
+    drawFinds(type, state.time);
+    soundChop();
+    say("You prise the crate open. Old rope +1, scrap metal +1", 3);
+    return;
+  }
+  if (type === "whistle") {
+    give("whistle", 1);
+    drawFinds(type, state.time);
+    soundWhistle();
+    say("An old training whistle! Somebody once trained animals here. Build a Raptor training yard at your workbench.", 7);
+    return;
+  }
   give(type, rule.gives);
   drawFinds(type, state.time);
   soundPick();
@@ -353,18 +419,93 @@ function cook() {
   say("Sizzle! You cooked " + count + " meal" + (count > 1 ? "s" : "") + ". Press Q to eat.", 4);
 }
 
-function petHungry() {
-  return !!state.pet && state.pet.grow < 1 && state.time - state.pet.fedAt > 40;
+// A baby raptor gets hungry a while after each meal. (Grown-ups find their own food.)
+function petHungry(p) {
+  return !!p && p.grow < 1 && state.time - p.fedAt > 40;
 }
 
-function feedPet() {
+function feedPet(p) {
   const type = ["fish", "meal", "egg", "berry"].find(function (one) { return state.bag[one] > 0; });
-  if (!type) return say(state.pet.name + " is hungry, but you have no food to give.", 3);
+  if (!type) return say(p.name + " is hungry, but you have no food to give.", 3);
   state.bag[type]--;
-  state.pet.grow = Math.min(1, state.pet.grow + 0.2);
-  state.pet.fedAt = state.time;
+  p.grow = Math.min(1, p.grow + 0.2);
+  p.fedAt = state.time;
   soundEat();
-  say(state.pet.grow >= 1 ? state.pet.name + " is fully grown! It will guard you from Compsognathus and raptors now." : state.pet.name + " gobbles it up and grows a little.", 4);
+  say(p.grow >= 1 ? p.name + " is fully grown! It will guard you from Compsognathus and raptors now. Take it to a training yard to teach it tricks." : p.name + " gobbles it up and grows a little.", 5);
+}
+
+// How many raptors you have, counting the eggs that have not hatched yet
+function raptorCount() {
+  return state.pets.length + (state.nestEgg ? 1 : 0) + state.hatchery;
+}
+
+// The training yard: E at the post sends a grown-up raptor round the course (it costs a treat)
+function trainRaptor() {
+  const post = { x: HOME.x + yardPost().x, z: HOME.z + yardPost().z };
+  const running = dinos.find(function (d) { return d.isPet && d.course !== undefined; });
+  if (running) return say("Wait for " + state.pets[running.pet].name + " to finish the course.", 3);
+  if (!state.pets.length) return say("You have no raptor to train yet. Hatch one in your nest box.", 4);
+  const here = dinos.filter(function (d) { return d.isPet && gap(d, post) < 20; });
+  const grown = here.filter(function (d) { return state.pets[d.pet].grow >= 1; });
+  if (!grown.length) return say(here.length ? "Only grown-up raptors can be trained. Keep feeding your baby raptor." : "Bring your raptor here to train it." + (state.stay ? " (You told it to stay: press R to call it.)" : ""), 4);
+  const learners = grown.filter(function (d) { return state.pets[d.pet].skill < TRICKS.length - 1; });
+  if (!learners.length) return say("Your raptors here know every trick there is!", 3);
+  const fresh = learners.filter(function (d) { return state.time - state.pets[d.pet].trainedAt > 60; });
+  if (!fresh.length) return say(state.pets[learners[0].pet].name + " is puffed out after training. Let it rest for a minute.", 3);
+  const treat = ["meal", "fish", "egg", "berry"].find(function (one) { return state.bag[one] > 0; });
+  if (!treat) return say("Training is hungry work! You need some food to give as a treat.", 4);
+  state.bag[treat]--;
+  const d = fresh[0];
+  d.course = -1;
+  d.goal = null;
+  soundWhistle();
+  say("You blow the whistle and hold up a treat. " + state.pets[d.pet].name + " races off round the course!", 5);
+}
+
+// R: tell your raptors to stay, or call them back (once one has learnt STAY)
+function toggleStay() {
+  if (!state.pets.some(function (p) { return p.skill >= 1; })) return say("Teach a raptor to STAY in the training yard first.", 3);
+  state.stay = !state.stay;
+  soundWhistle();
+  say(state.stay ? "\"Stay!\" Your raptors sit and wait right where they are." : "\"Here!\" Your raptors come running.", 3);
+}
+
+// G: send your fully trained raptors after the nearest dangerous creature
+function sendPack() {
+  const pack = dinos.filter(function (d) { return d.isPet && state.pets[d.pet].skill >= 3 && state.pets[d.pet].grow >= 1 && d.course === undefined; });
+  if (!pack.length) return say("Teach a raptor all three tricks in the training yard first.", 3);
+  if (state.time < packReady) return say("Your raptors are getting their breath back.", 2);
+  const names = pack.map(function (d) { return state.pets[d.pet].name; }).join(" and ");
+  const diving = flyers.find(function (f) { return (f.mode === "dive" || f.mode === "climb") && gap(f, me) < 35; });
+  if (diving) {
+    scareFlyer(diving, 15);
+    packReady = state.time + 15;
+    soundGrowl();
+    return say("Go get them! " + names + " leap and snap, and the pterosaur flees!", 4);
+  }
+  let target = null;
+  let best = 45;
+  let rexNear = false;
+  for (const d of dinos) {
+    if (d.isPet || !["hunter", "spitter", "grumpy", "thief"].includes(d.herd.act)) continue;
+    const far = gap(d, me);
+    if (far > best || state.time < d.fleeUntil) continue;
+    if (d.kind === "rex" && pack.length < 3) {
+      rexNear = true;
+      continue;
+    }
+    target = d;
+    best = far;
+  }
+  if (!target) return say(rexNear ? "Your raptors won't go near the T. rex. Not unless there are three of them!" : "There is nothing dangerous nearby.", 3);
+  packReady = state.time + 15;
+  for (const d of pack) {
+    d.goal = { x: target.x, z: target.z };
+    d.goalUntil = state.time + 7;
+  }
+  scare(target, pack[0], 40);
+  soundGrowl();
+  say("Go get them! " + names + " chase" + (pack.length > 1 ? "" : "s") + " the " + SPECIES[target.kind].name + " away!", 4);
 }
 
 function blowHorn() {
@@ -373,13 +514,19 @@ function blowHorn() {
   state.hornAt = state.time + 60;
   soundHorn();
   let count = 0;
+  for (const f of flyers) {
+    if (gap(f, me) < 150 && f.mode !== "flee") {
+      scareFlyer(f, 30);
+      count++;
+    }
+  }
   for (const d of dinos) {
     if ((d.herd.act === "hunter" || d.herd.act === "spitter") && gap(d, me) < 110) {
       scare(d, me, 30);
       count++;
     }
   }
-  say(count ? "HOOOOONK! " + count + " dinosaur" + (count > 1 ? "s run" : " runs") + " for the hills." : "HOOOOONK! The sound rolls across the island.", 4);
+  say(count ? "HOOOOONK! " + count + " creature" + (count > 1 ? "s run" : " runs") + " (and fly) for the hills." : "HOOOOONK! The sound rolls across the island.", 4);
 }
 
 // Work out what E would do right now: the nearest thing you can use
@@ -393,7 +540,51 @@ function findNear() {
     }
   }
   const tod = timeOfDay();
+  if (me.high) {
+    offer(gap(me, homeSpot("lookoutTop")), 1.4, "Climb down to your treehouse", function () {
+      me.high = false;
+      zoom = false;
+      const foot = homeSpot("climb");
+      me.x = foot.x;
+      me.z = foot.z;
+      me.yaw = 0;
+    });
+    offer(gap(me, homeSpot("scope")), 1.5, zoom ? "Stop looking through the telescope" : "Look through the telescope", function () {
+      zoom = !zoom;
+      if (zoom) {
+        state.scoped = true;
+        say("Through the telescope you can see right across the island. Turn to look around. Move to stop.", 5);
+      }
+    });
+    return best;
+  }
   if (me.up) {
+    if (state.built.lookout) {
+      offer(gap(me, homeSpot("climb")), 1.4, "Climb up to the lookout", function () {
+        me.high = true;
+        const top = homeSpot("lookoutTop");
+        me.x = top.x;
+        me.z = top.z;
+        me.yaw = Math.PI;
+        if (!state.climbed) say("Up and up the ladder, through the roof and the leaves, and out on to the very top of the tree! Press E at the telescope to see far away.", 8);
+        state.climbed = true;
+        sound(function () { playNoise(0, 0.3, 600, 300, 0.1); });
+        checkGoals();
+      });
+    }
+    if (state.built.bridge) {
+      for (let n = 0; n < 3; n++) {
+        const spot = hatchSpot(n);
+        offer(gap(me, { x: HOME.x + spot.x, z: HOME.z + spot.z }), 1.5, n < state.hatchery ? "This egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The hatchery (you have " + MAX_PETS + " raptors: that's plenty!)" : state.bag.egg ? "Put an egg in the hatchery" : "A hatchery nest box (it needs a raptor egg)", function () {
+          if (n < state.hatchery || raptorCount() >= MAX_PETS || !state.bag.egg) return;
+          state.bag.egg--;
+          state.hatchery++;
+          rebuildHome();
+          soundMake();
+          say("The egg is snug in the hatchery. It will hatch in the morning.", 4);
+        });
+      }
+    }
     offer(gap(me, homeSpot("top")), 1.5, "Climb down", function () {
       me.up = false;
       const foot = homeSpot("foot");
@@ -417,9 +608,9 @@ function findNear() {
     });
     offer(gap(me, homeSpot("bench")), 1.6, "Use your workbench", openMake);
     if (state.built.fire) offer(gap(me, homeSpot("fire")), 1.9, "Cook your fish and eggs", cook);
-    if (state.built.nest && !state.pet) {
-      offer(gap(me, homeSpot("nest")), 1.9, state.nestEgg ? "The egg will hatch in the morning" : state.bag.egg ? "Put an egg in the nest box" : "The nest box (it needs a raptor egg)", function () {
-        if (state.nestEgg || !state.bag.egg) return;
+    if (state.built.nest) {
+      offer(gap(me, homeSpot("nest")), 1.9, state.nestEgg ? "The egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The nest box (you have " + MAX_PETS + " raptors: that's plenty!)" : state.bag.egg ? "Put an egg in the nest box" : "The nest box (it needs a raptor egg)", function () {
+        if (state.nestEgg || !state.bag.egg || raptorCount() >= MAX_PETS) return;
         state.bag.egg--;
         state.nestEgg = true;
         rebuildHome();
@@ -442,8 +633,14 @@ function findNear() {
       say("Wheeeee!", 2);
     });
   }
-  const pet = dinos.find(function (d) { return d.kind === "pet"; });
-  if (pet && petHungry()) offer(gap(me, pet) - 2.6, 1.6, "Feed " + state.pet.name, feedPet);     // (your pet comes first)
+  for (const d of dinos) {
+    // (Your hungry raptors come first)
+    if (d.isPet && petHungry(state.pets[d.pet])) offer(gap(me, d) - 2.6, 1.6, "Feed " + state.pets[d.pet].name, function () { feedPet(state.pets[d.pet]); });
+  }
+  if (state.built.yard) {
+    const post = yardPost();
+    offer(gap(me, { x: HOME.x + post.x, z: HOME.z + post.z }) - 0.5, 1.6, "Train your raptor (it costs a treat)", trainRaptor);
+  }
   for (const type in finds) {
     for (const find of finds[type]) {
       if (find.back > state.time) continue;
@@ -469,10 +666,21 @@ function jab() {
   jabReady = state.time + 0.45;
   jabAt = wall;
   sound(function () { playNoise(0, 0.08, 2000, 800, 0.12); });
+  // A pterosaur swooping close by?
+  for (const f of flyers) {
+    let turn = Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) < 4 && (Math.abs(turn) < 1.1 || gap(f, me) < 1.2) && f.mode !== "flee") {
+      scareFlyer(f, 15);
+      soundScreech();
+      say("Got it! The pterosaur screeches and flaps away.", 3);
+      return;
+    }
+  }
   let hit = null;
   let hitFar = 99;
   for (const d of dinos) {
-    if (d.kind === "pet") continue;
+    if (d.isPet) continue;
     const far = gap(d, me) - SPECIES[d.kind].size * 0.22;
     let turn = Math.atan2(-(d.x - me.x), -(d.z - me.z)) - me.yaw;
     while (turn > Math.PI) turn -= Math.PI * 2;
@@ -555,11 +763,15 @@ function goalDone(n) {
   if (n === 4) return !!state.tools.spear;
   if (n === 5) return state.slept > 0;
   if (n === 6) return !!state.built.fire && state.cooked > 0;
-  if (n === 7) return !!state.built.lookout;
+  if (n === 7) return !!state.built.lookout && state.climbed;
   if (n === 8) return got.egg > 0;
-  if (n === 9) return !!state.built.nest && (state.nestEgg || !!state.pet);
-  if (n === 10) return !!state.pet && state.pet.grow >= 1;
+  if (n === 9) return !!state.built.nest && (state.nestEgg || state.pets.length > 0);
+  if (n === 10) return state.pets.some(function (p) { return p.grow >= 1; });
   if (n === 11) return !!state.built.horn;
+  if (n === 12) return got.whistle > 0;
+  if (n === 13) return !!state.built.yard && state.pets.some(function (p) { return p.skill >= 1; });
+  if (n === 14) return !!state.built.bridge && state.pets.length >= 2;
+  if (n === 15) return !!state.built.scarer;
   return state.nights >= 7;
 }
 
@@ -577,7 +789,7 @@ function checkGoals() {
     state.won = true;
     sound(playJingle);
     save();
-    el("won-text").textContent = "You have lived on Treetop Island for " + state.nights + " nights. " + state.design.name + " has a fire, a lookout, a nest box and a great horn, and " + (state.pet ? state.pet.name : "your raptor") + " is fully grown. The island is your home now, dinosaurs and all!";
+    el("won-text").textContent = "You have lived on Treetop Island for " + state.nights + " nights. " + state.design.name + " has a fire, a lookout, a great horn, a hatchery, a bird scarer and a training yard, and your pack of " + state.pets.length + " raptors (" + state.pets.map(function (p) { return p.name; }).join(", ") + ") follows you everywhere. The island is your home now, dinosaurs and all!";
     el("won").hidden = false;
     mode = "won";
     if (document.exitPointerLock) document.exitPointerLock();
@@ -590,18 +802,30 @@ function checkGoals() {
 function newDay(day) {
   state.day = day;
   state.nights++;
-  if (state.nestEgg) {
-    // The egg hatches!
+  const eggs = (state.nestEgg ? 1 : 0) + state.hatchery;
+  if (eggs) {
+    // The eggs hatch!
     state.nestEgg = false;
-    state.pet = { name: "Pip", grow: 0, fedAt: -999 };
+    state.hatchery = 0;
+    for (let n = 0; n < eggs && state.pets.length < MAX_PETS; n++) state.pets.push({ name: "", grow: 0, fedAt: -999, skill: 0, trainedAt: -999, fetchAt: 0 });
     rebuildHome();
-    addPet();
+    addPets();
     sound(playJingle);
-    mode = "name";
-    el("name").hidden = false;
-    el("pet-name").value = "";
-    if (document.exitPointerLock) document.exitPointerLock();
+    askName();
   }
+}
+
+// Each new baby raptor needs a name. (If two hatch at once, you are asked twice.)
+const NAMES = ["Pip", "Scamper", "Nibbles", "Dash"];
+function askName() {
+  const n = state.pets.findIndex(function (p) { return !p.name; });
+  if (n < 0) return;
+  mode = "name";
+  el("name").hidden = false;
+  el("name-text").textContent = n === 0 ? "The egg in your nest box has cracked open, and a baby raptor is blinking up at you. What will you call it?" : "Another egg has hatched! Raptor number " + (n + 1) + " is blinking up at you. What will you call this one?";
+  el("pet-name").value = "";
+  el("pet-name").placeholder = NAMES[n];
+  if (document.exitPointerLock) document.exitPointerLock();
 }
 
 // How far you can wade into the lake, in 64 directions. (The fish swim just inside that line.)
@@ -621,6 +845,7 @@ function tick(dt) {
   moveMe(dt);
   me.out = state.time < state.safeUntil;
   updateDinos(dt);
+  updateFlyers(dt);
 
   // Fish swim round the lake
   for (const fish of finds.fish) {
@@ -700,6 +925,18 @@ mapBase.width = mapBase.height = 150;
     pen.fillStyle = "#fff";
     pen.fillText(place.name.split(" ")[1], place.x / 4 + 75, place.z / 4 + 78);
   }
+  // The old buildings: a grey square, and a name
+  for (const ruin of RUINS) {
+    pen.fillStyle = "#000";
+    pen.fillRect(ruin.x / 4 + 72, ruin.z / 4 + 72, 6, 6);
+    pen.fillStyle = "#c8c4b8";
+    pen.fillRect(ruin.x / 4 + 73, ruin.z / 4 + 73, 4, 4);
+    const word = ruin.name.split(" ").pop();
+    pen.fillStyle = "#000";
+    pen.fillText(word, ruin.x / 4 + 76, ruin.z / 4 + 69);
+    pen.fillStyle = "#e8e4d8";
+    pen.fillText(word, ruin.x / 4 + 75, ruin.z / 4 + 68);
+  }
 })();
 
 function drawMap() {
@@ -713,8 +950,9 @@ function drawMap() {
   dot(HOME, "#ffd23a", 5);
   // The lookout lets you see every dinosaur: red for hunters, orange for spitters, pale for the rest
   if (state.built.lookout) {
+    for (const f of flyers) dot(f, "#d88aff", 3);
     for (const d of dinos) {
-      if (d.kind === "pet") dot(d, "#4ac8ff", 3);
+      if (d.isPet) dot(d, "#4ac8ff", 3);
       else dot(d, d.herd.act === "hunter" ? "#ff2a1a" : d.herd.act === "spitter" ? "#ff9a2a" : "#d8f0c0", d.kind === "rex" ? 5 : d.herd.act === "hunter" ? 3 : 2);
     }
   }
@@ -734,7 +972,7 @@ function drawHud() {
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + part + " · " + (me.up ? state.design.name : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + part + " · " + (me.high ? "The lookout" : me.up ? state.design.name : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -745,6 +983,8 @@ function drawHud() {
   if (state.tools.spear) tools.push("Space: spear");
   if (state.tools.torch) tools.push("T: torch" + (state.lit ? " (lit)" : ""));
   if (state.built.horn) tools.push("H: horn" + (state.time < state.hornAt ? " (wait)" : ""));
+  if (state.pets.some(function (p) { return p.skill >= 1; })) tools.push("R: " + (state.stay ? "call your raptors" : "raptors stay"));
+  if (state.pets.some(function (p) { return p.skill >= 3; })) tools.push("G: go get them");
   setText("keys-line", tools.join(" &nbsp; "));
   let hint = "";
   if (mode === "play") {
@@ -811,12 +1051,21 @@ function draw(dt) {
   // ----- Your treehouse: the flag flaps, the fire flickers, the lanterns glow at night -----
   const parts = homeModel.userData;
   if (parts.flag) parts.flag.rotation.y = Math.sin(wall * 3) * 0.25;
+  if (parts.scarer) parts.scarer.rotation.y += dt * 5;
   if (parts.swing) parts.swing.rotation.x = Math.sin(wall * 1.3) * (wall < swingUntil ? 0.5 : 0.06);
   parts.flames.forEach(function (one, n) {
     one.scale.y = 1 + Math.sin(wall * (9 + n * 3)) * 0.25;
   });
   if (parts.lamp) parts.lamp.intensity = 0.2 + dark * 1.1;
   if (parts.fireLight) parts.fireLight.intensity = 0.4 + dark * 0.8 + Math.sin(wall * 11) * 0.1;
+
+  // ----- The telescope zooms in -----
+  const wantFov = zoom && mode === "play" ? 16 : 68;
+  if (Math.abs(camera.fov - wantFov) > 0.05) {
+    camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 6);
+    camera.updateProjectionMatrix();
+  }
+  hand.visible = !zoom;
 
   // ----- What is in your hand -----
   const playing = mode === "play" || mode === "card";
@@ -843,7 +1092,7 @@ function draw(dt) {
 // ===== 11. Saving =====
 function save() {
   lastSave = state.time;
-  state.at = { x: me.x, z: me.z, yaw: me.yaw, up: me.up };
+  state.at = { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
     localStorage.setItem(SAVE, JSON.stringify(state));
@@ -862,6 +1111,18 @@ function begin(saved) {
   state = freshState();
   if (saved) {
     for (const key in saved) state[key] = saved[key];
+    // (A game saved before you could have more than one raptor)
+    if (saved.pet && !saved.pets) state.pets = [saved.pet];
+    delete state.pet;
+    for (const type in ITEMS) {
+      state.bag[type] = state.bag[type] || 0;
+      state.got[type] = state.got[type] || 0;
+    }
+    state.pets.forEach(function (p) {
+      p.skill = p.skill || 0;
+      if (p.trainedAt === undefined) p.trainedAt = -999;
+      p.fetchAt = 0;
+    });
   }
   // Put the island back the way the save says: trees that were cut down, and things that were picked
   for (const tree of trees) {
@@ -884,7 +1145,8 @@ function begin(saved) {
   dinos.length = 0;
   spits.length = 0;
   makeDinos();
-  if (state.pet) addPet();
+  addPets();
+  makeFlyers();
   rebuildHome();
   goHome();
   if (state.at) {
@@ -892,7 +1154,9 @@ function begin(saved) {
     me.z = state.at.z;
     me.yaw = state.at.yaw;
     me.up = state.at.up;
+    me.high = !!state.at.high && !!state.built.lookout;
   }
+  packReady = 0;
   me.stamina = 1;
   lastSave = lastCheck = state.time;
   lastHurt = -9;
@@ -903,6 +1167,7 @@ function begin(saved) {
     el("designer").hidden = true;
     el("hud").hidden = false;
     mode = "play";
+    askName();
   } else {
     openDesigner(false);       // a new game starts with designing your treehouse
   }
@@ -931,6 +1196,8 @@ window.addEventListener("keydown", function (e) {
   else if (e.code === "Space") jab();
   else if (e.code === "KeyQ") eat();
   else if (e.code === "KeyH") blowHorn();
+  else if (e.code === "KeyR") toggleStay();
+  else if (e.code === "KeyG") sendPack();
   else if (e.code === "KeyT") {
     if (!state.tools.torch) return say("You have no torch. Make one at your workbench.", 3);
     state.lit = !state.lit;
@@ -958,8 +1225,9 @@ document.addEventListener("pointerlockchange", function () {
 
 document.addEventListener("mousemove", function (e) {
   if (!locked || mode !== "play") return;
-  me.yaw -= e.movementX * 0.0025;
-  me.pitch = clamp(me.pitch - e.movementY * 0.0025, -1.3, 1.3);
+  const slow = zoom ? 0.25 : 1;       // (the telescope turns slowly, so it is easier to aim)
+  me.yaw -= e.movementX * 0.0025 * slow;
+  me.pitch = clamp(me.pitch - e.movementY * 0.0025 * slow, -1.3, 1.3);
 });
 
 el("design-choices").addEventListener("click", function (e) {
@@ -993,12 +1261,15 @@ el("card").addEventListener("click", function () {
   if (mode === "card") closeCard();
 });
 el("name-done").addEventListener("click", function () {
-  if (!state.pet) return;
-  state.pet.name = el("pet-name").value.trim().slice(0, 14) || "Pip";
+  const n = state.pets.findIndex(function (p) { return !p.name; });
+  if (n < 0) return;
+  const p = state.pets[n];
+  p.name = el("pet-name").value.trim().slice(0, 14) || NAMES[n];
   el("name").hidden = true;
   mode = "play";
-  say(state.pet.name + " has hatched! Climb down and feed it (press E beside it). It will follow you everywhere.", 8);
+  say(p.name + " has hatched! Climb down and feed it (press E beside it). It will follow you everywhere.", 8);
   save();
+  askName();
 });
 el("start").addEventListener("click", function () {
   begin(null);
@@ -1013,6 +1284,7 @@ el("won-close").addEventListener("click", function () {
 
 // ===== 13. Go! =====
 makeDinos();
+makeFlyers();
 rebuildHome();
 for (const type in finds) drawFinds(type, 0);
 el("continue").hidden = !load();
@@ -1035,7 +1307,9 @@ if (testing) {
   begin(null);
   closeDesigner();
   window.TT = {
-    me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits,
+    me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
+    trainRaptor: trainRaptor, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },
     near: function () { return near; },

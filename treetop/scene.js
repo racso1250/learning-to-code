@@ -97,7 +97,10 @@ const glowDot = (function () {
 // How thick the forest is at a spot: 0 = no trees at all, 1 = a tree on every patch
 function forestAt(x, z) {
   const here = { x: x, z: z };
-  if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17) return 0;
+  if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3) return 0;
+  for (const ruin of RUINS) {
+    if (gap(here, ruin) < ruin.r + 3) return 0;
+  }
   for (const nest of NESTS) {
     if (gap(here, nest) < 6) return 0;
   }
@@ -274,7 +277,7 @@ function wadeLine(angle) {
       const close = finds[type].length < nearHome;      // the first few are always near your tree
       const x = close ? (dice() - 0.5) * 100 : (dice() - 0.5) * 520;
       const z = close ? (dice() - 0.5) * 100 : (dice() - 0.5) * 520;
-      if (gap({ x: x, z: z }, HOME) < 19 || !test(x, z)) continue;
+      if (gap({ x: x, z: z }, HOME) < 19 || gap({ x: x, z: z }, YARD) < YARD.r + 2 || blockedAt(x, z, 0.8) || !test(x, z)) continue;
       if (treesNear(x, z).some(function (tree) { return Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.2; })) continue;
       finds[type].push({ x: x, z: z, y: groundAt(x, z), back: 0 });
     }
@@ -295,6 +298,13 @@ function wadeLine(angle) {
   for (let n = 0; n < FINDS.fish.count; n++) finds.fish.push({ x: 0, z: 0, y: -0.35, back: 0, angle: n * 0.7, speed: (n % 2 ? 1 : -1) * (0.05 + dice() * 0.05) });
   finds.egg = NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
+  // Old crates in the ruins, and the training whistle on the ranger's desk
+  finds.crate = [];
+  for (const ruin of RUINS) {
+    for (const spot of ruin.crates) finds.crate.push({ x: ruin.x + spot[0], z: ruin.z + spot[1], y: groundAt(ruin.x + spot[0], ruin.z + spot[1]), back: 0 });
+  }
+  const desk = RUINS[0];
+  finds.whistle = [{ x: desk.x + desk.whistle[0], z: desk.z + desk.whistle[1], y: groundAt(desk.x + desk.whistle[0], desk.z + desk.whistle[1]) + 0.86, back: 0 }];
 })();
 
 // What each kind of find looks like: its shape, its colour, how big it is, and how it is turned
@@ -306,11 +316,13 @@ const FIND_LOOKS = {
   fish:  { shape: new THREE.SphereGeometry(1, 8, 6), colour: 0xff8a3a, each: 1 },
   egg:   { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xf4ecd0, each: 1 },
   tooth: { shape: new THREE.ConeGeometry(0.28, 1.1, 6), colour: 0xfffbe8, each: 1 },
+  crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
+  whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
 };
 const findMeshes = {};
 for (const type in FIND_LOOKS) {
   const look = FIND_LOOKS[type];
-  const mesh = new THREE.InstancedMesh(look.shape, paint(look.colour, type === "tooth" ? 0x555540 : 0x000000), finds[type].length * look.each);
+  const mesh = new THREE.InstancedMesh(look.shape, paint(look.colour, type === "tooth" || type === "whistle" ? 0x555540 : 0x000000), finds[type].length * look.each);
   mesh.frustumCulled = false;
   scene.add(mesh);
   findMeshes[type] = mesh;
@@ -321,7 +333,8 @@ function drawFinds(type, now) {
   const mesh = findMeshes[type];
   const each = FIND_LOOKS[type].each;
   finds[type].forEach(function (find, n) {
-    const here = find.back <= now ? 1 : 0.0001;
+    let here = find.back <= now ? 1 : 0.0001;
+    if (type === "crate" && here < 1) here = 1;          // (a crate you have searched stays, broken open)
     for (let m = 0; m < each; m++) {
       helper.rotation.set(0, 0, 0);
       helper.scale.set(here, here, here);
@@ -333,6 +346,8 @@ function drawFinds(type, now) {
       else if (type === "fish") helper.rotation.set(0, -find.angle + (find.speed > 0 ? 0 : Math.PI), 0), helper.scale.set(0.16 * here, 0.2 * here, 0.55 * here);
       else if (type === "egg") helper.scale.set(0.24 * here, 0.32 * here, 0.24 * here);
       else if (type === "tooth") helper.rotation.set(0.3, 0, 0.4), helper.position.y += 0.5;
+      else if (type === "crate") helper.rotation.set(0, n * 0.7, 0), helper.scale.set(1, find.back <= now ? 1 : 0.35, 1), helper.position.y += find.back <= now ? 0.35 : 0.12;
+      else if (type === "whistle") helper.rotation.set(0, 0, Math.PI / 2);
       helper.updateMatrix();
       mesh.setMatrixAt(n * each + m, helper.matrix);
     }
@@ -369,6 +384,122 @@ function drawFinds(type, now) {
     const z = RIDGE.z + Math.sin(n * 0.9) * (5 + n * 1.5);
     const bone = piece(scene, new THREE.CylinderGeometry(0.14, 0.14, 2 + n * 0.2, 6), paint(0xf0e8d0), x, groundAt(x, z) + 0.2, z);
     bone.rotation.set(Math.PI / 2, 0, n * 1.3);
+  }
+})();
+
+// ===== 5b. The old buildings =====
+// Crumbling walls with broken tops, moss and vines, and a few old things left behind.
+(function () {
+  const roll = seeded(4242);
+  const moss = paint(0x4a8a3a);
+  const vine = paint(0x6ab83a);
+  for (const ruin of RUINS) {
+    const y0 = groundAt(ruin.x, ruin.z);
+    const stuff = ruin.id === "boat" ? paint(0x7a6650) : paint(0x9a968a);
+    const dark = ruin.id === "boat" ? paint(0x5a4a3a) : paint(0x7a776c);
+    // The walls are cut into short pieces, each broken off at a different height
+    for (const w of ruin.walls) {
+      const longX = w.x1 - w.x0 > w.z1 - w.z0;
+      const long = longX ? w.x1 - w.x0 : w.z1 - w.z0;
+      const count = Math.max(1, Math.round(long / 1.4));
+      for (let n = 0; n < count; n++) {
+        const a = (n + 0.5) / count;
+        const cx = ruin.x + (longX ? w.x0 + long * a : (w.x0 + w.x1) / 2);
+        const cz = ruin.z + (longX ? (w.z0 + w.z1) / 2 : w.z0 + long * a);
+        const high = w.h * (0.45 + 0.55 * roll());
+        const bottom = groundAt(cx, cz) - 0.6;
+        const top = y0 + high;
+        box(scene, n % 3 === 1 ? dark : stuff, longX ? long / count + 0.02 : w.x1 - w.x0, top - bottom, longX ? w.z1 - w.z0 : long / count + 0.02, cx, (top + bottom) / 2, cz);
+        if (roll() < 0.5) box(scene, moss, longX ? long / count : 0.45, 0.1, longX ? 0.45 : long / count, cx, top + 0.04, cz);
+        if (roll() < 0.3) piece(scene, new THREE.CylinderGeometry(0.05, 0.04, high * 0.8, 4), vine, cx + (longX ? 0 : 0.25), top - high * 0.4, cz + (longX ? 0.25 : 0));
+      }
+    }
+    // Rubble on the ground
+    for (let n = 0; n < 14; n++) {
+      const x = ruin.x + (roll() - 0.5) * ruin.r * 1.4;
+      const z = ruin.z + (roll() - 0.5) * ruin.r * 1.4;
+      if (blockedAt(x, z, 0.3)) continue;
+      const lump = piece(scene, new THREE.DodecahedronGeometry(0.2 + roll() * 0.3, 0), dark, x, groundAt(x, z) + 0.1, z);
+      lump.rotation.set(roll() * 3, roll() * 3, 0);
+    }
+    if (ruin.id === "ranger") {
+      // A caved-in roof, leaning against the back wall
+      const slab = box(scene, dark, 4.5, 0.2, 3.2, ruin.x - 2.6, y0 + 1.1, ruin.z - 1.6);
+      slab.rotation.set(0.55, 0.2, 0.1);
+      // The ranger's desk, at the back of the room (the whistle lies on it)
+      box(scene, paint(0x6a5038), 1.8, 0.08, 0.8, ruin.x + 0.5, y0 + 0.78, ruin.z - 2.6);
+      for (const s of [-1, 1]) box(scene, paint(0x5a4030), 0.08, 0.76, 0.7, ruin.x + 0.5 + s * 0.8, y0 + 0.38, ruin.z - 2.6);
+      // A rusty old truck with a flat tyre
+      const truck = new THREE.Group();
+      truck.position.set(ruin.x - 7, groundAt(ruin.x - 7, ruin.z + 6.9), ruin.z + 6.9);
+      truck.rotation.set(0, 0.04, 0.06);
+      const rust = paint(0xa85a32);
+      box(truck, rust, 2.1, 0.9, 4.4, 0, 0.95, 0);
+      box(truck, paint(0x8a4a2a), 2, 0.9, 1.6, 0, 1.85, -1.2);
+      box(truck, new THREE.MeshPhongMaterial({ color: 0x6a8a9a, shininess: 60 }), 1.8, 0.55, 0.05, 0, 1.95, -2.02);
+      for (const sx of [-1, 1]) {
+        for (const sz of [-1.4, 1.4]) {
+          const wheel = piece(truck, new THREE.CylinderGeometry(0.45, 0.45, 0.32, 10), paint(0x2a2a2a), sx * 1.08, sx < 0 && sz > 0 ? 0.3 : 0.45, sz);
+          wheel.rotation.z = Math.PI / 2;
+        }
+      }
+      piece(truck, new THREE.CylinderGeometry(0.06, 0.04, 2.4, 4), vine, 0.6, 1.3, 0.8).rotation.z = 1.2;
+      scene.add(truck);
+      // The old sign, on two posts by the door
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 128;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#3a5a3a";
+      pen.fillRect(0, 0, 512, 128);
+      pen.fillStyle = "#e8e0c0";
+      pen.font = "bold 50px Georgia, serif";
+      pen.textAlign = "center";
+      pen.fillText("RANGER STATION", 256, 70);
+      pen.font = "26px Georgia, serif";
+      pen.fillText("closed", 256, 110);
+      const sx = ruin.x + 3.5, sz = ruin.z + 6;
+      const sy = groundAt(sx, sz);
+      for (const s of [-1, 1]) box(scene, paint(0x5a4030), 0.12, 1.9, 0.12, sx + s * 1.1, sy + 0.95, sz);
+      const sign = piece(scene, new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), sx, sy + 1.6, sz + 0.07);
+      sign.rotation.z = -0.12;
+    } else if (ruin.id === "tower") {
+      // Four legs: two still tall, two snapped off. The cabin that sat on top lies on the ground.
+      for (const b of ruin.blocks.slice(1)) {
+        const cx = ruin.x + (b.x0 + b.x1) / 2, cz = ruin.z + (b.z0 + b.z1) / 2;
+        box(scene, paint(0x6a5038), 0.4, b.h, 0.4, cx, groundAt(cx, cz) + b.h / 2, cz);
+      }
+      const brace = box(scene, paint(0x6a5038), 3.2, 0.16, 0.16, ruin.x + 4, y0 + 4.5, ruin.z - 3.4);
+      brace.rotation.z = 0.3;
+      const cabin = new THREE.Group();
+      cabin.position.set(ruin.x + 5.5, groundAt(ruin.x + 5.5, ruin.z + 4) + 1.1, ruin.z + 4);
+      cabin.rotation.set(0.15, 0.4, 0.55);
+      box(cabin, paint(0x7a5a3a), 3.2, 2.4, 3.2, 0, 0, 0);
+      box(cabin, paint(0x2a2a2a), 1.4, 0.7, 0.05, 0, 0.3, 1.62);
+      piece(cabin, new THREE.ConeGeometry(2.6, 1.3, 4), paint(0x8a3a2a), 0, 1.8, 0).rotation.y = Math.PI / 4;
+      scene.add(cabin);
+      // Its ladder, lying in the grass
+      const ladder = new THREE.Group();
+      ladder.position.set(ruin.x + 0.8, groundAt(ruin.x + 0.8, ruin.z + 5) + 0.06, ruin.z + 5);
+      ladder.rotation.y = 0.7;
+      for (const s of [-1, 1]) box(ladder, paint(0x6a5038), 0.1, 0.1, 5, s * 0.3, 0, 0);
+      for (let n = 0; n < 9; n++) box(ladder, paint(0x6a5038), 0.6, 0.06, 0.08, 0, 0, -2.2 + n * 0.55);
+      scene.add(ladder);
+    } else {
+      // A half-fallen roof, an upside-down boat in the shallows, and a broken pier
+      const roof = box(scene, dark, 9.4, 0.15, 3.6, ruin.x, y0 + 2.2, ruin.z - 1.4);
+      roof.rotation.x = -0.25;
+      const roof2 = box(scene, dark, 5, 0.15, 3.4, ruin.x + 2, y0 + 1.2, ruin.z + 1.6);
+      roof2.rotation.set(0.5, 0, 0.3);
+      const hull = piece(scene, new THREE.CylinderGeometry(1.5, 1.5, 4.8, 12, 1, false, 0, Math.PI), paint(0x3a6a8a), ruin.x, groundAt(ruin.x, ruin.z + 7.7) + 0.1, ruin.z + 7.7);
+      hull.rotation.set(Math.PI / 2, 0, Math.PI / 2 + 0.15);
+      for (let n = 0; n < 9; n++) {
+        const pz = ruin.z + 3.5 + n * 1.3;
+        if (n === 5 || n === 6) continue;       // (a gap where the planks fell in)
+        box(scene, paint(0x7a6650), 1.6, 0.1, 1.15, ruin.x - 4, 1.1, pz).rotation.z = (n % 3 - 1) * 0.05;
+        if (n % 2 === 0) for (const s of [-1, 1]) box(scene, paint(0x5a4a3a), 0.16, 3, 0.16, ruin.x - 4 + s * 0.7, -0.4, pz);
+      }
+    }
   }
 })();
 
@@ -621,6 +752,59 @@ function makeDino(kind) {
   return { group: g, legs: legs, tail: tail, head: head, jaw: jaw };
 }
 
+// A pterosaur: a body, a long beak with a crest behind it, and two big flapping wings
+function makeFlyer() {
+  const sp = SPECIES.ptero;
+  const g = new THREE.Group();
+  const skin = paint(sp.a);
+  const belly = paint(sp.b);
+  const wingSkin = new THREE.MeshPhongMaterial({ color: 0x9a7a62, flatShading: true, side: THREE.DoubleSide });
+  ball(g, skin, 0.32, 0.3, 0.85, 0, 0, 0);
+  ball(g, belly, 0.26, 0.2, 0.6, 0, -0.1, 0.05);
+  const head = new THREE.Group();
+  head.position.set(0, 0.22, -0.95);
+  ball(head, skin, 0.2, 0.2, 0.3, 0, 0, 0);
+  piece(head, new THREE.ConeGeometry(0.11, 1.3, 6), paint(0xe8d8a0), 0, -0.05, -0.85).rotation.x = -Math.PI / 2;
+  piece(head, new THREE.ConeGeometry(0.1, 1, 4), paint(sp.c), 0, 0.2, 0.6).rotation.x = Math.PI / 2 - 0.35;
+  ball(head, bright(0xfff4a0), 0.05, 0.05, 0.05, 0.15, 0.07, -0.12);
+  ball(head, bright(0xfff4a0), 0.05, 0.05, 0.05, -0.15, 0.07, -0.12);
+  g.add(head);
+  piece(g, new THREE.ConeGeometry(0.1, 0.6, 5), skin, 0, 0, 1).rotation.x = Math.PI / 2;
+  const wings = [];
+  const tips = [];
+  // A flat wing shape, drawn as a list of corners (x along the wing, z from front to back)
+  const flat = function (corners, s) {
+    const shape = new THREE.Shape();
+    corners.forEach(function (c, n) {
+      if (n === 0) shape.moveTo(s * c[0], c[1]);
+      else shape.lineTo(s * c[0], c[1]);
+    });
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(Math.PI / 2);
+    return geometry;
+  };
+  for (const s of [-1, 1]) {
+    // Each wing swings at the shoulder, and its outer half bends at the wrist
+    const shoulder = new THREE.Group();
+    shoulder.position.set(s * 0.22, 0.08, -0.25);
+    piece(shoulder, flat([[0, -0.3], [1.9, -0.28], [1.9, 0.35], [1, 0.75], [0, 1.15]], s), wingSkin, 0, 0, 0);
+    piece(shoulder, new THREE.CylinderGeometry(0.06, 0.05, 1.9, 5), skin, s * 0.95, 0.02, -0.3).rotation.z = Math.PI / 2;
+    const tip = new THREE.Group();
+    tip.position.set(s * 1.9, 0, 0);
+    piece(tip, flat([[0, -0.28], [1.9, 0.05], [0.9, 0.2], [0, 0.35]], s), wingSkin, 0, 0, 0);
+    piece(tip, new THREE.CylinderGeometry(0.05, 0.02, 1.9, 5), skin, s * 0.95, 0.02, -0.12).rotation.set(0, s * 0.17, Math.PI / 2);
+    shoulder.add(tip);
+    g.add(shoulder);
+    wings.push(shoulder);
+    tips.push(tip);
+  }
+  // Little legs tucked up behind
+  for (const s of [-1, 1]) box(g, skin, 0.06, 0.06, 0.5, s * 0.15, -0.15, 0.75);
+  g.rotation.order = "YXZ";
+  shade(g);
+  return { group: g, wings: wings, tips: tips, head: head };
+}
+
 // A little sign that floats over a dinosaur's head
 function makeSign(text, colour) {
   const c = document.createElement("canvas");
@@ -644,6 +828,9 @@ const TRUNK_R = 1.7;                                  // how fat the tree trunk 
 const HUT = { round: 3.6, square: 3.3, tall: 3.3 };   // how far the walls are from the middle
 // Where things are, measured from the middle of the tree (x is east, z is south)
 const SPOTS = {
+  climb: { x: 0, z: 2.4 },                            // the foot of the ladder up the trunk to the lookout
+  lookoutTop: { x: 0, z: 2.35 },                      // where you come out on the lookout
+  scope: { x: 1.75, z: -1.6 },                        // the telescope, up on the lookout
   top: { x: DECK_R - 0.9, z: 0 },                     // the top of the way up
   foot: { x: DECK_R + 1.3, z: 0 },                    // the bottom of it
   slideTop: { x: -DECK_R + 0.9, z: 0 },
@@ -655,9 +842,21 @@ const SPOTS = {
   horn: { x: 0, z: -5.1 },
 };
 
-function makeTreehouse(design, built, egg) {
+// Where the three hatchery nest boxes stand (measured from the middle of your tree)
+function hatchSpot(n) {
+  const a = ANNEX.a + Math.PI + 1.6 + n * 1.05;
+  return { x: ANNEX.x + Math.cos(a) * (ANNEX.r - 0.9), z: ANNEX.z + Math.sin(a) * (ANNEX.r - 0.9) };
+}
+// The training yard: the circle the raptors run round, the logs they jump, and the post you use
+const YARD_RUN = 3.3;
+const YARD_LOGS = [YARD.gate + 1.4, YARD.gate + 2.6, YARD.gate - 1.9];
+function yardPost() {
+  return { x: YARD.x + Math.cos(YARD.gate + 0.42) * (YARD.r - 0.9), z: YARD.z + Math.sin(YARD.gate + 0.42) * (YARD.r - 0.9) };
+}
+
+function makeTreehouse(design, built, egg, hatch) {
   const g = new THREE.Group();
-  const moving = { flag: null, flames: [], swing: null, lamp: null, fireLight: null };
+  const moving = { flag: null, flames: [], swing: null, lamp: null, fireLight: null, scarer: null };
   g.userData = moving;
   const bark = paint(0x5a4030);
   const wood = paint(0x9a6a3a);
@@ -697,7 +896,9 @@ function makeTreehouse(design, built, egg) {
   // Is this direction a gap in the railing? (East is the way up. West is the slide, if you have one.)
   function open(a) {
     const turn = Math.atan2(Math.sin(a), Math.cos(a));
-    return Math.abs(turn) < 0.2 || (extras.slide && Math.abs(Math.abs(turn) - Math.PI) < 0.2);
+    let toBridge = a - ANNEX.a;
+    toBridge = Math.atan2(Math.sin(toBridge), Math.cos(toBridge));
+    return Math.abs(turn) < 0.2 || (extras.slide && Math.abs(Math.abs(turn) - Math.PI) < 0.2) || (built.bridge && Math.abs(toBridge) < 0.22);
   }
   const bunting = [0xd8442e, 0xffd23a, 0x4a9ad8, 0x4aa84a, 0x8a5ac8];
   for (let n = 0; n < 24; n++) {
@@ -894,13 +1095,137 @@ function makeTreehouse(design, built, egg) {
     g.add(fire);
   }
   if (built.lookout) {
-    const up = DECK + 11;
-    piece(g, new THREE.CylinderGeometry(2.3, 1.6, 0.3, 12), wood, 0, up, 0);
-    for (let n = 0; n < 10; n++) box(g, darkWood, 0.1, 1, 0.1, Math.cos(n * 0.63) * 2.15, up + 0.6, Math.sin(n * 0.63) * 2.15);
-    piece(g, new THREE.TorusGeometry(2.15, 0.06, 5, 20), wood, 0, up + 1.1, 0).rotation.x = Math.PI / 2;
-    for (let y = tip; y < up; y += 0.45) box(g, wood, 0.7, 0.07, 0.1, 0, y, 1.55);
-    const scope = piece(g, new THREE.CylinderGeometry(0.1, 0.14, 1.1, 8), paint(0xd8b03a), 1.6, up + 1.4, 1);
-    scope.rotation.set(Math.PI / 2 - 0.2, 0, -0.9);
+    // A round platform high up the trunk, with a railing and a telescope.
+    // A ladder runs up the trunk from inside your hut, through the roof, to the lookout.
+    const up = DECK + LOOK_UP;
+    piece(g, new THREE.CylinderGeometry(LOOK_R, 2.3, 0.3, 16), wood, 0, up - 0.15, 0);
+    for (let n = 0; n < 16; n++) {
+      const a = n * Math.PI / 8;
+      if (Math.abs(a - Math.PI / 2) < 0.2) continue;     // (the gap where the ladder comes up)
+      box(g, darkWood, 0.1, 1.05, 0.1, Math.cos(a) * (LOOK_R - 0.12), up + 0.52, Math.sin(a) * (LOOK_R - 0.12));
+    }
+    piece(g, new THREE.TorusGeometry(LOOK_R - 0.12, 0.06, 5, 24), wood, 0, up + 1.05, 0).rotation.x = Math.PI / 2;
+    // The very top of the trunk is too thin, so a mast carries the lookout above the leaves
+    piece(g, new THREE.CylinderGeometry(0.45, 0.6, up - 33, 8), bark, 0, 33 + (up - 33) / 2, 0);
+    for (let y = DECK + 0.35; y < up; y += 0.42) {
+      const z = (y < 34 ? 1.9 - 0.8 * y / 34 : 0.5) + 0.13;        // (the ladder hugs the trunk as it gets thinner)
+      box(g, wood, 0.75, 0.07, 0.1, 0, y, z);
+      for (const s of [-1, 1]) box(g, darkWood, 0.07, 0.44, 0.07, s * 0.38, y + 0.21, z - 0.04);
+    }
+    const far = Math.hypot(SPOTS.scope.x, SPOTS.scope.z);
+    const sx = SPOTS.scope.x / far * (LOOK_R - 0.35);
+    const sz = SPOTS.scope.z / far * (LOOK_R - 0.35);
+    box(g, darkWood, 0.12, 1.1, 0.12, sx, up + 0.55, sz);
+    const scope = piece(g, new THREE.CylinderGeometry(0.09, 0.14, 1.1, 8), paint(0xd8b03a), sx, up + 1.2, sz);
+    scope.rotation.order = "YXZ";
+    scope.rotation.set(Math.PI / 2 - 0.15, Math.atan2(sx, sz), 0);
+    // A little flag of its own
+    piece(g, new THREE.CylinderGeometry(0.04, 0.05, 2.4, 5), darkWood, -LOOK_R + 0.2, up + 1.2, 0);
+    box(g, paint(0xd8442e), 0.05, 0.6, 0.9, -LOOK_R + 0.2, up + 2.1, 0.45);
+  }
+  if (built.bridge) {
+    // The next tree, with a little round deck, joined to yours by a rope bridge
+    const ax = ANNEX.x, az = ANNEX.z;
+    piece(g, new THREE.CylinderGeometry(0.6, 1, DECK + 9, 9), bark, ax, (DECK + 9) / 2, az);
+    for (let n = 0; n < 4; n++) {
+      const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], ax + Math.cos(n * 1.6) * 2.5, DECK + 9 + (n % 2) * 1.5, az + Math.sin(n * 1.6) * 2.5);
+      blob.scale.set(4, 3, 4);
+    }
+    piece(g, new THREE.CylinderGeometry(ANNEX.r, ANNEX.r, 0.3, 18), wood, ax, DECK - 0.15, az);
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2 + 0.4;
+      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), darkWood, ax + Math.cos(a) * 1.6, DECK - 1.5, az + Math.sin(a) * 1.6);
+      beam.rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8);
+    }
+    const back = ANNEX.a + Math.PI;      // the way back to your tree
+    for (let n = 0; n < 16; n++) {
+      const a = n * Math.PI / 8;
+      let turn = a - back;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) < 0.3) continue;
+      box(g, darkWood, 0.1, 1, 0.1, ax + Math.cos(a) * (ANNEX.r - 0.12), DECK + 0.5, az + Math.sin(a) * (ANNEX.r - 0.12));
+    }
+    // The bridge: planks hanging between two ropes, sagging a little in the middle
+    const ux = Math.cos(ANNEX.a), uz = Math.sin(ANNEX.a);
+    const start = DECK_R - 0.3, end = ANNEX.far - ANNEX.r + 0.3;
+    for (let t = start; t <= end; t += 0.42) {
+      const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+      const plank = box(g, wood, 1.15, 0.07, 0.3, ux * t, DECK - 0.04 - sag, uz * t);
+      plank.rotation.y = -ANNEX.a + Math.PI / 2;
+    }
+    for (const s of [-1, 1]) {
+      for (let t = start; t <= end; t += 1.2) {
+        const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), rope, ux * t - uz * s * 0.6, DECK + 0.45 - sag, uz * t + ux * s * 0.6);
+      }
+      const railLong = end - start;
+      const rail = piece(g, new THREE.CylinderGeometry(0.035, 0.035, railLong, 4), rope, ux * (start + end) / 2 - uz * s * 0.6, DECK + 0.85, uz * (start + end) / 2 + ux * s * 0.6);
+      rail.rotation.order = "YXZ";
+      rail.rotation.set(Math.PI / 2, Math.atan2(ux, uz), 0);
+    }
+    // Three nest boxes on the hatchery deck
+    for (let n = 0; n < 3; n++) {
+      const spot = hatchSpot(n);
+      const nest = new THREE.Group();
+      nest.position.set(spot.x, DECK, spot.z);
+      box(nest, wood, 1, 0.45, 1, 0, 0.22, 0);
+      piece(nest, new THREE.CylinderGeometry(0.42, 0.42, 0.1, 10), paint(0xe8d070), 0, 0.47, 0);
+      if (hatch > n) ball(nest, paint(0xf4ecd0), 0.22, 0.3, 0.22, 0, 0.74, 0);
+      g.add(nest);
+    }
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#4a3018";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#ffe9a0";
+    pen.font = "bold 34px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText("HATCHERY", 128, 45);
+    const board = piece(g, new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), ax + Math.cos(back) * 0.95, DECK + 1.6, az + Math.sin(back) * 0.95);
+    board.rotation.y = Math.atan2(Math.cos(back), Math.sin(back));
+  }
+  if (built.yard) {
+    // The training yard, on the ground: a ring of fence, three logs to jump, a hoop, a dummy and a post
+    const yx = YARD.x, yz = YARD.z;
+    for (let n = 0; n < 28; n++) {
+      const a = n * Math.PI / 14;
+      let turn = a - YARD.gate;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) < 0.3) continue;
+      box(g, darkWood, 0.16, 1.2, 0.16, yx + Math.cos(a) * YARD.r, 0.6, yz + Math.sin(a) * YARD.r);
+      let next = a + Math.PI / 14 - YARD.gate;
+      next = Math.atan2(Math.sin(next), Math.cos(next));
+      if (Math.abs(next) < 0.3) continue;
+      const mid = a + Math.PI / 28;
+      for (const h of [0.45, 1.05]) box(g, wood, 1.18, 0.1, 0.08, yx + Math.cos(mid) * YARD.r, h, yz + Math.sin(mid) * YARD.r).rotation.y = Math.PI / 2 - mid;
+    }
+    for (const a of YARD_LOGS) {
+      const log = piece(g, new THREE.CylinderGeometry(0.22, 0.22, 1.7, 8), paint(0x7a5232), yx + Math.cos(a) * YARD_RUN, 0.22, yz + Math.sin(a) * YARD_RUN);
+      log.rotation.set(0, -a, Math.PI / 2);
+    }
+    const hoop = piece(g, new THREE.TorusGeometry(0.9, 0.07, 6, 16), paint(0xd8442e), yx + Math.cos(YARD.gate + Math.PI) * YARD_RUN, 1, yz + Math.sin(YARD.gate + Math.PI) * YARD_RUN);
+    hoop.rotation.y = -(YARD.gate + Math.PI);
+    piece(g, new THREE.CylinderGeometry(0.25, 0.3, 1.3, 8), paint(0xe8c870), yx, 0.65, yz);
+    ball(g, paint(0xe8c870), 0.3, 0.3, 0.3, yx, 1.55, yz);
+    const post = yardPost();
+    box(g, darkWood, 0.18, 1.5, 0.18, post.x, 0.75, post.z);
+    ball(g, paint(0xd8e0e8, 0x333333), 0.07, 0.07, 0.07, post.x, 1.4, post.z + 0.12);
+    box(g, paint(0xffd23a), 0.6, 0.35, 0.05, post.x, 1.15, post.z - 0.12);
+  }
+  if (built.scarer) {
+    // On top of the roof: a pole with shiny spinning blades
+    piece(g, new THREE.CylinderGeometry(0.05, 0.07, 2, 6), darkWood, 0, tip + 0.8, 0);
+    moving.scarer = new THREE.Group();
+    moving.scarer.position.set(0, tip + 1.9, 0);
+    const shiny = new THREE.MeshPhongMaterial({ color: 0xe8eef4, emissive: 0x334455, shininess: 140, specular: 0xffffff, flatShading: true });
+    for (let n = 0; n < 4; n++) {
+      const blade = box(moving.scarer, shiny, 1.4, 0.04, 0.35, Math.cos(n * Math.PI / 2) * 0.75, 0, Math.sin(n * Math.PI / 2) * 0.75);
+      blade.rotation.set(0.4, -n * Math.PI / 2, 0);
+    }
+    ball(moving.scarer, paint(0xd8442e), 0.14, 0.14, 0.14, 0, 0, 0);
+    g.add(moving.scarer);
   }
   if (built.nest) {
     const nest = new THREE.Group();
