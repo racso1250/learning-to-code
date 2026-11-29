@@ -17,6 +17,11 @@ const PET_NESTS = [
   { kind: "galli", egg: "galliEgg", x: -120, z: 42 },
   { kind: "para", egg: "paraEgg", x: -108, z: -8 },
   { kind: "tri", egg: "triEgg", x: -168, z: -42 },
+  { kind: "rex", egg: "rexEgg", x: -55, z: -158 },
+  { kind: "ptero", egg: "pteroEgg", x: -27, z: -176 },
+  { kind: "brach", egg: "brachEgg", x: 140, z: 82 },
+  { kind: "steg", egg: "stegEgg", x: -62, z: 108 },
+  { kind: "dilo", egg: "diloEgg", x: 45, z: 112 },
 ];
 
 // ----- Old buildings, left to fall down long ago -----
@@ -73,7 +78,29 @@ const LOOK_R = 3.2;            // how far the lookout's floor reaches from the m
 const ANNEX = { a: -2.0, far: 13, r: 3.4 };      // the hatchery deck in the next tree: which way, how far, how big
 ANNEX.x = Math.cos(ANNEX.a) * ANNEX.far;
 ANNEX.z = Math.sin(ANNEX.a) * ANNEX.far;
-const YARD = { x: 4, z: 13, r: 5.2 };            // the raptor training yard, on the ground
+// Rooms in the trees round yours, each joined to your treehouse by its own rope bridge.
+// "a" is which way the bridge goes. Each room is a little round hut on a deck.
+const ROOMS_UP = [
+  { id: "kitchen", name: "Kitchen", a: 2.0, wall: 0xf0c878, needs: { wood: 8, vine: 3, stone: 4 }, what: "A room with an oven, in the next tree. Bake berry pies there: 4 berries make a hot meal" },
+  { id: "store", name: "Storeroom", a: -1.2, wall: 0xb88a5a, needs: { wood: 8, vine: 3, rope: 1 }, what: "A room with a big chest. Things you keep in the chest are safe, even if you faint" },
+  { id: "den", name: "Pet den", a: -0.45, wall: 0x8ac8e8, needs: { wood: 8, vine: 3, berry: 6 }, what: "Cosy beds for your pets. Baby pets grow a little every night, and the den board shows all your pets" },
+  { id: "trophy", name: "Trophy room", a: -2.75, wall: 0xc8a8e8, needs: { wood: 8, vine: 3, scrap: 2 }, what: "A golden cup for every job you finish, and a board that shows everything you have done" },
+];
+const ROOM_FAR = 13, ROOM_R = 3.4, ROOM_HUT = 2.5;
+for (const room of ROOMS_UP) {
+  room.x = Math.cos(room.a) * ROOM_FAR;
+  room.z = Math.sin(room.a) * ROOM_FAR;
+}
+// A spot inside a room: "turn" is measured from the doorway (0) round to the back wall (half a turn)
+function roomSpot(room, turn, far) {
+  const a = room.a + Math.PI + turn;
+  return { x: room.x + Math.cos(a) * far, z: room.z + Math.sin(a) * far };
+}
+const YARD = { x: 4, z: 13, r: 5.2 };
+// The dino barn, on the ground: lock your dinosaurs in at night and they sleep in there.
+// Its big doors are on the west side, facing your tree.
+const BARN = { x: 14, z: 8.5, w: 7, d: 6 };
+BARN.door = { x: BARN.x - BARN.w / 2 - 1.3, z: BARN.z };            // the raptor training yard, on the ground
 YARD.gate = Math.atan2(-YARD.z, -YARD.x);        // its gate faces your tree
 
 function seeded(seed) {
@@ -155,12 +182,21 @@ const ROWS = [
   ["petgalli", "your Gallimimus", "O", 4.2, 0x4ac8d8, 0xe8f8f8, 0x2a6a8a, ""],
   ["petpara", "your Parasaurolophus", "H", 5, 0xff8ac8, 0xfff0f8, 0x8a3a9a, "tube"],
   ["pettri", "your Triceratops", "C", 4.6, 0x6a8ad8, 0xe0e8f8, 0xf4ecd8, "frill horns3"],
+  ["petrex", "your T. rex", "T", 5.5, 0xd8783a, 0xf8dcb0, 0x5a3a1a, ""],
+  ["petptero", "your Pteranodon", "F", 3, 0x5aa8d8, 0xe0f0f8, 0xffd23a, ""],
+  ["petbrach", "your Brachiosaurus", "S", 10, 0x9ad87a, 0xe0f0c8, 0x5a8a4a, "tall bump"],
+  ["petsteg", "your Stegosaurus", "G", 4.8, 0xd8a83a, 0xf8e8b8, 0xd8442e, "plates thagomizer"],
+  ["petdilo", "your Dilophosaurus", "T", 3.2, 0x4ac8a8, 0xd8f0e0, 0xff5a8a, "crest2"],
+  // More hunters
+  ["allo", "Allosaurus", "T", 9.5, 0xa8784a, 0xe8d0a8, 0xc8402a, "browhorns ridge"],
+  ["carno", "Carnotaurus", "T", 8, 0xb8402e, 0xe8c8a0, 0x3a1a1a, "devilhorns"],
+  ["bary", "Baryonyx", "T", 9, 0x6a8a6a, 0xd8e0c0, 0x3a4a3a, "snout hook"],
   // Pterosaurs fly, so they are built by a builder of their own (makeFlyer in scene.js)
   ["ptero", "Pteranodon", "F", 3, 0x8a7a6a, 0xd8ccb8, 0xd8442e, ""],
 ];
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -180,6 +216,10 @@ const HERDS = [
   // (This second pack comes prowling near your tree when it is dark)
   { kind: "raptor", count: 3, at: { x: 135, z: -150, r: 40 }, night: { x: 25, z: -55, r: 40 }, walk: 2.2, run: 8.8, act: "hunter" },
   { kind: "rex", count: 1, at: RIDGE, walk: 3, run: 7.6, act: "hunter" },
+  // Big hunters. "bite" is how much they hurt, "reach" how far they can bite, "hp" how many spear jabs see them off.
+  { kind: "allo", count: 2, at: { x: -130, z: -110, r: 45 }, walk: 2.4, run: 7.8, act: "hunter", bite: 22, reach: 3.6, hp: 4 },
+  { kind: "carno", count: 1, at: { x: 110, z: 95, r: 50 }, walk: 2.6, run: 9.6, act: "hunter", bite: 16, reach: 3, hp: 3 },
+  { kind: "bary", count: 2, at: { x: LAKE.x, z: LAKE.z, r: LAKE.r + 14 }, walk: 1.8, run: 7, act: "hunter", bite: 14, reach: 2.8, hp: 3 },
 ];
 
 // ----- Things you can carry -----
@@ -201,6 +241,11 @@ const ITEMS = {
   galliEgg: { name: "Gallimimus egg" },
   paraEgg: { name: "Parasaurolophus egg" },
   triEgg: { name: "Triceratops egg" },
+  rexEgg: { name: "T. rex egg" },
+  pteroEgg: { name: "Pteranodon egg" },
+  brachEgg: { name: "Brachiosaurus egg" },
+  stegEgg: { name: "Stegosaurus egg" },
+  diloEgg: { name: "Dilophosaurus egg" },
 };
 
 // Things lying about the island for you to pick up: how many there are, and how many seconds until they grow back
@@ -218,6 +263,11 @@ const FINDS = {
   galliEgg: { count: 1, back: 500, gives: 1, word: "Take the Gallimimus egg" },
   paraEgg: { count: 1, back: 500, gives: 1, word: "Take the Parasaurolophus egg" },
   triEgg: { count: 1, back: 500, gives: 1, word: "Take the Triceratops egg" },
+  rexEgg: { count: 1, back: 600, gives: 1, word: "Take the T. rex egg (careful!)" },
+  pteroEgg: { count: 1, back: 600, gives: 1, word: "Take the Pteranodon egg" },
+  brachEgg: { count: 1, back: 500, gives: 1, word: "Take the Brachiosaurus egg" },
+  stegEgg: { count: 1, back: 500, gives: 1, word: "Take the Stegosaurus egg" },
+  diloEgg: { count: 1, back: 500, gives: 1, word: "Take the Dilophosaurus egg" },
 };
 
 // ----- Things you can make at your workbench -----
@@ -237,28 +287,42 @@ const MAKES = {
   bridge:  { name: "Rope bridge and hatchery", type: "part", needs: { wood: 10, vine: 4, rope: 3 }, what: "A bridge to the next tree, and a deck with three more nest boxes. Raise a whole pack of raptors!" },
   scarer:  { name: "Bird scarer", type: "part", needs: { wood: 3, vine: 2, scrap: 3 }, what: "Shiny spinning blades on your roof. Pterosaurs leave your treehouse alone" },
 };
-const MAX_PETS = 8;
+const MAX_PETS = 24;          // (6 raptors and 2 of every other kind: see "max" below)
 
 // The kinds of pet you can hatch. "egg" is what you carry home, "eats" is what babies eat,
 // and "power" is what a grown-up one does for you.
 const PET_KINDS = {
-  raptor: { name: "raptor", egg: "egg", eats: ["fish", "meal", "egg", "berry"], names: ["Pip", "Scamper", "Nibbles", "Dash", "Fang", "Zip", "Claw", "Swift"],
+  raptor: { name: "raptor", egg: "egg", max: 6, eats: ["fish", "meal", "egg", "berry"], names: ["Pip", "Scamper", "Nibbles", "Dash", "Fang", "Zip", "Claw", "Swift"],
     power: "It guards you from Compsognathus and raptors, and it can learn tricks in a training yard" },
-  compy: { name: "Compsognathus", egg: "compyEgg", eats: ["fish", "meal", "egg", "berry"], names: ["Peanut", "Tiny", "Button", "Squeak"],
+  compy: { name: "Compsognathus", egg: "compyEgg", max: 2, eats: ["fish", "meal", "egg", "berry"], names: ["Peanut", "Tiny", "Button", "Squeak"],
     power: "It sniffs out berries and brings them to you" },
-  galli: { name: "Gallimimus", egg: "galliEgg", eats: ["berry"], names: ["Zoom", "Sprint", "Breeze", "Rocket"],
+  galli: { name: "Gallimimus", egg: "galliEgg", max: 2, eats: ["berry"], names: ["Zoom", "Sprint", "Breeze", "Rocket"],
     power: "You can ride it! Press E beside it to climb on. It runs faster than any raptor" },
-  para: { name: "Parasaurolophus", egg: "paraEgg", eats: ["berry"], names: ["Toot", "Honker", "Melody", "Bugle"],
+  para: { name: "Parasaurolophus", egg: "paraEgg", max: 2, eats: ["berry"], names: ["Toot", "Honker", "Melody", "Bugle"],
     power: "It hears hunters coming and honks a warning, and while it is with you your map shows where they are" },
-  tri: { name: "Triceratops", egg: "triEgg", eats: ["berry"], names: ["Tank", "Boulder", "Horns", "Brick"],
+  tri: { name: "Triceratops", egg: "triEgg", max: 2, eats: ["berry"], names: ["Tank", "Boulder", "Horns", "Brick"],
     power: "Your bodyguard: it charges at any hunter that comes for you, even the T. rex" },
+  rex: { name: "T. rex", egg: "rexEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Chomper", "Rumble", "Thunder", "Biscuit"],
+    power: "When a hunter comes for you, it gives a mighty ROAR, and every hunter nearby runs away (all except the wild T. rex)" },
+  ptero: { name: "Pteranodon", egg: "pteroEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Sky", "Swoop", "Glider", "Beaky"], flies: true,
+    power: "It flies over your head and spots everything: your map shows every dinosaur near you, and wild pterosaurs leave you alone" },
+  brach: { name: "Brachiosaurus", egg: "brachEgg", max: 2, eats: ["berry"], names: ["Stretch", "Lofty", "Gentle", "Treetop"],
+    power: "A gentle giant: it snaps branches off the treetops and brings you wood and vines" },
+  steg: { name: "Stegosaurus", egg: "stegEgg", max: 2, eats: ["berry"], names: ["Spike", "Plates", "Thwack", "Pebble"],
+    power: "Its spiky tail whacks any Compsognathus, spitter or raptor that comes too close" },
+  dilo: { name: "Dilophosaurus", egg: "diloEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Frilly", "Spitz", "Squirt", "Zippy"],
+    power: "It spreads its frill and spits in the eyes of any hunter that chases you (except the T. rex), so it runs away" },
 };
-const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg"];
+const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg"];
 function eggKind(egg) {
   return Object.keys(PET_KINDS).find(function (kind) { return PET_KINDS[kind].egg === egg; });
 }
 
 // What your raptors learn in the training yard, one trick at a time
+// The rooms can be made at your workbench too
+for (const room of ROOMS_UP) MAKES[room.id] = { name: room.name, type: "part", needs: room.needs, what: room.what };
+MAKES.barn = { name: "Dino barn", type: "part", needs: { wood: 14, stone: 6, rope: 2 }, what: "A big barn beside your tree. Lock all your dinosaurs in for the night, and they sleep safe and sound" };
+
 const TRICKS = [
   "",
   "STAY. Press R to tell your raptors to stay where they are, and R again to call them back",
@@ -307,5 +371,6 @@ const GOALS = [
   "Build the Rope bridge and hatchery, and raise a second raptor",
   "Build the Bird scarer, so pterosaurs leave your treehouse alone",
   "Take an egg from another dinosaur's nest (look in the meadow and the forest) and hatch a new kind of pet",
+  "Build a new room in a tree next to yours: a Kitchen, a Storeroom, a Pet den or a Trophy room",
   "Live on the island for 7 nights",
 ];

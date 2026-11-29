@@ -97,7 +97,7 @@ const glowDot = (function () {
 // How thick the forest is at a spot: 0 = no trees at all, 1 = a tree on every patch
 function forestAt(x, z) {
   const here = { x: x, z: z };
-  if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3) return 0;
+  if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3 || gap(here, BARN) < 8) return 0;
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r + 3) return 0;
   }
@@ -320,6 +320,11 @@ const FIND_LOOKS = {
   galliEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8e0f0, each: 1, size: 1.1 },
   paraEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xffc8e0, each: 1, size: 1.25 },
   triEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8c0b0, each: 1, size: 1.4 },
+  rexEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xd8b890, each: 1, size: 1.5 },
+  pteroEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xb8d8f0, each: 1, size: 1 },
+  brachEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8f0d0, each: 1, size: 1.7 },
+  stegEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8d8a0, each: 1, size: 1.3 },
+  diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
   tooth: { shape: new THREE.ConeGeometry(0.28, 1.1, 6), colour: 0xfffbe8, each: 1 },
   crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
   whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
@@ -761,12 +766,12 @@ function makeDino(kind) {
 }
 
 // A pterosaur: a body, a long beak with a crest behind it, and two big flapping wings
-function makeFlyer() {
-  const sp = SPECIES.ptero;
+function makeFlyer(kind) {
+  const sp = SPECIES[kind || "ptero"];
   const g = new THREE.Group();
   const skin = paint(sp.a);
   const belly = paint(sp.b);
-  const wingSkin = new THREE.MeshPhongMaterial({ color: 0x9a7a62, flatShading: true, side: THREE.DoubleSide });
+  const wingSkin = new THREE.MeshPhongMaterial({ color: new THREE.Color(sp.a).lerp(new THREE.Color(0xffffff), 0.15).getHex(), flatShading: true, side: THREE.DoubleSide });
   ball(g, skin, 0.32, 0.3, 0.85, 0, 0, 0);
   ball(g, belly, 0.26, 0.2, 0.6, 0, -0.1, 0.05);
   const head = new THREE.Group();
@@ -827,7 +832,7 @@ function makeSign(text, colour) {
   pen.fillText(text, 32, 48);
   return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true });
 }
-const SIGNS = { hunt: makeSign("!", "#ff4a3a"), look: makeSign("?", "#ffd76a"), love: makeSign("♥", "#ff7ab8") };
+const SIGNS = { hunt: makeSign("!", "#ff4a3a"), look: makeSign("?", "#ffd76a"), love: makeSign("♥", "#ff7ab8"), zzz: makeSign("z", "#bfe8ff") };
 
 // ===== 7. Your treehouse =====
 // These sizes are used here (to build it) and in game.js (to stop you walking through its walls).
@@ -862,9 +867,10 @@ function yardPost() {
   return { x: YARD.x + Math.cos(YARD.gate + 0.42) * (YARD.r - 0.9), z: YARD.z + Math.sin(YARD.gate + 0.42) * (YARD.r - 0.9) };
 }
 
-function makeTreehouse(design, built, egg, hatch) {
+function makeTreehouse(design, built, egg, hatch, extra) {
+  extra = extra || { jobs: 0, locked: false };
   const g = new THREE.Group();
-  const moving = { flag: null, flames: [], swing: null, lamp: null, fireLight: null, scarer: null };
+  const moving = { flag: null, flames: [], swing: null, lamp: null, fireLight: null, scarer: null, zzz: [] };
   g.userData = moving;
   const bark = paint(0x5a4030);
   const wood = paint(0x9a6a3a);
@@ -906,7 +912,11 @@ function makeTreehouse(design, built, egg, hatch) {
     const turn = Math.atan2(Math.sin(a), Math.cos(a));
     let toBridge = a - ANNEX.a;
     toBridge = Math.atan2(Math.sin(toBridge), Math.cos(toBridge));
-    return Math.abs(turn) < 0.2 || (extras.slide && Math.abs(Math.abs(turn) - Math.PI) < 0.2) || (built.bridge && Math.abs(toBridge) < 0.22);
+    const toRoom = ROOMS_UP.some(function (room) {
+      const t = Math.atan2(Math.sin(a - room.a), Math.cos(a - room.a));
+      return built[room.id] && Math.abs(t) < 0.22;
+    });
+    return Math.abs(turn) < 0.2 || (extras.slide && Math.abs(Math.abs(turn) - Math.PI) < 0.2) || (built.bridge && Math.abs(toBridge) < 0.22) || toRoom;
   }
   const bunting = [0xd8442e, 0xffd23a, 0x4a9ad8, 0x4aa84a, 0x8a5ac8];
   for (let n = 0; n < 24; n++) {
@@ -1193,6 +1203,186 @@ function makeTreehouse(design, built, egg, hatch) {
     pen.fillText("HATCHERY", 128, 45);
     const board = piece(g, new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), ax + Math.cos(back) * 0.95, DECK + 1.6, az + Math.sin(back) * 0.95);
     board.rotation.y = Math.atan2(Math.cos(back), Math.sin(back));
+  }
+  // ----- Rooms in the trees round yours -----
+  for (const room of ROOMS_UP) {
+    if (!built[room.id]) continue;
+    const rx = room.x, rz = room.z;
+    const door = room.a + Math.PI;               // the doorway faces back towards your tree
+    piece(g, new THREE.CylinderGeometry(0.6, 1, DECK + 10, 9), bark, rx, (DECK + 10) / 2, rz);
+    for (let n = 0; n < 4; n++) {
+      const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], rx + Math.cos(n * 1.6) * 2.4, DECK + 10 + (n % 2) * 1.5, rz + Math.sin(n * 1.6) * 2.4);
+      blob.scale.set(4, 3, 4);
+    }
+    piece(g, new THREE.CylinderGeometry(ROOM_R, ROOM_R, 0.3, 18), wood, rx, DECK - 0.15, rz);
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2 + 0.4;
+      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), darkWood, rx + Math.cos(a) * 1.6, DECK - 1.5, rz + Math.sin(a) * 1.6);
+      beam.rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8);
+    }
+    for (let n = 0; n < 18; n++) {
+      const a = n * Math.PI / 9;
+      if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < 0.3) continue;
+      box(g, darkWood, 0.1, 1, 0.1, rx + Math.cos(a) * (ROOM_R - 0.12), DECK + 0.5, rz + Math.sin(a) * (ROOM_R - 0.12));
+    }
+    // The hut: twelve planks in a ring, with one left out for the doorway, and a pointed roof
+    const hutWall = paint(room.wall);
+    for (let n = 1; n < 12; n++) {
+      const a = door + n * Math.PI / 6;
+      box(g, n % 2 ? hutWall : paint(new THREE.Color(room.wall).multiplyScalar(0.9).getHex()), 2 * ROOM_HUT * Math.tan(Math.PI / 12) + 0.04, 2.3, 0.14, rx + Math.cos(a) * ROOM_HUT, DECK + 1.15, rz + Math.sin(a) * ROOM_HUT).rotation.y = Math.PI / 2 - a;
+    }
+    box(g, hutWall, 1.4, 0.4, 0.14, rx + Math.cos(door) * ROOM_HUT, DECK + 2.1, rz + Math.sin(door) * ROOM_HUT).rotation.y = Math.PI / 2 - door;
+    piece(g, new THREE.ConeGeometry(ROOM_HUT + 0.7, 2, 12), top, rx, DECK + 3.3, rz);
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#4a3018";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#ffe9a0";
+    pen.font = "bold 32px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText(room.name.toUpperCase(), 128, 44, 240);
+    const sign = piece(g, new THREE.PlaneGeometry(1.5, 0.38), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), rx + Math.cos(door) * (ROOM_HUT + 0.1), DECK + 2.1, rz + Math.sin(door) * (ROOM_HUT + 0.1));
+    sign.rotation.y = Math.atan2(Math.cos(door), Math.sin(door));
+    // The rope bridge
+    const ux = Math.cos(room.a), uz = Math.sin(room.a);
+    const start = DECK_R - 0.3, end = ROOM_FAR - ROOM_R + 0.3;
+    for (let t = start; t <= end; t += 0.42) {
+      const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+      box(g, wood, 1.15, 0.07, 0.3, ux * t, DECK - 0.04 - sag, uz * t).rotation.y = Math.atan2(ux, uz);
+    }
+    for (const s of [-1, 1]) {
+      for (let t = start; t <= end; t += 1.2) {
+        const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), rope, ux * t - uz * s * 0.6, DECK + 0.45 - sag, uz * t + ux * s * 0.6);
+      }
+      const rail = piece(g, new THREE.CylinderGeometry(0.035, 0.035, end - start, 4), rope, ux * (start + end) / 2 - uz * s * 0.6, DECK + 0.85, uz * (start + end) / 2 + ux * s * 0.6);
+      rail.rotation.order = "YXZ";
+      rail.rotation.set(Math.PI / 2, Math.atan2(ux, uz), 0);
+    }
+    // What is inside
+    const at = function (turn, far) { return roomSpot(room, turn, far); };
+    const facing = function (turn) { return Math.atan2(-Math.cos(room.a + Math.PI + turn), -Math.sin(room.a + Math.PI + turn)); };
+    if (room.id === "kitchen") {
+      const o = at(Math.PI, 1.85);
+      const oven = box(g, paint(0x8a8a90), 1.1, 1, 0.8, o.x, DECK + 0.5, o.z);
+      oven.rotation.y = facing(Math.PI);
+      const glow = box(g, bright(0xff8a2a), 0.6, 0.35, 0.82, o.x, DECK + 0.45, o.z);
+      glow.rotation.y = facing(Math.PI);
+      piece(g, new THREE.CylinderGeometry(0.15, 0.15, 3, 6), paint(0x6a6a70), o.x, DECK + 2.4, o.z);
+      const t = at(Math.PI / 2, 1.6);
+      piece(g, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 10), wood, t.x, DECK + 0.8, t.z);
+      piece(g, new THREE.CylinderGeometry(0.06, 0.15, 0.78, 6), darkWood, t.x, DECK + 0.39, t.z);
+      for (let n = 0; n < 3; n++) piece(g, new THREE.CylinderGeometry(0.1, 0.1, 0.22, 8), paint([0xd8442e, 0xffd23a, 0x8a5ac8][n]), t.x + Math.cos(n * 2.1) * 0.25, DECK + 0.94, t.z + Math.sin(n * 2.1) * 0.25);
+    } else if (room.id === "store") {
+      const o = at(Math.PI, 1.8);
+      const chest = new THREE.Group();
+      chest.position.set(o.x, DECK, o.z);
+      chest.rotation.y = facing(Math.PI);
+      box(chest, paint(0x8a5a2e), 1.2, 0.7, 0.7, 0, 0.35, 0);
+      box(chest, paint(0xd8a83a), 1.24, 0.08, 0.74, 0, 0.6, 0);
+      box(chest, paint(0xd8a83a), 0.16, 0.2, 0.06, 0, 0.45, 0.36);
+      g.add(chest);
+      const s = at(Math.PI / 2, 1.85);
+      const shelf = box(g, darkWood, 1.3, 1.8, 0.4, s.x, DECK + 0.9, s.z);
+      shelf.rotation.y = facing(Math.PI / 2);
+      for (let n = 0; n < 4; n++) box(g, paint([0xc8a870, 0x9a7a52, 0xb89a6a, 0x8a6a42][n]), 0.4, 0.35, 0.35, s.x + (n % 2 - 0.5) * 0.3, DECK + 0.6 + Math.floor(n / 2) * 0.7, s.z);
+      const k = at(-Math.PI / 2, 1.7);
+      for (let n = 0; n < 3; n++) ball(g, paint(0xd8c890), 0.3, 0.4, 0.3, k.x + (n - 1) * 0.4, DECK + 0.4, k.z);
+    } else if (room.id === "den") {
+      for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.72, -Math.PI * 0.72]) {
+        const b = at(turn, 1.7);
+        piece(g, new THREE.CylinderGeometry(0.55, 0.6, 0.25, 12), paint([0x4a8ad8, 0xff8ab8, 0x4aa84a, 0xffd23a][Math.round(turn * 3) & 3]), b.x, DECK + 0.13, b.z);
+        piece(g, new THREE.TorusGeometry(0.5, 0.12, 6, 14), paint(0xf4ecd8), b.x, DECK + 0.28, b.z).rotation.x = Math.PI / 2;
+      }
+      const o = at(Math.PI, 1.95);
+      box(g, darkWood, 0.1, 1.1, 0.1, o.x, DECK + 0.55, o.z);
+      const board = box(g, paint(0xf4ecd8), 1.1, 0.7, 0.06, o.x, DECK + 1.3, o.z);
+      board.rotation.y = facing(Math.PI);
+    } else if (room.id === "trophy") {
+      // A shelf round the back wall, with a golden cup for every job done
+      const gold = new THREE.MeshPhongMaterial({ color: 0xffd23a, emissive: 0x4a3a00, shininess: 120 });
+      for (let row = 0; row < 2; row++) {
+        for (let n = 0; n < 9; n++) {
+          const turn = Math.PI * 0.62 + n * 0.11 * Math.PI;
+          const p = at(turn, ROOM_HUT - 0.3);
+          box(g, darkWood, 0.5, 0.06, 0.32, p.x, DECK + 0.9 + row * 0.7, p.z).rotation.y = facing(turn);
+          if (row * 9 + n < extra.jobs) {
+            piece(g, new THREE.CylinderGeometry(0.11, 0.05, 0.2, 8), gold, p.x, DECK + 1.06 + row * 0.7, p.z);
+            piece(g, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 8), gold, p.x, DECK + 0.95 + row * 0.7, p.z);
+          }
+        }
+      }
+      const o = at(Math.PI / 2, 1.95);
+      box(g, darkWood, 0.1, 1.1, 0.1, o.x, DECK + 0.55, o.z);
+      const board = box(g, paint(0xd8a83a), 1.1, 0.7, 0.06, o.x, DECK + 1.3, o.z);
+      board.rotation.y = facing(Math.PI / 2);
+    }
+  }
+  if (built.barn) {
+    // The dino barn: red walls, a white-trimmed roof, and big double doors that shut when your dinosaurs are inside
+    const bx = BARN.x, bz = BARN.z, hw = BARN.w / 2, hd = BARN.d / 2, high = 3.4;
+    const red = paint(0xb83a2e);
+    const white = paint(0xf4ecd8);
+    box(g, red, BARN.w, high, 0.2, bx, high / 2, bz - hd);
+    box(g, red, BARN.w, high, 0.2, bx, high / 2, bz + hd);
+    box(g, red, 0.2, high, BARN.d, bx + hw, high / 2, bz);
+    for (const s of [-1, 1]) box(g, red, 0.2, high, hd - 1.6, bx - hw, high / 2, bz + s * (1.6 + (hd - 1.6) / 2));
+    box(g, red, 0.2, high - 2.8, 3.2, bx - hw, 2.8 + (high - 2.8) / 2, bz);
+    // The pointed ends of the roof, and the two sloping halves
+    const gable = new THREE.Shape();
+    gable.moveTo(-hd, 0);
+    gable.lineTo(hd, 0);
+    gable.lineTo(0, 2);
+    gable.lineTo(-hd, 0);
+    for (const s of [-1, 1]) {
+      const end = piece(g, new THREE.ShapeGeometry(gable), new THREE.MeshPhongMaterial({ color: 0xb83a2e, flatShading: true, side: THREE.DoubleSide }), bx + s * hw, high, bz);
+      end.rotation.y = Math.PI / 2;
+    }
+    for (const s of [-1, 1]) {
+      const half = box(g, paint(0x5a3a2a), BARN.w + 0.6, 0.15, Math.hypot(hd, 2) + 0.4, bx, high + 1, bz + s * hd / 2);
+      half.rotation.x = s * Math.atan2(2, hd);
+    }
+    for (const s of [-1, 1]) box(g, white, 0.14, high, 0.14, bx - hw - 0.05, high / 2, bz + s * 1.65);
+    box(g, white, 0.14, 0.14, 3.4, bx - hw - 0.05, 2.85, bz);
+    // The doors swing on hinges at their outer edges
+    moving.barnDoors = [];
+    for (const s of [-1, 1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(bx - hw - 0.12, 0, bz + s * 1.6);
+      box(hinge, red, 0.12, 2.75, 1.58, 0, 1.38, -s * 0.79);
+      box(hinge, white, 0.14, 0.12, 1.5, 0, 1.38, -s * 0.79).rotation.x = s * 0.9;
+      box(hinge, white, 0.14, 0.12, 1.5, 0, 1.38, -s * 0.79).rotation.x = -s * 0.9;
+      hinge.rotation.y = extra.locked ? 0 : s * 1.7;
+      hinge.userData.side = s;
+      g.add(hinge);
+      moving.barnDoors.push(hinge);
+    }
+    // Hay bales inside and out
+    for (let n = 0; n < 4; n++) box(g, paint(0xe8c860), 1, 0.6, 0.6, bx + (n < 2 ? 1.5 : -hw - 1.6), 0.3 + (n % 2) * 0.6, bz + (n < 2 ? -1.5 : 2.9));
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#f4ecd8";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#8a2a1e";
+    pen.font = "bold 34px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText("DINO BARN", 128, 45);
+    const sign = piece(g, new THREE.PlaneGeometry(1.8, 0.45), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), bx - hw - 0.12, high + 0.5, bz);
+    sign.rotation.y = -Math.PI / 2;
+    // Sleepy Zzz's float up from the roof while your dinosaurs are asleep inside
+    if (extra.locked) {
+      for (let n = 0; n < 3; n++) {
+        const z = new THREE.Sprite(SIGNS.zzz.clone());
+        z.position.set(bx + (n - 1) * 1.2, high + 3 + n * 0.6, bz);
+        z.scale.setScalar(1.1 - n * 0.2);
+        g.add(z);
+        moving.zzz.push(z);
+      }
+    }
   }
   if (built.yard) {
     // The training yard, on the ground: a ring of fence, three logs to jump, a hoop, a dummy and a post

@@ -11,7 +11,7 @@ function makeDinos() {
   for (const herd of HERDS) {
     for (let n = 0; n < herd.count; n++) {
       const spot = landSpot(herd.at, rollDino);
-      dinos.push({ kind: herd.kind, herd: herd, x: spot.x, z: spot.z, y: groundAt(spot.x, spot.z), yaw: rollDino() * 6, mood: "roam", goal: null, wait: rollDino() * 4, hp: 2, stun: 0, fleeUntil: 0, fear: null, biteAt: 0, warn: 0, moving: 0, model: null, sign: null, id: dinos.length });
+      dinos.push({ kind: herd.kind, herd: herd, x: spot.x, z: spot.z, y: groundAt(spot.x, spot.z), yaw: rollDino() * 6, mood: "roam", goal: null, wait: rollDino() * 4, hp: herd.hp || 2, stun: 0, fleeUntil: 0, fear: null, biteAt: 0, warn: 0, moving: 0, model: null, sign: null, id: dinos.length });
     }
   }
 }
@@ -97,14 +97,14 @@ function noticeRange(d) {
 // Your grown-up raptors guard you. Is one of them near this spot?
 function guardNear(thing, far) {
   return dinos.find(function (d) {
-    return d.isPet && state.pets[d.pet] && ["raptor", "tri"].includes(state.pets[d.pet].kind) && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
+    return d.isPet && !state.locked && state.pets[d.pet] && ["raptor", "tri", "steg"].includes(state.pets[d.pet].kind) && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
   });
 }
 
 // A grown-up pet of one kind, near a spot (if there is one)
 function petNear(kind, thing, far) {
   return dinos.find(function (d) {
-    return d.isPet && state.pets[d.pet] && state.pets[d.pet].kind === kind && state.pets[d.pet].grow >= 1 && me.riding !== d.pet && gap(d, thing) < far;
+    return d.isPet && !state.locked && state.pets[d.pet] && state.pets[d.pet].kind === kind && state.pets[d.pet].grow >= 1 && me.riding !== d.pet && gap(d, thing) < far;
   });
 }
 
@@ -183,7 +183,9 @@ function updateDinos(dt) {
         roam(d, dt);
       }
     } else if (act === "spitter") {
-      if (reach && state.lit && far < 7) scare(d, me, 8);
+      const whack = petNear("steg", d, 10);
+      if (whack) scare(d, whack, 8);
+      else if (reach && state.lit && far < 7) scare(d, me, 8);
       else if (reach && far < 22) {
         d.mood = "chase";
         if (far > 11) stepTo(d, me.x, me.z, d.herd.run * 0.6, dt);
@@ -220,6 +222,16 @@ function updateDinos(dt) {
         else if (lost) say("You kept still, and the T. rex lost sight of you.", 4);
         continue;
       }
+      const spitter = d.kind !== "rex" && petNear("dilo", d, 15);
+      if (spitter && state.time > (spitter.spitAt || 0)) {
+        // Your Dilophosaurus spits in its eyes!
+        spitter.spitAt = state.time + 5;
+        scare(d, spitter, 30);
+        d.stun = 1;
+        soundSpit();
+        say(state.pets[spitter.pet].name + " spreads its frill and spits in the " + SPECIES[d.kind].name + "'s eyes! It runs off, blinking.", 4);
+        continue;
+      }
       const tri = petNear("tri", d, 22);
       if (tri) {
         // Your Triceratops charges, horns first. Even a T. rex backs off!
@@ -240,10 +252,10 @@ function updateDinos(dt) {
         soundGrowl();
         continue;
       }
-      const bite = (d.kind === "rex" ? 5 : 1.7);
+      const bite = d.herd.reach || (d.kind === "rex" ? 5 : 1.7);
       if (stepTo(d, me.x, me.z, d.herd.run, dt) < bite && state.time > d.biteAt) {
-        d.biteAt = state.time + (d.kind === "rex" ? 2.5 : 1.3);
-        hurt(d.kind === "rex" ? 40 : 9, d, "");
+        d.biteAt = state.time + (d.kind === "rex" ? 2.5 : d.herd.bite ? 2 : 1.3);
+        hurt(d.kind === "rex" ? 40 : d.herd.bite || 9, d, d.herd.bite ? "The " + SPECIES[d.kind].name + " bites you!" : "");
       }
     }
   }
@@ -266,6 +278,22 @@ function updateDinos(dt) {
 }
 
 function startChase(d) {
+  // Your grown-up T. rex roars, and the hunters think twice
+  const roarer = d.kind !== "rex" && !me.up && petNear("rex", me, 30);
+  if (roarer && state.time > (roarer.roarAt || 0)) {
+    roarer.roarAt = state.time + 20;
+    let count = 0;
+    for (const other of dinos) {
+      if (!other.isPet && other.herd.act === "hunter" && other.kind !== "rex" && gap(other, me) < 55) {
+        scare(other, roarer, 35);
+        count++;
+      }
+    }
+    soundRoar();
+    shake = 0.6;
+    say(state.pets[roarer.pet].name + " gives a mighty ROAR! " + count + " hunter" + (count === 1 ? " runs" : "s run") + " for their lives!", 5);
+    return;
+  }
   const para = petNear("para", me, 40);
   if (para && !me.up) {
     sound(function () { playTone(0, 0.7, 260, 240, 0.25); playTone(0.8, 0.9, 260, 230, 0.25); });
@@ -278,6 +306,9 @@ function startChase(d) {
     soundRoar();
     shake = 0.8;
     say("The T. REX has seen you! Run, or stand perfectly still!", 4);
+  } else if (d.herd.bite) {
+    soundGrowl();
+    say("A" + (/^[AEIOU]/.test(SPECIES[d.kind].name) ? "n " : " ") + SPECIES[d.kind].name + " has seen you! RUN, or throw a flare!", 4);
   } else {
     soundGrowl();
   }
@@ -306,6 +337,13 @@ function updatePet(d, dt) {
   const p = state.pets[d.pet];
   d.hop = 0;
   if (d.course !== undefined) return runCourse(d, p, dt);
+  if (state.locked) {
+    // Locked in the barn, fast asleep
+    d.x = HOME.x + BARN.x;
+    d.z = HOME.z + BARN.z;
+    d.moving = 0;
+    return;
+  }
   if (me.riding === d.pet) {
     // You are riding it: it goes wherever you go
     d.x = me.x;
@@ -340,10 +378,21 @@ function updatePet(d, dt) {
       say(p.name + " trots up and drops " + FETCH_WORDS[type] + " at your feet. Good raptor!", 3);
     }
   }
+  // A grown-up Brachiosaurus snaps branches off the treetops for you
+  if (p.kind === "brach" && p.grow >= 1 && !me.up && !state.stay && gap(d, me) < 18) {
+    if (!p.fetchAt) p.fetchAt = state.time + 35;
+    else if (state.time > p.fetchAt) {
+      p.fetchAt = state.time + 40 + Math.random() * 20;
+      const vine = Math.random() < 0.4;
+      give(vine ? "vine" : "wood", vine ? 2 : 1);
+      soundChop();
+      say(p.name + " stretches up, snaps " + (vine ? "some vines" : "a branch") + " off a tall tree, and drops " + (vine ? "them" : "it") + " beside you.", 4);
+    }
+  }
   if (state.stay) return;
   const base = me.up ? homeSpot("foot") : me;
-  const slot = d.pet * 0.785 + 2.3;
-  const away = 2.2 + SPECIES[d.kind].size * 0.45;           // (big pets walk a bit further off)
+  const slot = d.pet * 0.785 + 2.3 + Math.floor(d.pet / 8) * 0.39;
+  const away = 2.2 + SPECIES[d.kind].size * 0.45 + Math.floor(d.pet / 8) * 3;   // (big pets walk a bit further off, and a big gang walks in rings)
   const to = { x: base.x + Math.cos(slot) * away, z: base.z + Math.sin(slot) * away };
   const far = gap(d, to);
   if (far > 60) {
@@ -417,7 +466,7 @@ function makeFlyers() {
 
 // Can the pterosaurs see you (and get at you)? Not under thick trees, and not close to a burning flare.
 function inTheOpen() {
-  return (me.up || forestAt(me.x, me.z) < 0.3) && !flareNear(me, 18);
+  return (me.up || forestAt(me.x, me.z) < 0.3) && !flareNear(me, 18) && !petNear("ptero", me, 30);
 }
 
 function scareFlyer(f, seconds) {
@@ -444,7 +493,8 @@ function flyTo(f, x, y, z, speed, dt) {
 function updateFlyers(dt) {
   const safeUp = me.up && state.built.scarer;
   const busy = flyers.some(function (f) { return f.mode === "dive" || f.mode === "climb"; });
-  if (!busy && state.time > pteroAt && timeOfDay() < DUSK && state.day >= 2 && inTheOpen() && !safeUp && !me.out) {
+  const angry = state.time < (state.pteroAngry || 0);         // (you took a pterosaur egg!)
+  if (!busy && state.time > pteroAt && ((timeOfDay() < DUSK && state.day >= 2) || angry) && inTheOpen() && !safeUp && !me.out) {
     // Time for an attack! The nearest pterosaur dives.
     pteroAt = state.time + 70 + Math.random() * 60;
     const f = flyers.slice().sort(function (a, b) { return gap(a, me) - gap(b, me); })[0];
@@ -480,7 +530,7 @@ function updateFlyers(dt) {
         say("The pterosaur swerves away from your torch!", 3);
         continue;
       }
-      const guard = dinos.find(function (d) { return d.isPet && state.pets[d.pet].skill >= 3 && state.pets[d.pet].grow >= 1 && Math.hypot(d.x - f.x, d.z - f.z) < 5 && f.y - d.y < 5; });
+      const guard = dinos.find(function (d) { return d.isPet && !state.locked && state.pets[d.pet].skill >= 3 && state.pets[d.pet].grow >= 1 && Math.hypot(d.x - f.x, d.z - f.z) < 5 && f.y - d.y < 5; });
       if (guard) {
         scareFlyer(f, 12);
         guard.hop = 1;
@@ -552,13 +602,13 @@ function poseDinos(t) {
     const far = Math.hypot(d.x - camera.position.x, d.z - camera.position.z);
     if (!d.model) {
       if (far > 210) continue;                 // models are only built when you first get near
-      d.model = makeDino(d.kind);
+      d.model = SPECIES[d.kind].plan === "F" ? makeFlyer(d.kind) : makeDino(d.kind);
       d.model.group.rotation.order = "YXZ";
       d.sign = new THREE.Sprite(SIGNS.hunt);
       scene.add(d.model.group, d.sign);
     }
     const m = d.model;
-    m.group.visible = far < 230;
+    m.group.visible = far < 230 && !(d.isPet && state.locked);     // (pets asleep in the barn are out of sight)
     d.sign.visible = false;
     if (!m.group.visible) continue;
     const big = d.isPet ? 0.3 + 0.7 * state.pets[d.pet].grow : 1;
@@ -566,6 +616,15 @@ function poseDinos(t) {
     m.group.scale.setScalar(big);
     m.group.position.set(d.x, Math.max(d.y, -0.6) + (d.hop || 0), d.z);
     m.group.rotation.set(0, d.yaw, d.stun > 0 ? 0.25 : 0);
+    if (m.wings) {
+      // A pet pterosaur flutters along over your head
+      m.group.scale.setScalar(big * 0.8);
+      m.group.position.y = Math.max(d.y, 0) + 3 + big * 2.5 + Math.sin(t * 1.4 + d.id) * 0.5;
+      const flap = Math.sin(t * (d.moving ? 7 : 4) + d.id) * 0.5;
+      m.wings[0].rotation.z = -flap;
+      m.wings[1].rotation.z = flap;
+      continue;
+    }
     const stride = d.moving ? Math.sin(t * (4 + d.moving * 1.3) + d.id) * 0.55 : 0;
     m.legs.forEach(function (leg, n) {
       leg.rotation.x = stride * (n % 4 === 0 || n % 4 === 3 ? 1 : -1);
