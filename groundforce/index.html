@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nova Squadron: Ground Force</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>Nova Squadron: Ground Force</h1>
+    <p id="goal">Land on the moon Verdant, and drive the Iron Armada's robots away</p>
+    <div class="screen">
+      <canvas id="game"></canvas>
+      <canvas id="hud" hidden></canvas>
+      <p id="toast" hidden></p>
+
+      <div id="brief" class="overlay" hidden>
+        <h2 id="brief-title"></h2>
+        <p id="brief-text"></p>
+        <button id="brief-go" class="big">Go! (Enter)</button>
+      </div>
+
+      <div id="result" class="overlay" hidden>
+        <h2 id="result-title" class="logo"></h2>
+        <p id="result-text"></p>
+        <p>
+          <button id="result-next" class="big">Next mission</button>
+          <button id="result-retry">Try again</button>
+          <button id="result-menu">Back to the ship</button>
+        </p>
+      </div>
+
+      <div id="intro" class="overlay">
+        <h2 class="logo">Ground Force</h2>
+        <p>Nova Squadron has chased the Iron Armada out of space, but its robot army is still down on Verdant, the mossy moon of Halcyon. Grab your blaster and your plasma blade: it's time to fight on the ground, with your little drone Pip at your side.</p>
+        <p class="small">Your armour:</p>
+        <div id="armours"></div>
+        <p class="small">Your plasma blade:</p>
+        <div id="blades"></div>
+        <p class="small">Pick a mission (finish one to open the next):</p>
+        <div id="missions"></div>
+        <p class="keys">W, A, S, D: move &nbsp; Mouse (click first) or arrow keys: aim &nbsp; Shift: run &nbsp; Space: jump<br>Hold the mouse button (or J): blaster &nbsp; Q or right-click: plasma blade &nbsp; G: pulse bomb &nbsp; E: use</p>
+      </div>
+    </div>
+    <p class="help">Your blaster gets hot if you fire too much: wait for it to cool, or swing your plasma blade (Q). A blade swing at the right moment knocks enemy bolts straight back at the robot that fired them! Hide behind rocks and walls while your health comes back. Robots sometimes drop green health orbs. Pip's yellow marker shows where to go next. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=1"></script>
+    <script src="scene.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>
