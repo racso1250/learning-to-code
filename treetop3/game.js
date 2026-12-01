@@ -1,0 +1,2489 @@
+// Treetop Island 3: the game.
+// The treehouse designer, walking about and climbing, picking things up, making things,
+// eating and sleeping, day and night, the map, your jobs, and saving.
+
+// ===== 1. What the game remembers =====
+const SAVE = "treetop3-save";
+
+function freshState() {
+  const bag = {};
+  const got = {};
+  for (const type in ITEMS) bag[type] = got[type] = 0;
+  return {
+    design: freshDesign(),   // what your treehouse looks like
+    time: DAY * 0.05,        // seconds since the first sunrise
+    day: 1,
+    nights: 0, slept: 0,
+    health: 100, food: 80,
+    bag: bag,                // what you are carrying: { berry: 3, stick: 1 ... }
+    got: got,                // everything you have ever gathered (your jobs count these)
+    tools: {},               // the tools you have made: { axe: true ... }
+    built: {},               // the parts you have built on to the treehouse
+    lit: false,              // is your torch burning?
+    nestEgg: false,          // the egg in the nest box ("egg", "triEgg" and so on), or false
+    hatchEggs: [],           // the eggs in the hatchery's three nest boxes
+    pets: [],                // your pets: { kind, name, grow, fedAt, skill, trainedAt, fetchAt }
+    stay: false,             // have you told your raptors to stay?
+    locked: false,           // are your dinosaurs locked in the barn?
+    chest: {},               // what you keep in the storeroom chest (safe even if you faint)
+    entered: {},             // the new lands you have been into: { tundra: true ... }
+    visited: {},             // the new places you have found: { "Shipwreck Cove": true ... }
+    radio: "broken",         // the radio tower: broken, fixed, or called
+    bea: "none",             // Builder Bea: none, coming, here, building, or done
+    sawRadio: false,
+    jeep: { fixed: false, x: JEEP_START.x, z: JEEP_START.z, yaw: JEEP_START.yaw },   // the old jeep: where it is parked
+    drove: false,            // have you been for a drive?
+    scarers: [],             // the bird scarers you have put up: { x, z }
+    climbed: false,          // have you been up to the lookout?
+    cooked: 0,
+    chopped: [],             // the trees you have cut down
+    back: {},                // when each berry bush, stick and so on comes back
+    goal: 0,
+    blind: 0, safeUntil: 0, hornAt: 0,
+    won: false,
+    at: null,                // where you were when the game was saved
+  };
+}
+
+let state = freshState();
+const homeY = groundAt(HOME.x, HOME.z);
+const me = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, up: true, high: false, grand: false, riding: null, driving: false, speed: 0, out: false, sneak: false, moving: false, running: false, still: 0, stamina: 1 };
+let mode = "intro";          // intro, design, play, make, card, name or won
+let near = null;             // what E would do right now: { text, act }
+let locked = false;          // is the mouse steering the camera?
+let shake = 0;
+let wall = 0;                // a clock that never stops (for animations)
+let hurtAt = -9;             // when you were last hurt, and when you last jabbed (by the "wall" clock, for drawing)
+let jabAt = -9;
+let lastHurt = -9;           // the same two moments by the game's own clock (for the rules)
+let jabReady = 0;
+let swingUntil = 0;
+let lastSave = 0;
+let lastCheck = 0;
+let stepAt = 0;
+let spin = 0.6;              // which way the camera looks at the treehouse while you design it
+let redesign = false;        // true when you came to the designer from your workbench
+let zoom = false;            // looking through the telescope?
+let packReady = 0;           // when you can send your raptors off again
+const keys = {};
+
+function timeOfDay() {
+  return (state.time % DAY) / DAY;
+}
+
+function isNight() {
+  return timeOfDay() > DARK;
+}
+
+// A spot on (or under) your treehouse, by its name in SPOTS
+function homeSpot(name) {
+  return { x: HOME.x + SPOTS[name].x, z: HOME.z + SPOTS[name].z };
+}
+
+// ===== 2. Sounds and messages =====
+function sound(make) {
+  try { make(); } catch (problem) { /* no sound is fine */ }
+}
+function soundPick() { sound(function () { playTone(0, 0.08, 600, 900, 0.12); }); }
+function soundMake() { sound(function () { playNoise(0, 0.12, 500, 1400, 0.15); playTone(0.05, 0.2, 500, 800, 0.15); }); }
+function soundNo() { sound(function () { playTone(0, 0.15, 220, 160, 0.15); }); }
+function soundChop() { sound(function () { playNoise(0, 0.1, 900, 300, 0.25); }); }
+function soundEat() { sound(function () { playNoise(0, 0.08, 1200, 700, 0.12); playNoise(0.14, 0.08, 1200, 700, 0.12); }); }
+function soundGrowl() { sound(function () { playNoise(0, 0.6, 300, 100, 0.3); playTone(0, 0.5, 140, 80, 0.25); }); }
+function soundRoar() { sound(function () { playNoise(0, 1.4, 400, 60, 0.5); playTone(0, 1.2, 150, 45, 0.4); }); }
+function soundHurt() { sound(function () { playTone(0, 0.2, 300, 120, 0.25); }); }
+function soundSpit() { sound(function () { playNoise(0, 0.15, 2500, 900, 0.15); }); }
+function soundThud() { sound(function () { playTone(0, 0.25, 70, 40, 0.35); }); }
+function soundScreech() { sound(function () { playTone(0, 0.5, 1800, 900, 0.18); playNoise(0, 0.4, 3000, 1500, 0.1); }); }
+function soundWhistle() { sound(function () { playTone(0, 0.15, 1500, 1500, 0.15); playTone(0.18, 0.3, 1500, 2100, 0.15); }); }
+function soundHorn() { sound(function () { playTone(0, 1.4, 110, 150, 0.4); playTone(0, 1.4, 165, 220, 0.25); }); }
+
+const el = function (id) { return document.getElementById(id); };
+let toastUntil = 0;
+function say(text, seconds) {
+  el("toast").textContent = text;
+  el("toast").hidden = false;
+  toastUntil = wall + (seconds || 3);
+}
+
+// A big message that stops the game until you press a key
+let cardAfter = null;
+function showCard(text, after) {
+  el("card-text").textContent = text;
+  el("card").hidden = false;
+  cardAfter = after || null;
+  mode = "card";
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+
+function closeCard() {
+  el("card").hidden = true;
+  mode = "play";
+  const after = cardAfter;
+  cardAfter = null;
+  if (after) after();
+}
+
+// ===== 3. Your treehouse, and designing it =====
+let homeModel = null;
+function rebuildHome() {
+  if (homeModel) scene.remove(homeModel);
+  homeModel = makeTreehouse(state.design, state.built, state.nestEgg, state.hatchEggs.length, { jobs: state.goal, locked: state.locked, fossils: state.got.fossil || 0, scaffold: state.bea === "building" });
+  homeModel.position.set(HOME.x, homeY, HOME.z);
+  scene.add(homeModel);
+}
+
+// Write all the buttons of the designer. The ones you have chosen are lit up.
+function drawDesigner() {
+  const design = state.design;
+  let html = "";
+  for (const key in CHOICES) {
+    html += "<h3>" + CHOICES[key].name + "</h3><div class=\"row\">";
+    for (const option in CHOICES[key].options) html += '<button data-set="' + key + '" data-to="' + option + '"' + (design[key] === option ? ' class="on"' : "") + ">" + CHOICES[key].options[option] + "</button>";
+    html += "</div>";
+  }
+  for (const key of ["walls", "top"]) {
+    html += "<h3>" + (key === "walls" ? "Wall colour" : "Roof colour") + "</h3><div class=\"row\">";
+    PAINTS.forEach(function (colour, n) {
+      html += '<button class="swatch' + (design[key] === n ? " on" : "") + '" data-set="' + key + '" data-to="' + n + '" title="' + colour.name + '" style="background:#' + colour.hex.toString(16).padStart(6, "0") + '"></button>';
+    });
+    html += "</div>";
+  }
+  html += "<h3>Extras (have as many as you like)</h3><div class=\"row\">";
+  for (const key in EXTRAS) html += '<button data-extra="' + key + '"' + (design.extras[key] ? ' class="on"' : "") + ">" + EXTRAS[key] + "</button>";
+  html += "</div>";
+  el("design-choices").innerHTML = html;
+  el("design-done").textContent = redesign ? "Done" : "Start living here!";
+}
+
+function openDesigner(again) {
+  redesign = again;
+  mode = "design";
+  el("design-name").value = state.design.name;
+  drawDesigner();
+  el("designer").hidden = false;
+  el("hud").hidden = true;
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+
+function closeDesigner() {
+  state.design.name = el("design-name").value.trim().slice(0, 18) || "My Treehouse";
+  rebuildHome();
+  el("designer").hidden = true;
+  el("hud").hidden = false;
+  mode = "play";
+  if (!redesign) say("Welcome home! " + GOALS[0], 9);
+  save();
+}
+
+// Can you stand here, up in the treehouse? (x and z are measured from the middle of the tree)
+function deckFree(x, z) {
+  const far = Math.hypot(x, z);
+  if (far > DECK_R - 0.45 || far < TRUNK_R + 0.35) return false;
+  const wallFar = state.design.shape === "square" ? Math.max(Math.abs(x), Math.abs(z)) : far;
+  const doorway = z > 0 && Math.abs(x) < 0.62;
+  return doorway || Math.abs(wallFar - HUT[state.design.shape]) > 0.38;
+}
+
+// The rope bridge and the hatchery deck in the next tree (if you have built them)
+function bridgeFree(x, z) {
+  if (!state.built.bridge) return false;
+  const ux = Math.cos(ANNEX.a), uz = Math.sin(ANNEX.a);
+  const along = x * ux + z * uz;
+  const side = -x * uz + z * ux;
+  if (along > DECK_R - 0.8 && along < ANNEX.far - ANNEX.r + 0.6 && Math.abs(side) < 0.45) return true;
+  const far = Math.hypot(x - ANNEX.x, z - ANNEX.z);
+  return far > 1.1 && far < ANNEX.r - 0.4;
+}
+
+// The rooms in the other trees: a rope bridge, a deck, and a round hut you go into through its doorway
+function roomFree(x, z) {
+  for (const room of ROOMS_UP) {
+    if (!state.built[room.id]) continue;
+    const ux = Math.cos(room.a), uz = Math.sin(room.a);
+    const along = x * ux + z * uz;
+    const side = -x * uz + z * ux;
+    if (along > DECK_R - 0.8 && along < ROOM_FAR - ROOM_R + 0.6 && Math.abs(side) < 0.45) return true;
+    const far = Math.hypot(x - room.x, z - room.z);
+    if (far < 1.1 || far > ROOM_R - 0.4) continue;
+    if (Math.abs(far - ROOM_HUT) < 0.3) {
+      // The hut wall: you can only get through at the doorway
+      const a = Math.atan2(z - room.z, x - room.x);
+      const toDoor = Math.atan2(Math.sin(a - room.a - Math.PI), Math.cos(a - room.a - Math.PI));
+      if (Math.abs(toDoor) > 0.24) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+// Which room are you in (or on the deck of)? Gives back the room, or nothing.
+function roomAt(x, z) {
+  return ROOMS_UP.find(function (room) { return state.built[room.id] && Math.hypot(x - HOME.x - room.x, z - HOME.z - room.z) < ROOM_R; }) || null;
+}
+
+// Up on the lookout: a ring of floor round the trunk
+// Up in the Grand Treehouse: a big round floor, with the house's wall in a ring (you go in at its door)
+function grandFree(x, z) {
+  const far = Math.hypot(x, z);
+  if (far < 2.0 || far > GRAND.r - 0.45) return false;
+  if (Math.abs(far - GRAND.house) < 0.3 && Math.abs(turnGap(Math.atan2(z, x), Math.PI / 2)) > 0.15) return false;
+  return Math.hypot(x - GRAND.stairs.x, z - GRAND.stairs.z) > 0.5;      // (the staircase's middle post)
+}
+
+function lookoutFree(x, z) {
+  const far = Math.hypot(x, z);
+  return far > 1.05 && far < LOOK_R - 0.45;
+}
+
+// Down on the ground: old walls, and the training yard's fence (you go in through its gate)
+function groundFree(x, z) {
+  if (blockedAt(x, z, 0.35)) return false;
+  if (state.built.yard) {
+    const dx = x - (HOME.x + YARD.x);
+    const dz = z - (HOME.z + YARD.z);
+    const far = Math.hypot(dx, dz);
+    if (far < 0.75) return false;
+    if (Math.abs(far - YARD.r) < 0.4) {
+      let turn = Math.atan2(dz, dx) - YARD.gate;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) > 0.26) return false;
+    }
+  }
+  if (!me.driving && Math.hypot(x - state.jeep.x, z - state.jeep.z) < 2.2) return false;      // (the parked jeep)
+  if (state.built.barn) {
+    const bx = x - HOME.x - BARN.x, bz = z - HOME.z - BARN.z;
+    if (Math.abs(bx) < BARN.w / 2 + 0.35 && Math.abs(bz) < BARN.d / 2 + 0.35) return false;
+  }
+  return true;
+}
+
+// ===== 4. Moving about =====
+function canWalk(x, z) {
+  return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
+}
+
+// Can you go into the land at this spot? Each new land needs its own thing: a coat, a flask or boots.
+// (If you are somehow already inside without it, you can still walk about, so you can get out.)
+let stopSaidAt = -9;
+function landLets(x, z, quiet) {
+  const land = biomeAt(x, z);
+  if (!land || state.tools[BIOMES[land].need]) return true;
+  const here = biomeAt(me.x, me.z);
+  if (here === land) return true;
+  if (!quiet && wall - stopSaidAt > 5) {
+    stopSaidAt = wall;
+    soundNo();
+    say(BIOMES[land].stop, 6);
+  }
+  return false;
+}
+
+function moveMe(dt) {
+  me.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
+  me.pitch = clamp(me.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.3, 1.3);
+  if (me.driving) return driveJeep(dt);
+  const ahead = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const riding = me.riding !== null;
+  me.sneak = !riding && !!(keys.KeyC || keys.ControlLeft);
+  me.moving = !!(ahead || side);
+  me.still = me.moving ? 0 : me.still + dt;
+  me.running = me.moving && !me.sneak && !me.up && (keys.ShiftLeft || keys.ShiftRight) && me.stamina > 0.02;
+  if (me.running) me.stamina = Math.max(0, me.stamina - dt / 9);
+  else me.stamina = Math.min(1, me.stamina + dt / (me.moving ? 9 : 4));
+  const eyes = riding ? 3.7 : me.sneak ? 1.15 : 1.7;
+  if (me.moving) zoom = false;
+  if (me.moving) {
+    const wet = !me.up && groundAt(me.x, me.z) < -0.2;
+    let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
+    if (riding) speed = ((keys.ShiftLeft || keys.ShiftRight) ? 11 : 7) * (wet ? 0.6 : 1);     // (a Gallimimus is fast!)
+    const long = Math.hypot(ahead, side);
+    const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed * dt;
+    const z = me.z + (-Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side) / long * speed * dt;
+    if (me.up) {
+      const free = me.high ? lookoutFree : me.grand ? grandFree : function (dx, dz) { return deckFree(dx, dz) || bridgeFree(dx, dz) || roomFree(dx, dz); };
+      if (free(x - HOME.x, me.z - HOME.z)) me.x = x;
+      if (free(me.x - HOME.x, z - HOME.z)) me.z = z;
+    } else {
+      if (canWalk(x, me.z) && groundFree(x, me.z) && landLets(x, me.z)) me.x = x;
+      if (canWalk(me.x, z) && groundFree(me.x, z) && landLets(me.x, z)) me.z = z;
+      // Tree trunks are solid: slide round them. (So is the giant trunk of your own tree, and the hatchery's tree.)
+      const solid = treesNear(me.x, me.z).concat([{ x: HOME.x, z: HOME.z, r: 2.1 }]);
+      if (state.built.bridge) solid.push({ x: HOME.x + ANNEX.x, z: HOME.z + ANNEX.z, r: 1 });
+      for (const room of ROOMS_UP) {
+        if (state.built[room.id]) solid.push({ x: HOME.x + room.x, z: HOME.z + room.z, r: 1 });
+      }
+      for (const tree of solid) {
+        const dx = me.x - tree.x;
+        const dz = me.z - tree.z;
+        const far = Math.hypot(dx, dz);
+        if (far < tree.r + 0.45 && far > 0.001) {
+          me.x = tree.x + dx / far * (tree.r + 0.45);
+          me.z = tree.z + dz / far * (tree.r + 0.45);
+        }
+      }
+      // Footsteps
+      if (wall > stepAt) {
+        stepAt = wall + (me.running ? 0.3 : 0.5);
+        if (!me.sneak) sound(function () { playNoise(0, 0.05, wet ? 1800 : 500, wet ? 900 : 250, 0.05); });
+      }
+    }
+  }
+  me.y = (me.up ? homeY + DECK + (me.high ? LOOK_UP : me.grand ? GRAND.up : 0) : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
+}
+
+// ----- The jeep -----
+// W goes faster, S slows down (and then backs up), A and D steer. Shift for top speed.
+// Where you sit (the driver's seat) is a little to the left of the middle of the jeep.
+const SEAT = { x: -0.45, z: 0.5 };
+function seatOffset(yaw) {
+  return { x: SEAT.x * Math.cos(yaw) + SEAT.z * Math.sin(yaw), z: -SEAT.x * Math.sin(yaw) + SEAT.z * Math.cos(yaw) };
+}
+function jeepCanGo(x, z) {
+  if (groundAt(x, z) < -0.4 || !groundFree(x, z) || !landLets(x, z)) return false;
+  for (const tree of treesNear(x, z)) {
+    if (Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.4) return false;
+  }
+  return !(Math.hypot(x - HOME.x, z - HOME.z) < 3.4);
+}
+function driveJeep(dt) {
+  const throttle = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const steer = (keys.KeyA ? 1 : 0) - (keys.KeyD ? 1 : 0);
+  const top = keys.ShiftLeft || keys.ShiftRight ? 18 : 12;
+  if (throttle) me.speed += throttle * (throttle * me.speed < 0 ? 18 : 8) * dt;
+  else me.speed *= 1 - Math.min(1, dt * 1.2);
+  me.speed = clamp(me.speed, -5, top);
+  me.yaw += steer * dt * 1.7 * clamp(Math.abs(me.speed) / 5, 0, 1) * (me.speed < 0 ? -1 : 1);
+  const jeep = state.jeep;
+  const nx = jeep.x - Math.sin(me.yaw) * me.speed * dt;
+  const nz = jeep.z - Math.cos(me.yaw) * me.speed * dt;
+  if (jeepCanGo(nx, nz)) {
+    jeep.x = nx;
+    jeep.z = nz;
+  } else if (Math.abs(me.speed) > 3) {
+    me.speed = -me.speed * 0.3;           // bump!
+    shake = Math.max(shake, 0.3);
+    soundThud();
+  } else {
+    me.speed = 0;
+  }
+  jeep.yaw = me.yaw;
+  const seat = seatOffset(jeep.yaw);
+  me.x = jeep.x + seat.x;
+  me.z = jeep.z + seat.z;
+  me.moving = Math.abs(me.speed) > 0.3;
+  me.running = me.speed > 9;
+  me.still = me.moving ? 0 : me.still + dt;
+  me.y = Math.max(groundAt(jeep.x, jeep.z), -0.3) + 2.85;
+  if (me.moving && wall > stepAt) {
+    stepAt = wall + 0.25;
+    sound(function () { playNoise(0, 0.2, 140 + Math.abs(me.speed) * 12, 100, 0.05); });
+  }
+}
+
+function fixJeep() {
+  if (state.bag.battery < 1 || state.bag.fuel < 2) {
+    return say("The old jeep won't start. Its battery is flat and its fuel tank is empty. Find a battery and 2 fuel cans" + (state.bag.battery || state.bag.fuel ? " (you have " + state.bag.battery + " battery and " + state.bag.fuel + " fuel cans)" : ": try the old Science Lab!"), 6);
+  }
+  state.bag.battery--;
+  state.bag.fuel -= 2;
+  state.jeep.fixed = true;
+  makeJeepModel();
+  sound(function () { playNoise(0, 0.8, 200, 600, 0.25); playTone(0.3, 0.6, 90, 140, 0.2); });
+  say("You fit the battery, pour in the fuel, pump up the flat tyre... and VROOM! The jeep roars into life! Press E to get in.", 7);
+  save();
+}
+
+function getInJeep() {
+  me.driving = true;
+  me.riding = null;
+  me.speed = 0;
+  me.yaw = state.jeep.yaw;
+  state.lit = false;
+  zoom = false;
+  if (!state.drove) say("You climb into the driver's seat. W to go, S to slow down, A and D to steer, Shift to go really fast. Press E to get out.", 8);
+  state.drove = true;
+  sound(function () { playNoise(0, 0.5, 200, 500, 0.2); });
+  checkGoals();
+}
+
+function getOutOfJeep() {
+  me.driving = false;
+  me.speed = 0;
+  const jeep = state.jeep;
+  // Climb out of the left-hand side
+  for (const side of [-2.2, 2.2, -3.5, 3.5]) {
+    const x = jeep.x + side * Math.cos(jeep.yaw);
+    const z = jeep.z - side * Math.sin(jeep.yaw);
+    if (canWalk(x, z) && groundFree(x, z)) {
+      me.x = x;
+      me.z = z;
+      break;
+    }
+  }
+  save();
+}
+
+// ----- The tranquilliser gun -----
+// Z fires a sleepy dart the way you are looking. A dinosaur it hits falls asleep for a while.
+// The biggest hunters need two darts, close together.
+const darts = [];             // darts in flight: { x, y, z, target, t }
+const dartMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.4, 5), bright(0xff4aa8));
+dartMesh.rotation.order = "YXZ";
+dartMesh.visible = false;
+scene.add(dartMesh);
+const TWO_DARTS = ["rex", "spino", "allo", "nanuq", "brach", "edmonto"];
+function fireDart() {
+  if (!state.tools.tranq) return say(state.bag.plans ? "Make the Tranquilliser gun at your workbench first." : "You have no tranquilliser gun.", 3);
+  if (!state.bag.darts) return say("You are out of sleepy darts. Make more at your workbench.", 3);
+  if (me.up) return say("You can't get a clear shot from up here.", 3);
+  state.bag.darts--;
+  sound(function () { playNoise(0, 0.08, 3000, 1500, 0.15); playTone(0, 0.1, 900, 400, 0.1); });
+  // Which dinosaur is right in front of you?
+  const lookX = -Math.sin(me.yaw), lookZ = -Math.cos(me.yaw);
+  let target = null;
+  let best = 45;
+  for (const d of dinos) {
+    if (d.isPet) continue;
+    const dx = d.x - me.x, dz = d.z - me.z;
+    const along = dx * lookX + dz * lookZ;
+    const side = Math.abs(dx * lookZ - dz * lookX);
+    if (along > 1 && along < best && side < SPECIES[d.kind].size * 0.2 + 1) {
+      target = d;
+      best = along;
+    }
+  }
+  darts.push({ x: me.x, y: me.y - 0.2, z: me.z, target: target, gone: 0, far: target ? best : 40, dx: lookX, dz: lookZ });
+}
+function updateDarts(dt) {
+  for (let n = darts.length - 1; n >= 0; n--) {
+    const dart = darts[n];
+    dart.gone += dt * 60;
+    if (dart.gone < dart.far) continue;
+    darts.splice(n, 1);
+    const d = dart.target;
+    if (!d) {
+      say("Missed! Aim at the dinosaur with the cross in the middle.", 2);
+      continue;
+    }
+    const name = SPECIES[d.kind].name;
+    if (TWO_DARTS.includes(d.kind) && !(state.time - (d.dartAt || -99) < 20)) {
+      d.dartAt = state.time;
+      d.stun = 2;
+      say("The " + name + " shakes its head, groggy... It's too big for one dart. Quick, hit it again!", 4);
+      continue;
+    }
+    d.sleepUntil = state.time + (TWO_DARTS.includes(d.kind) ? 25 : 40);
+    d.mood = "sleep";
+    d.goal = null;
+    state.slept2 = (state.slept2 || 0) + 1;
+    sound(function () { playTone(0, 0.6, 500, 200, 0.12); });
+    say("Bullseye! The " + name + " yawns, wobbles... and falls fast asleep.", 4);
+    checkGoals();
+  }
+  // Draw the first dart still flying
+  const flying = darts[0];
+  dartMesh.visible = !!flying;
+  if (flying) {
+    dartMesh.position.set(flying.x + flying.dx * flying.gone, flying.y, flying.z + flying.dz * flying.gone);
+    dartMesh.rotation.set(Math.PI / 2, Math.atan2(flying.dx, flying.dz), 0);
+  }
+}
+
+// ----- Bird scarers -----
+// B puts one up where you stand. Pterosaurs won't attack you anywhere near one.
+const SCARE_FAR = 45;
+let scarerModels = [];
+function drawScarers() {
+  for (const one of scarerModels) scene.remove(one.group);
+  scarerModels = state.scarers.map(function (spot) {
+    const model = makeScarer();
+    model.group.position.set(spot.x, groundAt(spot.x, spot.z), spot.z);
+    scene.add(model.group);
+    return model;
+  });
+}
+function scarerNear(thing) {
+  return state.scarers.some(function (spot) { return Math.hypot(spot.x - thing.x, spot.z - thing.z) < SCARE_FAR; });
+}
+function placeScarer() {
+  if (!state.bag.scarer) return say(MAKES.scarer ? "You have no bird scarers. Make one at your workbench." : "You have no bird scarers.", 3);
+  if (me.up) return say("Pterosaurs can't attack you up in your treehouse anyway. Put your bird scarer up somewhere on the ground.", 4);
+  if (me.driving) return say("Get out of the jeep first.", 2);
+  state.bag.scarer--;
+  const x = me.x - Math.sin(me.yaw) * 1.5, z = me.z - Math.cos(me.yaw) * 1.5;
+  state.scarers.push({ x: x, z: z });
+  drawScarers();
+  soundMake();
+  say("You hammer the bird scarer into the ground. Its shiny blades spin in the wind: pterosaurs won't attack you anywhere near here.", 6);
+  checkGoals();
+  save();
+}
+
+// The jeep's model: broken down until you fix it
+let jeepModel = null;
+function makeJeepModel() {
+  if (jeepModel) scene.remove(jeepModel.group);
+  jeepModel = makeJeep(!state.jeep.fixed);
+  scene.add(jeepModel.group);
+}
+function drawJeep(dt) {
+  if (!jeepModel) return;
+  const jeep = state.jeep;
+  jeepModel.group.position.set(jeep.x, Math.max(groundAt(jeep.x, jeep.z), -0.3), jeep.z);
+  jeepModel.group.rotation.y = jeep.yaw;
+  if (me.driving) for (const wheel of jeepModel.wheels) wheel.rotation.x -= me.speed * dt * 2;
+}
+
+// ===== 5. Your bag, eating, and getting hurt =====
+function give(type, count) {
+  state.bag[type] += count;
+  state.got[type] += count;
+}
+
+function foodCount() {
+  return state.bag.berry + state.bag.fish + state.bag.egg + state.bag.meal + state.bag.frostberry + state.bag.cactus + state.bag.glowcap;
+}
+
+// Do you have everything this costs? ({ stick: 2, vine: 1 } and so on)
+function canPay(needs) {
+  for (const type in needs) {
+    if (state.bag[type] < needs[type]) return false;
+  }
+  return true;
+}
+
+function eat() {
+  if (state.food > 95) return say("You are not hungry.", 2);
+  // A cooked meal when you are really hungry. Otherwise berries first.
+  const order = state.food < 60 ? ["meal", "glowcap", "berry", "frostberry", "cactus", "fish", "egg"] : ["berry", "frostberry", "cactus", "glowcap", "meal", "fish", "egg"];
+  const type = order.find(function (one) { return state.bag[one] > 0; });
+  if (!type) return say("You have nothing to eat. Look for bushes with red berries.", 3);
+  state.bag[type]--;
+  state.food = Math.min(100, state.food + ITEMS[type].food);
+  if (type === "glowcap") state.health = Math.min(100, state.health + 10);
+  if (type === "meal") state.health = Math.min(100, state.health + 15);
+  soundEat();
+  say(type === "meal" ? "Delicious! A hot cooked meal." : type === "berry" ? "Yum, berries." : type === "frostberry" ? "Crunchy, icy frost berries!" : type === "cactus" ? "Juicy cactus fruit. Sweet!" : type === "glowcap" ? "Glowcap mushrooms! You feel tingly and strong (+10 health)." : "You eat it raw. It would be much better cooked.", 2);
+}
+
+function stealFood(d) {
+  const type = ["berry", "fish", "egg", "meal"].find(function (one) { return state.bag[one] > 0; });
+  if (!type) return;
+  state.bag[type]--;
+  soundNo();
+  const what = type === "berry" ? "a berry" : type === "meal" ? "a meal" : type === "egg" ? "an egg" : "a fish";
+  if (d.kind === "compy") say("A Compsognathus stole " + what + " from your bag! A torch or a spear keeps them away.", 4);
+  else say("The " + SPECIES[d.kind].name + " grabbed " + what + " from your bag!", 4);
+}
+
+function hurt(amount, from, text) {
+  // You can't be hurt again for one second, so a whole pack can't bite you all at once
+  if (state.time < state.safeUntil || state.time - lastHurt < 1) return;
+  state.health -= amount;
+  lastHurt = state.time;
+  hurtAt = wall;
+  shake = Math.max(shake, 0.5);
+  soundHurt();
+  if (text) say(text, 3);
+  if (from && !me.up) {
+    // Knocked back, away from whatever hit you
+    const far = Math.max(0.1, gap(me, from));
+    const x = me.x + (me.x - from.x) / far * 2.5;
+    const z = me.z + (me.z - from.z) / far * 2.5;
+    if (canWalk(x, z) && groundFree(x, z) && landLets(x, z, true)) {
+      me.x = x;
+      me.z = z;
+    }
+  }
+  if (state.health <= 0) faint(from);
+}
+
+// You never really get hurt badly: you wake up at home the next morning, with less in your bag
+function faint(from) {
+  for (const type of ["stick", "stone", "vine", "wood", "berry"]) state.bag[type] = Math.ceil(state.bag[type] / 2);
+  state.health = 60;
+  state.food = Math.max(state.food, 45);
+  state.time = (Math.floor(state.time / DAY) + 1) * DAY + DAY * 0.04;
+  state.safeUntil = state.time + 6;
+  state.blind = 0;
+  goHome();
+  for (const d of dinos) d.mood = "roam";
+  for (const f of flyers) scareFlyer(f, 3);
+  pteroAt = state.time + 90;
+  showCard((from ? "The " + SPECIES[from.kind].name + " was too much for you." : "You were too hungry to go on.") + " Everything goes dark...\n\nYou wake up in your hammock the next morning. You dropped half of the things in your bag on the way home.", save);
+}
+
+// Put you in the treehouse, standing in the doorway
+function goHome() {
+  me.grand = false;
+  thrown = null;                 // (you find your spear again)
+  me.riding = null;
+  me.driving = false;
+  me.up = true;
+  me.high = false;
+  zoom = false;
+  me.x = HOME.x;
+  me.z = HOME.z + HUT[state.design.shape] - 0.9;
+  me.yaw = Math.PI;
+  me.pitch = 0;
+}
+
+// ===== 6. What E does =====
+function take(type, find) {
+  const rule = FINDS[type];
+  if (type === "fish" && !state.tools.spear) return say("The fish are too quick to catch by hand. You need a spear.", 3);
+  find.back = state.time + rule.back;
+  if (type === "dig") {
+    if (!state.tools.shovel) {
+      find.back = 0;
+      return say("Something is buried here! You need a shovel to dig it up.", 3);
+    }
+    give("fossil", 1);
+    drawFinds(type, state.time);
+    soundChop();
+    const names = ["a fossil claw", "a fossil tooth", "a fossil skull", "a fossil leg bone", "a fossil egg", "a fossil horn", "some fossil ribs", "a fossil footprint", "a fossil tail bone", "a fossil jaw"];
+    say("You dig, and dig... and find " + names[(state.got.fossil - 1) % names.length] + "! Fossils +1", 4);
+    if (state.built.museum) rebuildHome();
+    return;
+  }
+  if (type === "flamefeather") {
+    give("flamefeather", 1);
+    drawFinds(type, state.time);
+    sound(playJingle);
+    say("A Flame feather! It is warm, and flickers like fire. Take it to your workbench to make a Flaming spear.", 6);
+    return;
+  }
+  if (type === "pearl" || type === "idol") {
+    give(type, 1);
+    drawFinds(type, state.time);
+    sound(playJingle);
+    say(type === "pearl" ? "Behind the splashing water you find a shining pearl! Make a Pearl lamp with it at your workbench." : "The golden idol! It glitters in the sun. You could put it on a stand on your deck (make it at your workbench).", 6);
+    return;
+  }
+  if (type === "treasure") {
+    give("shipwheel", 1);
+    give("rope", 3);
+    give("flare", 3);
+    drawFinds(type, state.time);
+    sound(playJingle);
+    say("The old chest creaks open: 3 coils of rope, 3 flares, and the ship's wheel! You could fix the wheel to your railing (at your workbench).", 7);
+    return;
+  }
+  if (type === "plans") {
+    give("plans", 1);
+    drawFinds(type, state.time);
+    soundPick();
+    say("Inside the filing cabinet: an old folder marked TOP SECRET. It's the plans for a tranquilliser gun and sleepy darts! Make them at your workbench.", 8);
+    return;
+  }
+  if (type === "battery" || type === "fuel") {
+    give(type, 1);
+    drawFinds(type, state.time);
+    soundPick();
+    say(type === "battery" ? "An old jeep battery! It still has a bit of charge in it." : "A can of fuel! It sloshes when you shake it.", 4);
+    if (state.bag.battery >= 1 && state.bag.fuel >= 2 && !state.jeep.fixed) say("You have a battery and 2 fuel cans: take them to the broken-down jeep at the Old Ranger Station!", 6);
+    return;
+  }
+  if (type === "firecrystal" || type === "frostcrystal") {
+    give(type, 1);
+    drawFinds(type, state.time);
+    sound(playJingle);
+    say(type === "firecrystal" ? "You lift the Fire crystal from the crater's edge. It is warm, and glows orange in your hands!" : "Deep in the Ice Cave you find the Frost crystal. It is icy cold, and glows blue!", 6);
+    return;
+  }
+  if (type === "crate") {
+    // An old crate has a bit of rope and some scrap metal in it
+    give("rope", 1);
+    give("scrap", 1);
+    drawFinds(type, state.time);
+    soundChop();
+    say("You prise the crate open. Old rope +1, scrap metal +1", 3);
+    return;
+  }
+  if (type === "whistle") {
+    give("whistle", 1);
+    drawFinds(type, state.time);
+    soundWhistle();
+    say("An old training whistle! Somebody once trained animals here. Build a Raptor training yard at your workbench.", 7);
+    return;
+  }
+  give(type, rule.gives);
+  drawFinds(type, state.time);
+  soundPick();
+  say(ITEMS[type].name + " +" + rule.gives, 1.5);
+  const nest = PET_NESTS.find(function (one) { return one.egg === type; });
+  if (nest) {
+    // Its parents notice...
+    let angry = false;
+    for (const d of dinos) {
+      if (d.kind !== nest.kind || gap(d, find) > 70) continue;
+      if (d.herd.act === "grumpy") {
+        d.angryUntil = state.time + 15;
+        angry = true;
+      } else if (d.herd.act === "shy") {
+        scare(d, me, 6);
+      } else if (d.herd.act === "thief") {
+        d.fleeUntil = 0;
+      }
+    }
+    const name = PET_KINDS[nest.kind].name;
+    if (nest.kind === "rex") {
+      const rex = dinos.find(function (d) { return d.kind === "rex"; });
+      if (rex && gap(rex, me) < 80) {
+        rex.fleeUntil = 0;
+        startChase(rex);
+        say("You have the T. rex egg... and its mother has seen you! RUN! (Or throw a flare!)", 6);
+      } else {
+        say("You have a T. rex egg! Far away, something gives an angry roar...", 5);
+      }
+    } else if (nest.kind === "ptero") {
+      state.pteroAngry = state.time + 40;
+      pteroAt = 0;
+      say("You have a Pteranodon egg... SCREECH! The pterosaurs are coming for you!", 5);
+    } else if (nest.kind === "dilo") {
+      for (const d of dinos) {
+        if (d.kind === "dilo" && gap(d, me) < 60) d.biteAt = 0;
+      }
+      say("You have a Dilophosaurus egg! Watch out for flying spit!", 5);
+    } else if (angry) say("You have the " + name + " egg... and its parents are FURIOUS! Get away, fast!", 5);
+    else say("You have a" + (/^[AEIOU]/.test(name) ? "n " : " ") + name + " egg! Hatch it in a nest box at home.", 5);
+    return;
+  }
+  if (type === "egg") {
+    // The raptors notice!
+    for (const d of dinos) {
+      if (d.kind === "raptor" && gap(d, me) < 90 && state.time > d.fleeUntil) startChase(d);
+    }
+    say("You have the egg... and the raptors have seen you. RUN!", 5);
+  }
+}
+
+function chop(tree) {
+  tree.hits = (tree.hits || 0) + 1;
+  soundChop();
+  jabAt = wall;
+  if (tree.hits < 3) return;
+  tree.gone = true;
+  state.chopped.push(tree.slot);
+  drawTree(tree);
+  give("wood", 3);
+  sound(function () { playNoise(0.1, 0.5, 300, 80, 0.3); });
+  say("Timber! Wood +3", 2);
+}
+
+function sleep() {
+  state.time = (Math.floor(state.time / DAY) + 1) * DAY + DAY * 0.04;
+  state.slept++;
+  state.health = Math.min(100, state.health + 40);
+  state.food = Math.max(10, state.food - 12);
+  state.lit = false;
+  sound(playJingle);
+  showCard("You climb into your hammock and listen to the forest. Far away, something roars...\n\nYou wake up safe and well. It is morning.", save);
+}
+
+function cook() {
+  const count = state.bag.fish + state.bag.egg;
+  if (!count) return say("You have no fish or eggs to cook.", 3);
+  state.bag.meal += count;
+  state.got.meal += count;
+  state.bag.fish = state.bag.egg = 0;
+  state.cooked += count;
+  soundMake();
+  say("Sizzle! You cooked " + count + " meal" + (count > 1 ? "s" : "") + ". Press Q to eat.", 4);
+}
+
+// A baby raptor gets hungry a while after each meal. (Grown-ups find their own food.)
+function petHungry(p) {
+  return !!p && p.grow < 1 && state.time - p.fedAt > 40;
+}
+
+function feedPet(p) {
+  const kind = PET_KINDS[p.kind];
+  const type = kind.eats.find(function (one) { return state.bag[one] > 0; });
+  if (!type) return say(kind.eats.length === 1 ? p.name + " only eats berries, and you have none." : p.name + " is hungry, but you have no food to give.", 3);
+  state.bag[type]--;
+  p.grow = Math.min(1, p.grow + 0.2);
+  p.fedAt = state.time;
+  soundEat();
+  say(p.grow >= 1 ? p.name + " is fully grown! " + kind.power + "." : p.name + " gobbles it up and grows a little.", 6);
+}
+
+// How many pets you have, counting the eggs that have not hatched yet
+function raptorCount() {
+  return state.pets.length + (state.nestEgg ? 1 : 0) + state.hatchEggs.length;
+}
+
+// How many of one kind you have (and are hatching). You can have 6 raptors, and 2 of every other kind.
+function kindCount(kind) {
+  const eggs = (state.nestEgg ? [state.nestEgg] : []).concat(state.hatchEggs);
+  return state.pets.filter(function (p) { return p.kind === kind; }).length + eggs.filter(function (egg) { return eggKind(egg) === kind; }).length;
+}
+
+// The first egg in your bag that could hatch (raptor eggs first), skipping kinds you have enough of
+function eggInBag() {
+  if (raptorCount() >= MAX_PETS) return undefined;
+  return EGG_ORDER.find(function (type) { return state.bag[type] > 0 && kindCount(eggKind(type)) < PET_KINDS[eggKind(type)].max; });
+}
+// What to say at a nest box when you can't put an egg in
+function noEggWords() {
+  if (raptorCount() >= MAX_PETS) return "(you have " + MAX_PETS + " pets: that's as many as you can look after)";
+  const full = EGG_ORDER.find(function (type) { return state.bag[type] > 0; });
+  if (full) return "(you have as many " + PET_KINDS[eggKind(full)].name + "s as you can look after: " + PET_KINDS[eggKind(full)].max + ")";
+  return "(it needs a dinosaur egg)";
+}
+function eggWords(egg) {
+  return egg === "egg" ? "raptor egg" : PET_KINDS[eggKind(egg)].name + " egg";
+}
+
+// The training yard: E at the post sends a grown-up raptor round the course (it costs a treat)
+function trainRaptor() {
+  const post = { x: HOME.x + yardPost().x, z: HOME.z + yardPost().z };
+  const running = dinos.find(function (d) { return d.isPet && d.course !== undefined; });
+  if (running) return say("Wait for " + state.pets[running.pet].name + " to finish the course.", 3);
+  if (!state.pets.length) return say("You have no raptor to train yet. Hatch one in your nest box.", 4);
+  if (state.locked) return say("Your dinosaurs are asleep in the barn. Let them out first.", 3);
+  const here = dinos.filter(function (d) { return d.isPet && state.pets[d.pet].kind === "raptor" && gap(d, post) < 20; });
+  if (!here.length && dinos.some(function (d) { return d.isPet && gap(d, post) < 20; })) return say("Only raptors are clever enough to learn tricks!", 3);
+  const grown = here.filter(function (d) { return state.pets[d.pet].grow >= 1; });
+  if (!grown.length) return say(here.length ? "Only grown-up raptors can be trained. Keep feeding your baby raptor." : "Bring your raptor here to train it." + (state.stay ? " (You told it to stay: press R to call it.)" : ""), 4);
+  const learners = grown.filter(function (d) { return state.pets[d.pet].skill < TRICKS.length - 1; });
+  if (!learners.length) return say("Your raptors here know every trick there is!", 3);
+  const fresh = learners.filter(function (d) { return state.time - state.pets[d.pet].trainedAt > 60; });
+  if (!fresh.length) return say(state.pets[learners[0].pet].name + " is puffed out after training. Let it rest for a minute.", 3);
+  const treat = ["meal", "fish", "egg", "berry"].find(function (one) { return state.bag[one] > 0; });
+  if (!treat) return say("Training is hungry work! You need some food to give as a treat.", 4);
+  state.bag[treat]--;
+  const d = fresh[0];
+  d.course = -1;
+  d.goal = null;
+  soundWhistle();
+  say("You blow the whistle and hold up a treat. " + state.pets[d.pet].name + " races off round the course!", 5);
+}
+
+// ----- The radio tower and Builder Bea (Treetop Island 3) -----
+function useRadio() {
+  state.sawRadio = true;
+  if (state.radio === "broken") {
+    if (state.bag.scrap < 3 || state.bag.rope < 1) return say("The radio is broken: its wires are snapped and its cover is rusted through. Fix it with 3 scrap metal and 1 old rope (you have " + state.bag.scrap + " scrap and " + state.bag.rope + " rope).", 6);
+    state.bag.scrap -= 3;
+    state.bag.rope -= 1;
+    state.radio = "fixed";
+    soundMake();
+    say("You twist the wires together and patch the cover. The radio crackles into life! Press E again to use it.", 6);
+    checkGoals();
+    return save();
+  }
+  if (state.radio === "called") {
+    return say(state.bea === "done" ? "Bzzt... \"Hello again from Bea's Big Builds! Enjoy your Grand Treehouse!\"" : "Bzzt... \"Bea here! We're on our way!\"", 4);
+  }
+  state.radio = "called";
+  state.bea = "coming";
+  sound(function () { playNoise(0, 0.6, 3000, 1500, 0.1); playTone(0.7, 0.3, 880, 880, 0.08); });
+  showCard("Bzzzt... crackle... \"Hello? This is Builder Bea, of Bea's Big Builds! What can I do for you?\"\n\nYou tell her about your treehouse.\n\n\"A treehouse on a dinosaur island? How exciting! My crew and I will make it tidier, and WAY bigger. We'll fly over tomorrow morning. Bring us 20 wood, 8 vines and 6 stones, and we'll do the rest!\"", save);
+  checkGoals();
+}
+
+let beaModels = null;
+function beaSpot() {
+  return { x: HOME.x + HELIPAD.x + 5, z: HOME.z + HELIPAD.z - 4 };
+}
+function showBea() {
+  if (beaModels) return;
+  const heli = makeHelicopter();
+  heli.position.set(HOME.x + HELIPAD.x, homeY, HOME.z + HELIPAD.z);
+  heli.rotation.y = 0.8;
+  scene.add(heli);
+  const bea = makeBuilder(0xff8a1a, 0xd8442e);
+  const spot = beaSpot();
+  bea.position.set(spot.x, homeY, spot.z);
+  bea.rotation.y = 2.4;
+  scene.add(bea);
+  const crew = [bea];
+  for (const [x, z, hat] of [[6, 6, 0xffd23a], [-6, -6, 0xffd23a]]) {
+    const helper = makeBuilder(hat, 0x4a8ad8);
+    helper.position.set(HOME.x + x, homeY, HOME.z + z);
+    helper.rotation.y = Math.atan2(x, z) + Math.PI;
+    scene.add(helper);
+    crew.push(helper);
+  }
+  beaModels = { heli: heli, crew: crew };
+}
+function hideBea() {
+  if (!beaModels) return;
+  scene.remove(beaModels.heli);
+  for (const person of beaModels.crew) scene.remove(person);
+  beaModels = null;
+}
+
+function talkToBea() {
+  if (state.bea === "building") return say("Bea: \"We're hard at work! It'll all be ready by tomorrow morning. Go and have an adventure!\"", 5);
+  const missing = Object.keys(BEA_NEEDS).filter(function (type) { return state.bag[type] < BEA_NEEDS[type]; });
+  if (missing.length) {
+    return say("Bea: \"Hello there! To build your Grand Treehouse I need 20 wood, 8 vines and 6 stones. You have " + state.bag.wood + " wood, " + state.bag.vine + " vines and " + state.bag.stone + " stones.\"", 7);
+  }
+  for (const type in BEA_NEEDS) state.bag[type] -= BEA_NEEDS[type];
+  state.bea = "building";
+  rebuildHome();
+  sound(function () { playNoise(0, 0.15, 900, 300, 0.2); playNoise(0.3, 0.15, 900, 300, 0.2); playNoise(0.6, 0.15, 900, 300, 0.2); });
+  say("Bea: \"Perfect! Right, crew: scaffolding up! We'll work all through the night. It'll be ready in the morning!\"", 7);
+  checkGoals();
+  save();
+}
+
+// The spiral stairs between your deck and the Grand Treehouse
+function useStairs(goingUp) {
+  const st = GRAND.stairs;
+  const toMiddle = Math.atan2(-st.z, -st.x);
+  me.x = HOME.x + st.x + Math.cos(toMiddle) * 1.1;
+  me.z = HOME.z + st.z + Math.sin(toMiddle) * 1.1;
+  me.grand = goingUp;
+  me.yaw = Math.atan2(-Math.cos(toMiddle), -Math.sin(toMiddle));
+  sound(function () { for (let n = 0; n < 4; n++) playNoise(n * 0.12, 0.06, 500, 300, 0.06); });
+  if (goingUp && !state.wentUp) {
+    state.wentUp = true;
+    say("Welcome to your Grand Treehouse! Sleep in the big bed, cook in the kitchen, use the big workbench, and keep your things in the chest.", 8);
+    checkGoals();
+  }
+}
+
+// What E does up in the Grand Treehouse
+function grandActions(offer, tod) {
+  const spot = function (name, push) {
+    const s = GRAND_SPOTS[name];
+    const far = Math.hypot(s.x, s.z);
+    return { x: HOME.x + s.x * (far - (push || 1.4)) / far, z: HOME.z + s.z * (far - (push || 1.4)) / far };
+  };
+  const st = GRAND.stairs;
+  offer(gap(me, { x: HOME.x + st.x, z: HOME.z + st.z }), 1.6, "Go down the stairs", function () { useStairs(false); });
+  offer(gap(me, spot("bed", 1.8)), 1.6, tod > DUSK ? "Sleep in your big bed" : "Your big comfy bed (come back when it is getting dark)", function () {
+    if (timeOfDay() > DUSK) sleep();
+    else say("You are not sleepy yet. Come back when the sun is going down.", 3);
+  });
+  offer(gap(me, spot("kitchen")), 1.6, "Cook in your kitchen (fish, eggs, and berry pies)", function () {
+    const pies = Math.floor(state.bag.berry / 4);
+    if (!pies && !state.bag.fish && !state.bag.egg) return say("You have nothing to cook. Fish, eggs, or 4 berries for a pie.", 3);
+    if (pies) {
+      state.bag.berry -= pies * 4;
+      give("meal", pies);
+      state.cooked += pies;
+    }
+    if (state.bag.fish || state.bag.egg) cook();
+    else {
+      soundMake();
+      say("Mmm! You bake " + pies + " berry pie" + (pies > 1 ? "s" : "") + ".", 3);
+    }
+  });
+  offer(gap(me, spot("bench")), 1.6, "Use your big workbench", openMake);
+  offer(gap(me, spot("chest")), 1.5, Object.keys(state.bag).some(function (t) { return state.bag[t]; }) ? "Put everything in your chest" : "Take everything out of your chest", function () {
+    let count = 0;
+    if (Object.keys(state.bag).some(function (t) { return state.bag[t]; })) {
+      for (const type in state.bag) {
+        if (!state.bag[type]) continue;
+        state.chest[type] = (state.chest[type] || 0) + state.bag[type];
+        count += state.bag[type];
+        state.bag[type] = 0;
+      }
+      say("You pack " + count + " things neatly into your chest. Lovely and tidy!", 3);
+    } else {
+      for (const type in state.chest) {
+        state.bag[type] = (state.bag[type] || 0) + state.chest[type];
+        count += state.chest[type];
+      }
+      state.chest = {};
+      say(count ? "You take " + count + " things out of your chest." : "Your chest is empty.", 3);
+    }
+    soundPick();
+    save();
+  });
+  offer(gap(me, spot("sofa", 1.6)), 1.4, "Sit on the sofa by the fire", function () {
+    state.health = Math.min(100, state.health + 20);
+    sound(function () { playNoise(0, 1, 400, 200, 0.05); });
+    say("You sink into the soft sofa and warm your toes by the crackling fire. Ahhh. (+20 health)", 4);
+  });
+  offer(gap(me, spot("shelf", 1.3)), 1.4, "Read a book", function () {
+    const books = ["\"Dinosaurs of the World\": Did you know a Brachiosaurus could reach the top of a four-storey building?", "\"How to Build a Treehouse\": Rule number one: always check for T. rexes first.", "\"The Lost Temple\": ...and deep in the jungle, the golden idol waited...", "\"Pirates of the Southern Seas\": The ship's wheel spun as the storm hit..."];
+    say(books[Math.floor(Math.random() * books.length)], 6);
+  });
+}
+
+// ----- The rooms -----
+// What E does in each room, when you stand at the oven, the chest, a board and so on
+function roomActions(offer) {
+  const room = roomAt(me.x, me.z);
+  if (!room) return;
+  const spot = function (turn, far) { const s = roomSpot(room, turn, far); return { x: HOME.x + s.x, z: HOME.z + s.z }; };
+  if (room.id === "kitchen") {
+    offer(gap(me, spot(Math.PI, 1.5)), 1.3, "Bake berry pies (4 berries make 1 hot meal)", function () {
+      const pies = Math.floor(state.bag.berry / 4);
+      if (!pies) return say("You need at least 4 berries to bake a pie.", 3);
+      state.bag.berry -= pies * 4;
+      give("meal", pies);
+      soundMake();
+      say("Mmm! You bake " + pies + " berry pie" + (pies > 1 ? "s" : "") + ". Press Q to eat.", 4);
+    });
+  } else if (room.id === "store") {
+    offer(gap(me, spot(Math.PI, 1.5)), 1.3, "Put everything in the chest (it's safe there)", function () {
+      let count = 0;
+      for (const type in state.bag) {
+        if (!state.bag[type]) continue;
+        state.chest[type] = (state.chest[type] || 0) + state.bag[type];
+        count += state.bag[type];
+        state.bag[type] = 0;
+      }
+      soundPick();
+      say(count ? "You pack " + count + " things into the chest. Nothing can take them from there." : "Your bag is already empty.", 3);
+      save();
+    });
+    offer(gap(me, spot(Math.PI / 2, 1.5)), 1.2, "Take everything out of the chest", function () {
+      let count = 0;
+      for (const type in state.chest) {
+        state.bag[type] = (state.bag[type] || 0) + state.chest[type];
+        count += state.chest[type];
+      }
+      state.chest = {};
+      soundPick();
+      say(count ? "You take " + count + " things out of the chest." : "The chest is empty.", 3);
+      save();
+    });
+  } else if (room.id === "den") {
+    offer(gap(me, spot(Math.PI, 1.6)), 1.3, "Look at the pet board", function () {
+      if (!state.pets.length) return showCard("THE PET BOARD\n\nNo pets yet! Hatch an egg in a nest box.");
+      const lines = state.pets.map(function (p) {
+        const kind = PET_KINDS[p.kind];
+        return p.name + " the " + kind.name + ": " + (p.grow >= 1 ? "grown up" : Math.round(p.grow * 100) + "% grown") + (p.kind === "raptor" ? ", knows " + p.skill + " trick" + (p.skill === 1 ? "" : "s") : "");
+      });
+      const counts = Object.keys(PET_KINDS).map(function (kind) { return PET_KINDS[kind].name + "s " + kindCount(kind) + "/" + PET_KINDS[kind].max; });
+      showCard("THE PET BOARD\n\n" + lines.join("\n") + "\n\n" + counts.join(", "));
+    });
+  } else if (room.id === "trophy") {
+    offer(gap(me, spot(Math.PI / 2, 1.6)), 1.3, "Look at the trophy board", function () {
+      const kinds = Object.keys(PET_KINDS).filter(function (kind) { return state.pets.some(function (p) { return p.kind === kind; }); });
+      showCard("THE TROPHY BOARD\n\nJobs done: " + state.goal + " of " + GOALS.length + " (a golden cup for each)\nNights on the island: " + state.nights + "\nPets: " + state.pets.length + (kinds.length ? " (" + kinds.map(function (kind) { return PET_KINDS[kind].name; }).join(", ") + ")" : "") + "\nFood gathered: " + (state.got.berry + state.got.fish + state.got.egg) + "\nWood chopped: " + state.got.wood + "\nMeals cooked: " + state.cooked);
+    });
+  }
+}
+
+// The barn: lock all your dinosaurs in to sleep, or let them out again
+function toggleBarn() {
+  if (state.locked) {
+    state.locked = false;
+    for (const d of dinos) {
+      if (d.isPet) {
+        d.x = HOME.x + BARN.door.x - 1 - Math.random() * 2;
+        d.z = HOME.z + BARN.door.z + (Math.random() - 0.5) * 4;
+      }
+    }
+    say("You swing the big doors open. Your dinosaurs stretch, yawn, and come trotting out!", 4);
+  } else {
+    if (!state.pets.length) return say("The barn is empty. Hatch some pets first!", 3);
+    state.locked = true;
+    me.riding = null;
+    for (const d of dinos) {
+      if (d.isPet) {
+        d.course = undefined;
+        d.goal = null;
+      }
+    }
+    say("Your dinosaurs troop into the barn, curl up in the hay, and fall fast asleep. You bolt the doors. They are safe in there.", 6);
+  }
+  sound(function () { playNoise(0, 0.5, 300, 120, 0.2); });
+  rebuildHome();
+  save();
+}
+
+// R: tell your raptors to stay, or call them back (once one has learnt STAY)
+function toggleStay() {
+  if (!state.pets.some(function (p) { return p.skill >= 1; })) return say("Teach a raptor to STAY in the training yard first.", 3);
+  state.stay = !state.stay;
+  soundWhistle();
+  say(state.stay ? "\"Stay!\" Your raptors sit and wait right where they are." : "\"Here!\" Your raptors come running.", 3);
+}
+
+// G: send your fully trained raptors after the nearest dangerous creature
+function sendPack() {
+  if (state.locked) return say("Your raptors are asleep in the barn.", 3);
+  const pack = dinos.filter(function (d) { return d.isPet && state.pets[d.pet].skill >= 3 && state.pets[d.pet].grow >= 1 && d.course === undefined; });
+  if (!pack.length) return say("Teach a raptor all three tricks in the training yard first.", 3);
+  if (state.time < packReady) return say("Your raptors are getting their breath back.", 2);
+  const names = pack.map(function (d) { return state.pets[d.pet].name; }).join(" and ");
+  const diving = flyers.find(function (f) { return (f.mode === "dive" || f.mode === "climb") && gap(f, me) < 35; });
+  if (diving) {
+    scareFlyer(diving, 15);
+    packReady = state.time + 15;
+    soundGrowl();
+    return say("Go get them! " + names + " leap and snap, and the pterosaur flees!", 4);
+  }
+  let target = null;
+  let best = 45;
+  let rexNear = false;
+  for (const d of dinos) {
+    if (d.isPet || !["hunter", "spitter", "grumpy", "thief"].includes(d.herd.act)) continue;
+    const far = gap(d, me);
+    if (far > best || state.time < d.fleeUntil) continue;
+    if (d.kind === "rex" && pack.length < 3) {
+      rexNear = true;
+      continue;
+    }
+    target = d;
+    best = far;
+  }
+  if (!target) return say(rexNear ? "Your raptors won't go near the T. rex. Not unless there are three of them!" : "There is nothing dangerous nearby.", 3);
+  packReady = state.time + 15;
+  for (const d of pack) {
+    d.goal = { x: target.x, z: target.z };
+    d.goalUntil = state.time + 7;
+  }
+  scare(target, pack[0], 40);
+  soundGrowl();
+  say("Go get them! " + names + " chase" + (pack.length > 1 ? "" : "s") + " the " + SPECIES[target.kind].name + " away!", 4);
+}
+
+function blowHorn() {
+  if (!state.built.horn) return;
+  if (state.time < state.hornAt) return say("You are out of breath. Wait a little.", 2);
+  state.hornAt = state.time + 60;
+  soundHorn();
+  let count = 0;
+  for (const f of flyers) {
+    if (gap(f, me) < 150 && f.mode !== "flee") {
+      scareFlyer(f, 30);
+      count++;
+    }
+  }
+  for (const d of dinos) {
+    if ((d.herd.act === "hunter" || d.herd.act === "spitter") && gap(d, me) < 110) {
+      scare(d, me, 30);
+      count++;
+    }
+  }
+  say(count ? "HOOOOONK! " + count + " creature" + (count > 1 ? "s run" : " runs") + " (and fly) for the hills." : "HOOOOONK! The sound rolls across the island.", 4);
+}
+
+// Work out what E would do right now: the nearest thing you can use
+function findNear() {
+  let best = null;
+  let bestFar = 99;
+  function offer(far, reach, text, act) {
+    if (far < reach && far < bestFar) {
+      best = { text: text, act: act };
+      bestFar = far;
+    }
+  }
+  const tod = timeOfDay();
+  if (thrown && !thrown.returning) {
+    // While your spear is thrown, E calls it back (wherever you are)
+    offer(0, 1, "Call your spear back", recallSpear);
+    return best;
+  }
+  if (me.driving) {
+    offer(0, 1, "Get out of the jeep", getOutOfJeep);
+    return best;
+  }
+  if (me.riding !== null) {
+    // Riding: E gets you off again
+    const p = state.pets[me.riding];
+    offer(0, 1, "Get off " + p.name, function () {
+      me.riding = null;
+      me.x += Math.cos(me.yaw) * 1.6;
+      me.z -= Math.sin(me.yaw) * 1.6;
+    });
+    return best;
+  }
+  if (me.grand) {
+    grandActions(offer, tod);
+    return best;
+  }
+  if (me.high) {
+    offer(gap(me, homeSpot("lookoutTop")), 1.4, "Climb down to your treehouse", function () {
+      me.high = false;
+      zoom = false;
+      const foot = homeSpot("climb");
+      me.x = foot.x;
+      me.z = foot.z;
+      me.yaw = 0;
+    });
+    offer(gap(me, homeSpot("scope")), 1.5, zoom ? "Stop looking through the telescope" : "Look through the telescope", function () {
+      zoom = !zoom;
+      if (zoom) {
+        state.scoped = true;
+        say("Through the telescope you can see right across the island. Turn to look around. Move to stop.", 5);
+      }
+    });
+    return best;
+  }
+  if (me.up) {
+    if (state.built.lookout) {
+      offer(gap(me, homeSpot("climb")), 1.4, "Climb up to the lookout", function () {
+        me.high = true;
+        const top = homeSpot("lookoutTop");
+        me.x = top.x;
+        me.z = top.z;
+        me.yaw = Math.PI;
+        if (!state.climbed) say("Up and up the ladder, through the roof and the leaves, and out on to the very top of the tree! Press E at the telescope to see far away.", 8);
+        state.climbed = true;
+        sound(function () { playNoise(0, 0.3, 600, 300, 0.1); });
+        checkGoals();
+      });
+    }
+    if (state.built.bridge) {
+      for (let n = 0; n < 3; n++) {
+        const spot = hatchSpot(n);
+        const egg = eggInBag();
+        offer(gap(me, { x: HOME.x + spot.x, z: HOME.z + spot.z }), 1.5, n < state.hatchEggs.length ? "This egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The hatchery (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? "Put your " + eggWords(egg) + " in the hatchery" : "A hatchery nest box " + noEggWords(), function () {
+          if (n < state.hatchEggs.length || raptorCount() >= MAX_PETS || !egg) return;
+          state.bag[egg]--;
+          state.hatchEggs.push(egg);
+          rebuildHome();
+          soundMake();
+          say("The egg is snug in the hatchery. It will hatch in the morning.", 4);
+        });
+      }
+    }
+    roomActions(offer);
+    if (state.built.grand) {
+      const st = { x: HOME.x + GRAND.stairs.x, z: HOME.z + GRAND.stairs.z };
+      offer(gap(me, st), 1.6, "Go up the stairs to your Grand Treehouse", function () { useStairs(true); });
+    }
+    offer(gap(me, homeSpot("top")), 1.5, "Climb down", function () {
+      me.up = false;
+      const foot = homeSpot("foot");
+      me.x = foot.x;
+      me.z = foot.z + 2.2;
+    });
+    if (state.design.extras.slide) {
+      offer(gap(me, homeSpot("slideTop")), 1.5, "Slide down!", function () {
+        me.up = false;
+        const foot = homeSpot("slideFoot");
+        me.x = foot.x;
+        me.z = foot.z;
+        me.yaw = Math.PI / 2;
+        sound(function () { playTone(0, 0.5, 900, 300, 0.15); });
+        say("Wheeeee!", 2);
+      });
+    }
+    offer(gap(me, homeSpot("hammock")), 1.6, tod > DUSK ? "Sleep until morning" : "Your hammock (come back when it is getting dark)", function () {
+      if (timeOfDay() > DUSK) sleep();
+      else say("You are not sleepy yet. Come back when the sun is going down.", 3);
+    });
+    offer(gap(me, homeSpot("bench")), 1.6, "Use your workbench", openMake);
+    if (state.built.fire) offer(gap(me, homeSpot("fire")), 1.9, "Cook your fish and eggs", cook);
+    if (state.built.nest) {
+      const egg = eggInBag();
+      offer(gap(me, homeSpot("nest")), 1.9, state.nestEgg ? "The egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The nest box (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? "Put your " + eggWords(egg) + " in the nest box" : "The nest box " + noEggWords(), function () {
+        if (state.nestEgg || !egg || raptorCount() >= MAX_PETS) return;
+        state.bag[egg]--;
+        state.nestEgg = egg;
+        rebuildHome();
+        soundMake();
+        say("The egg is snug in its nest. It will hatch in the morning.", 4);
+      });
+    }
+    return best;
+  }
+  // The radio tower, and Builder Bea
+  offer(gap(me, RADIO_SET), 1.8, state.radio === "broken" ? "The old radio (it's broken)" : state.radio === "fixed" ? "Use the radio" : "The radio (you called Builder Bea)", useRadio);
+  if (beaModels) offer(gap(me, beaSpot()), 2.2, "Talk to Builder Bea", talkToBea);
+  // The old jeep, and your bird scarers
+  offer(gap(me, state.jeep) - 1.6, 1.6, state.jeep.fixed ? "Drive the jeep" : "The old jeep (it's broken down)", state.jeep.fixed ? getInJeep : fixJeep);
+  state.scarers.forEach(function (spot, n) {
+    offer(gap(me, spot), 1.6, "Take down the bird scarer", function () {
+      state.scarers.splice(n, 1);
+      give("scarer", 1);
+      drawScarers();
+      soundPick();
+      save();
+    });
+  });
+  if (state.built.barn) {
+    offer(gap(me, { x: HOME.x + BARN.door.x, z: HOME.z + BARN.door.z }), 2.6, state.locked ? "Open the barn and let your dinosaurs out" : state.pets.length ? "Lock your dinosaurs in the barn for the night" : "The dino barn (it's empty)", toggleBarn);
+  }
+  offer(gap(me, homeSpot("foot")), 3.2, "Climb up to your treehouse", function () {
+    me.up = true;
+    const top = homeSpot("top");
+    me.x = top.x;
+    me.z = top.z;
+    me.yaw = Math.PI / 2;
+  });
+  if (state.design.extras.swing) {
+    offer(gap(me, { x: HOME.x - 3.9, z: HOME.z + 4.3 }), 1.8, "Have a swing", function () {
+      swingUntil = wall + 5;
+      say("Wheeeee!", 2);
+    });
+  }
+  for (const d of dinos) {
+    if (d.isPet && state.locked) continue;
+    // (Your hungry pets come first)
+    if (d.isPet && petHungry(state.pets[d.pet])) offer(gap(me, d) - 2.6, 1.6, "Feed " + state.pets[d.pet].name, function () { feedPet(state.pets[d.pet]); });
+    else if (d.isPet && state.pets[d.pet].kind === "galli" && state.pets[d.pet].grow >= 1 && d.course === undefined) {
+      offer(gap(me, d) - 2, 1.4, "Ride " + state.pets[d.pet].name, function () {
+        me.riding = d.pet;
+        me.x = d.x;
+        me.z = d.z;
+        if (!state.rode) say("You climb on to " + state.pets[d.pet].name + "'s back. Hold Shift to gallop! Press E to get off.", 6);
+        state.rode = true;
+      });
+    }
+  }
+  if (state.built.yard) {
+    const post = yardPost();
+    offer(gap(me, { x: HOME.x + post.x, z: HOME.z + post.z }) - 0.5, 1.6, "Train your raptor (it costs a treat)", trainRaptor);
+  }
+  for (const type in finds) {
+    for (const find of finds[type]) {
+      if (find.back > state.time) continue;
+      offer(gap(me, find), type === "fish" ? 4.4 : 2.5, FINDS[type].word, function () { take(type, find); });
+    }
+  }
+  if (state.tools.axe) {
+    for (const tree of treesNear(me.x, me.z)) {
+      if (tree.kind) continue;           // (pines, cacti and rocks in the new lands can't be chopped)
+      // Only a tree you are facing
+      let turn = Math.atan2(-(tree.x - me.x), -(tree.z - me.z)) - me.yaw;
+      while (turn > Math.PI) turn -= Math.PI * 2;
+      while (turn < -Math.PI) turn += Math.PI * 2;
+      if (Math.abs(turn) < 0.8) offer(gap(me, tree) - tree.r + 0.6, 2.6, "Chop the tree (" + (3 - (tree.hits || 0)) + " more)", function () { chop(tree); });
+    }
+  }
+  return best;
+}
+
+// Space: jab with your spear at the nearest dinosaur in front of you
+function jab() {
+  if (!state.tools.spear) return say("You have nothing to fight with. Make a spear at your workbench.", 3);
+  if (thrown) return say(thrown.returning ? "Your spear is on its way back!" : "You threw your spear! Press E to call it back.", 3);
+  if (state.time < jabReady) return;
+  jabReady = state.time + 0.45;
+  jabAt = wall;
+  sound(function () { playNoise(0, 0.08, 2000, 800, 0.12); });
+  // A pterosaur swooping close by?
+  for (const f of flyers) {
+    let turn = Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (Math.hypot(f.x - me.x, f.y - me.y, f.z - me.z) < 4 && (Math.abs(turn) < 1.1 || gap(f, me) < 1.2) && f.mode !== "flee") {
+      scareFlyer(f, 15);
+      soundScreech();
+      say("Got it! The pterosaur screeches and flaps away.", 3);
+      return;
+    }
+  }
+  let hit = null;
+  let hitFar = 99;
+  for (const d of dinos) {
+    if (d.isPet) continue;
+    const far = gap(d, me) - SPECIES[d.kind].size * 0.22;
+    let turn = Math.atan2(-(d.x - me.x), -(d.z - me.z)) - me.yaw;
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    if (far < 3.3 && Math.abs(turn) < 0.9 && far < hitFar) {
+      hit = d;
+      hitFar = far;
+    }
+  }
+  if (!hit || me.up) return;
+  spearHit(hit);
+}
+
+// What happens when your spear hits a dinosaur (jabbed, or thrown)
+function spearHit(hit) {
+  const name = SPECIES[hit.kind].name;
+  const fire = !!state.tools.flamespear;
+  if (fire) sound(function () { playNoise(0, 0.4, 1800, 600, 0.18); });
+  if (hit.kind === "rex") {
+    if (!fire) return say("The spear just bounces off the T. rex!", 3);
+    scare(hit, me, 25);
+    soundRoar();
+    return say("The flames singe the T. rex's nose! It roars, and stomps away from the fire!", 4);
+  }
+  if (fire && hit.herd.act !== "hunter") {
+    scare(hit, me, 30);
+    return say("Sizzle! The " + name + " yelps at the flames and runs away!", 3);
+  }
+  if (hit.herd.act === "hunter") {
+    hit.hp -= (state.tools.obspear ? 2 : 1) + (fire ? 1 : 0);          // (the obsidian spear counts double, and fire burns too)
+    if (fire && hit.hp > 0) {
+      hit.hp = Math.max(0, hit.hp);
+      hit.stun = 0.9;
+      scare(hit, me, 12);
+      soundGrowl();
+      return say("Sizzle! The " + name + " leaps back from the flames! " + (hit.hp === 1 ? "One more hit should see it off." : hit.hp + " more hits should see it off."), 3);
+    }
+    hit.hp = Math.max(0, hit.hp);
+    hit.stun = 0.9;
+    soundGrowl();
+    if (hit.hp <= 0) {
+      hit.hp = hit.herd.hp || 2;
+      scare(hit, me, 40);
+      say("The " + name + " has had enough, and runs!", 3);
+    } else {
+      say("A hit! " + (hit.hp === 1 ? "One more should see it off." : hit.hp + " more should see it off."), 2);
+    }
+  } else if (hit.herd.act === "grumpy") {
+    hit.warn = 9;
+    say("Now the " + name + " is really cross!", 3);
+  } else {
+    scare(hit, me, hit.herd.act === "calm" ? 4 : 18);
+    say("The " + name + " runs away.", 2);
+  }
+}
+
+// ===== 6a. Throwing your spear =====
+// F throws it the way you are looking. It flies in a curve and hurts whatever it hits,
+// just like a jab. Then press E, and it flies straight back into your hand.
+let thrown = null;            // your spear when it is not in your hand: { x, y, z, vx, vy, vz, landed }
+const flyingSpear = new THREE.Group();
+piece(flyingSpear, new THREE.CylinderGeometry(0.03, 0.035, 1.9, 6), paint(0x8a6238), 0, 0, 0).rotation.x = Math.PI / 2;
+piece(flyingSpear, new THREE.ConeGeometry(0.07, 0.3, 5), paint(0x9a9a9e), 0, 0, -1.05).rotation.x = -Math.PI / 2;
+flyingSpear.rotation.order = "YXZ";
+const flyingFire = new THREE.Group();
+flyingFire.position.z = -1.2;
+for (const [colour, n] of [[0xff5a1a, 0], [0xffa02a, 1], [0xffe14a, 2]]) piece(flyingFire, new THREE.ConeGeometry(0.1 - n * 0.02, 0.45 - n * 0.1, 6), bright(colour), 0, 0.12, 0).castShadow = false;
+flyingFire.rotation.x = -Math.PI / 2;
+flyingSpear.add(flyingFire);
+flyingSpear.visible = false;
+scene.add(flyingSpear);
+
+function throwSpear() {
+  if (!state.tools.spear) return say("You have no spear to throw. Make one at your workbench.", 3);
+  if (thrown) return say(thrown.returning ? "Your spear is on its way back!" : "Your spear is already thrown! Press E to call it back.", 3);
+  if (me.driving) return say("You can't throw your spear from the jeep.", 2);
+  const ahead = Math.cos(me.pitch);
+  thrown = { x: me.x, y: me.y - 0.15, z: me.z, vx: -Math.sin(me.yaw) * ahead * 26, vy: Math.sin(me.pitch) * 26 + 1.2, vz: -Math.cos(me.yaw) * ahead * 26, landed: false, deck: false };
+  jabAt = wall;
+  sound(function () { playNoise(0, 0.25, 1600, 500, 0.15); });
+}
+
+// E calls your spear back
+function recallSpear() {
+  if (!thrown || thrown.returning) return;
+  thrown.returning = true;
+  thrown.landed = false;
+  sound(function () { playTone(0, 0.3, 500, 1100, 0.12); });
+}
+
+function updateThrown(dt) {
+  const s = thrown;
+  if (s && s.returning) {
+    // Flying home, straight to your hand
+    const dx = me.x - s.x, dy = me.y - 0.3 - s.y, dz = me.z - s.z;
+    const far = Math.hypot(dx, dy, dz);
+    const step = Math.min(far, 40 * dt);
+    s.vx = dx / far * 40;
+    s.vy = dy / far * 40;
+    s.vz = dz / far * 40;
+    s.x += dx / far * step;
+    s.y += dy / far * step;
+    s.z += dz / far * step;
+    if (far - step < 0.8) {
+      thrown = null;
+      soundPick();
+    }
+    return;
+  }
+  if (!s || s.landed) return;
+  for (let step = 0; step < 3; step++) {          // (three small steps, so it can't fly straight through a dinosaur)
+    const t = dt / 3;
+    s.vy -= 14 * t;
+    s.x += s.vx * t;
+    s.y += s.vy * t;
+    s.z += s.vz * t;
+    // A pterosaur?
+    for (const f of flyers) {
+      if (f.mode !== "flee" && Math.hypot(f.x - s.x, f.y - s.y, f.z - s.z) < 2.5) {
+        scareFlyer(f, 20);
+        soundScreech();
+        say("Your spear clips the pterosaur's wing! It screeches and flaps away.", 3);
+        return drop(s);
+      }
+    }
+    // A dinosaur?
+    for (const d of dinos) {
+      if (d.isPet) continue;
+      const size = SPECIES[d.kind].size;
+      if (Math.hypot(d.x - s.x, d.z - s.z) < size * 0.22 + 0.9 && s.y > d.y - 0.3 && s.y < d.y + size * 0.55 + 0.8) {
+        spearHit(d);
+        return drop(s);
+      }
+    }
+    // A tree, or an old wall?
+    if (blockedAt(s.x, s.z, 0.05) || treesNear(s.x, s.z).some(function (tree) { return Math.hypot(tree.x - s.x, tree.z - s.z) < tree.r + 0.15 && s.y < tree.y + (tree.high || 6); })) {
+      sound(function () { playNoise(0, 0.1, 600, 300, 0.2); });
+      return drop(s);
+    }
+    // The treehouse floor, or the ground
+    const onDeck = Math.hypot(s.x - HOME.x, s.z - HOME.z) < DECK_R - 0.4 && s.vy < 0 && s.y < homeY + DECK + 0.3 && s.y > homeY + DECK - 0.6;
+    if (onDeck || s.y < Math.max(groundAt(s.x, s.z), -0.4)) {
+      s.deck = onDeck;
+      return drop(s);
+    }
+  }
+}
+
+// The spear falls and lies there. (If it falls in deep water, it floats back to you.)
+function drop(s) {
+  s.landed = true;
+  s.y = s.deck ? homeY + DECK + 0.1 : Math.max(groundAt(s.x, s.z), -0.4) + 0.1;
+}
+
+function drawThrown() {
+  flyingSpear.visible = !!thrown;
+  if (!thrown) return;
+  flyingSpear.position.set(thrown.x, thrown.y + (thrown.landed ? 0.15 : 0), thrown.z);
+  if (!thrown.landed) {
+    flyingSpear.rotation.y = Math.atan2(-thrown.vx, -thrown.vz);
+    flyingSpear.rotation.x = Math.atan2(thrown.vy, Math.hypot(thrown.vx, thrown.vz));
+  } else {
+    flyingSpear.rotation.x = 0;
+  }
+}
+
+// ===== 6b. Flares =====
+// X throws a flare the way you are looking. It flies in a curve, lands, and burns bright red.
+// (dinos.js makes hunters go and stare at a burning flare, and small creatures keep away from it.)
+const flares = [];             // { x, y, z, vx, vy, vz, landed, until, slot }
+const FLARE_TIME = 25;
+// Three flares can burn at once. Their lights are made now, at the start, because adding
+// new lights in the middle of the game makes everything stop for a moment.
+const flareKit = [0, 1, 2].map(function () {
+  const g = new THREE.Group();
+  piece(g, new THREE.CylinderGeometry(0.05, 0.05, 0.4, 6), paint(0xd8242e), 0, 0.05, 0).rotation.z = 1.2;
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xff3a2a, depthWrite: false, transparent: true }));
+  glow.scale.setScalar(2.6);
+  glow.position.y = 0.25;
+  g.add(glow);
+  const sparks = [];
+  for (let n = 0; n < 5; n++) sparks.push(piece(g, new THREE.BoxGeometry(0.06, 0.06, 0.06), bright(n % 2 ? 0xffe14a : 0xff7a2a), 0, 0.3, 0));
+  const light = new THREE.PointLight(0xff3a2a, 0, 36);
+  light.position.y = 0.8;
+  g.add(light);
+  g.visible = false;
+  scene.add(g);
+  return { group: g, glow: glow, sparks: sparks, light: light };
+});
+
+function throwFlare() {
+  if (!state.bag.flare) return say("You have no flares. Make some at your workbench.", 3);
+  state.bag.flare--;
+  // Use the free slot, or the one that has been burning longest
+  const used = flares.map(function (f) { return f.slot; });
+  let slot = [0, 1, 2].find(function (n) { return !used.includes(n); });
+  if (slot === undefined) {
+    flares.sort(function (a, b) { return a.until - b.until; });
+    slot = flares.shift().slot;
+  }
+  const ahead = Math.cos(me.pitch);
+  flares.push({
+    x: me.x, y: me.y - 0.2, z: me.z,
+    vx: -Math.sin(me.yaw) * ahead * 13, vy: Math.sin(me.pitch) * 13 + 4, vz: -Math.cos(me.yaw) * ahead * 13,
+    landed: false, until: state.time + FLARE_TIME, slot: slot,
+  });
+  sound(function () { playNoise(0, 0.6, 2500, 900, 0.15); });
+  if (!state.flared) say("Fssssss! The flare lands and burns bright red. Hunters will go and look at it instead of you.", 6);
+  state.flared = true;
+}
+
+function updateFlares(dt) {
+  for (let n = flares.length - 1; n >= 0; n--) {
+    const f = flares[n];
+    if (!f.landed) {
+      f.vy -= 14 * dt;
+      f.x += f.vx * dt;
+      f.y += f.vy * dt;
+      f.z += f.vz * dt;
+      const floor = groundAt(f.x, f.z);
+      // It lands on the treehouse floor if it comes down there
+      const onDeck = Math.hypot(f.x - HOME.x, f.z - HOME.z) < DECK_R && f.y > homeY + DECK - 0.5 && f.y < homeY + DECK + 0.3 && f.vy < 0;
+      if (onDeck || f.y < Math.max(floor, 0) + 0.05) {
+        if (!onDeck && floor < -0.2) {
+          say("The flare fizzles out in the water.", 2);
+          flares.splice(n, 1);
+          continue;
+        }
+        f.landed = true;
+        f.y = onDeck ? homeY + DECK : floor;
+        f.until = state.time + FLARE_TIME;
+      }
+    }
+    if (state.time > f.until) flares.splice(n, 1);
+  }
+}
+
+// The nearest burning flare to a spot, if there is one closer than "far"
+function flareNear(thing, far) {
+  let best = null;
+  for (const f of flares) {
+    if (!f.landed) continue;
+    const d = Math.hypot(f.x - thing.x, f.z - thing.z);
+    if (d < far) {
+      best = f;
+      far = d;
+    }
+  }
+  return best;
+}
+
+function drawFlares() {
+  flareKit.forEach(function (kit, n) {
+    const f = flares.find(function (one) { return one.slot === n; });
+    kit.group.visible = !!f;
+    kit.light.intensity = 0;
+    if (!f) return;
+    kit.group.position.set(f.x, f.y, f.z);
+    const left = f.until - state.time;
+    const strength = f.landed ? Math.min(1, left / 3) : 0.6;       // (it fades out at the very end)
+    kit.light.intensity = (1.6 + Math.sin(wall * 23 + n) * 0.3) * strength;
+    kit.glow.scale.setScalar((2.2 + Math.sin(wall * 17 + n) * 0.4) * Math.max(0.3, strength));
+    kit.sparks.forEach(function (spark, m) {
+      const t = (wall * 2.5 + m * 0.37) % 1;
+      spark.visible = f.landed && strength > 0.2;
+      spark.position.set(Math.cos(m * 2.4) * t * 0.6, 0.3 + t * 1.2 - t * t * 1.1, Math.sin(m * 2.4) * t * 0.6);
+    });
+  });
+}
+
+// ===== 7. Making things at your workbench =====
+function drawMake() {
+  let html = "";
+  let decorTitle = false;
+  for (const id in MAKES) {
+    const item = MAKES[id];
+    if (item.type === "deco" && !decorTitle) {
+      decorTitle = true;
+      html += '<h3 class="bench-title">Decorations for your treehouse</h3>';
+    }
+    const have = item.type === "kit" ? false : item.type === "tool" ? state.tools[id] : state.built[id];
+    const needs = Object.keys(item.needs).map(function (type) {
+      return '<span class="' + (state.bag[type] >= item.needs[type] ? "got" : "need") + '">' + ITEMS[type].name + " " + item.needs[type] + "</span>";
+    }).join(", ");
+    const noTool = item.tool && !state.tools[item.tool];        // (some things are made from a tool you already have)
+    html += '<button data-make="' + id + '"' + (have || noTool || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + (noTool ? '<span class="need">your ' + MAKES[item.tool].name + "</span>, " : "") + needs) + "</button>";
+  }
+  el("make-list").innerHTML = html;
+}
+
+function openMake() {
+  mode = "make";
+  drawMake();
+  el("make").hidden = false;
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+
+function closeMake() {
+  el("make").hidden = true;
+  mode = "play";
+}
+
+function make(id) {
+  const item = MAKES[id];
+  if (!item || !canPay(item.needs) || state.tools[id] || state.built[id] || (item.tool && !state.tools[item.tool])) return soundNo();
+  for (const type in item.needs) state.bag[type] -= item.needs[type];
+  if (item.type === "kit") {
+    for (const type in item.gives) give(type, item.gives[type]);
+    soundMake();
+    drawMake();
+    if (item.gives.flare) say("You made " + item.gives.flare + " flares! Press X to throw one.", 4);
+    else if (item.gives.darts) say("You made " + item.gives.darts + " sleepy darts! " + (state.tools.tranq ? "Press Z to fire one." : "Now make the Tranquilliser gun to fire them."), 5);
+    else say("You made a Bird scarer! Press B to put it up somewhere on the ground.", 5);
+    save();
+    return;
+  }
+  if (item.type === "tool") state.tools[id] = true;
+  else state.built[id] = true;
+  rebuildHome();
+  soundMake();
+  drawMake();
+  say("You made the " + item.name + "! " + item.what + ".", item.type === "deco" ? 8 : 5);
+  checkGoals();
+  save();
+}
+
+// ===== 8. Jobs =====
+function goalDone(n) {
+  const got = state.got;
+  const tools = state.tools;
+  if (n === 0) return got.berry >= 4;
+  if (n === 1) return got.stick >= 2 && got.stone >= 2 && got.vine >= 3;
+  if (n === 2) return !!tools.axe;
+  if (n === 3) return got.wood >= 4;
+  if (n === 4) return !!tools.spear;
+  if (n === 5) return state.slept > 0;
+  if (n === 6) return !!state.built.fire && state.cooked > 0;
+  if (n === 7) return !!state.built.lookout && state.climbed;
+  if (n === 8) return got.feather >= 6;
+  if (n === 9) return !!tools.coat;
+  if (n === 10) return !!state.entered.tundra;
+  if (n === 11) return got.ice >= 3;
+  if (n === 12) return !!tools.flask;
+  if (n === 13) return !!state.entered.desert;
+  if (n === 14) return !!tools.shovel && got.fossil >= 3;
+  if (n === 15) return !!tools.boots;
+  if (n === 16) return !!state.entered.volcano;
+  if (n === 17) return !!tools.obspear;
+  if (n === 18) return got.firecrystal > 0;
+  if (n === 19) return got.frostcrystal > 0;
+  if (n === 20) return !!state.built.lamp;
+  if (n === 21) return !!state.built.museum && got.fossil >= 5;
+  if (n === 22) return got.battery >= 1 && got.fuel >= 2;
+  if (n === 23) return state.jeep.fixed && state.drove;
+  if (n === 24) return state.scarers.length > 0;
+  if (n === 25) return !!state.tools.tranq && (state.slept2 || 0) > 0;
+  if (n === 26) return state.pets.length > 0;
+  if (n === 27) return Object.keys(DECOR).filter(function (id) { return state.built[id]; }).length >= 4;
+  if (n === 28) return NEW_PLACES.every(function (p) { return state.visited[p.name]; });
+  if (n === 29) return state.sawRadio;
+  if (n === 30) return state.radio === "called";
+  if (n === 31) return state.bea === "building" || state.bea === "done";
+  if (n === 32) return !!state.built.grand && !!state.wentUp;
+  return state.nights >= 10;
+}
+
+function checkGoals() {
+  let done = false;
+  while (state.goal < GOALS.length && goalDone(state.goal)) {
+    state.goal++;
+    done = true;
+  }
+  if (done && state.built.trophy) rebuildHome();      // (a new golden cup in the trophy room)
+  if (done && state.goal < GOALS.length) {
+    sound(function () { playTone(0, 0.1, 700, 900, 0.15); playTone(0.1, 0.2, 900, 1300, 0.15); });
+    say("Job done! Next: " + GOALS[state.goal], 7);
+  }
+  if (state.goal >= GOALS.length && !state.won) {
+    state.won = true;
+    sound(playJingle);
+    save();
+    el("won-text").textContent = "You have lived on Treetop Island for " + state.nights + " nights. You have a Grand Treehouse built by Builder Bea herself! You have braved the freezing Tundra, the baking Desert and the fiery Volcano, and the Crystal lamp glows on top of " + state.design.name + " for the whole island to see. " + (state.pets.length ? "Your " + state.pets.length + " pet" + (state.pets.length > 1 ? "s follow" : " follows") + " you everywhere. " : "") + "You are the ruler of Treetop Island!";
+    el("won").hidden = false;
+    mode = "won";
+    if (document.exitPointerLock) document.exitPointerLock();
+  }
+  el("goal").textContent = state.goal < GOALS.length ? "Job " + (state.goal + 1) + " of " + GOALS.length + ": " + GOALS[state.goal] : "You are the ruler of Treetop Island! Live here as long as you like";
+}
+
+// ===== 9. One step of the game =====
+// A new morning
+function newDay(day) {
+  state.day = day;
+  state.nights++;
+  // Builder Bea: she flies in the morning after you call, and finishes building overnight
+  if (state.bea === "coming") {
+    state.bea = "here";
+    showBea();
+    sound(function () { playNoise(0, 2, 200, 120, 0.2); });
+    say("You hear a helicopter! Builder Bea has landed in your glade. Go and talk to her.", 8);
+  } else if (state.bea === "building") {
+    state.bea = "done";
+    state.built.grand = true;
+    rebuildHome();
+    hideBea();
+    showCard("You wake up to the sound of a helicopter flying away... and gasp!\n\nHigh above your old deck is your GRAND TREEHOUSE: a huge round house with a balcony all the way round, a big bed, a kitchen, a sofa by a fireplace, shelves full of books, a big workbench and a storage chest. Bea's crew has tidied up your old deck too, and hung your tools on a neat board.\n\nClimb the new spiral stairs on your deck to go up!", save);
+  }
+  // Babies sleeping in the pet den or the barn grow a little every night
+  if (state.built.den || state.locked) {
+    for (const p of state.pets) p.grow = Math.min(1, p.grow + 0.2);
+  }
+  const eggs = (state.nestEgg ? [state.nestEgg] : []).concat(state.hatchEggs);
+  if (eggs.length) {
+    // The eggs hatch!
+    state.nestEgg = false;
+    state.hatchEggs = [];
+    for (const egg of eggs) {
+      if (state.pets.length < MAX_PETS) state.pets.push({ kind: eggKind(egg), name: "", grow: 0, fedAt: -999, skill: 0, trainedAt: -999, fetchAt: 0 });
+    }
+    rebuildHome();
+    addPets();
+    sound(playJingle);
+    askName();
+  }
+}
+
+// Each new baby needs a name. (If two hatch at once, you are asked twice.)
+function defaultName(n) {
+  const p = state.pets[n];
+  const list = PET_KINDS[p.kind].names;
+  const same = state.pets.slice(0, n).filter(function (one) { return one.kind === p.kind; }).length;
+  return list[same % list.length];
+}
+function askName() {
+  const n = state.pets.findIndex(function (p) { return !p.name; });
+  if (n < 0) return;
+  const kind = PET_KINDS[state.pets[n].kind];
+  mode = "name";
+  el("name").hidden = false;
+  el("name-text").textContent = (n === 0 ? "An egg has cracked open, and a baby " : "Another egg has hatched! A baby ") + kind.name + " is blinking up at you. When it grows up: " + kind.power.charAt(0).toLowerCase() + kind.power.slice(1) + ". What will you call it?";
+  el("pet-name").value = "";
+  el("pet-name").placeholder = defaultName(n);
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+
+// How far you can wade into the lake, in 64 directions. (The fish swim just inside that line.)
+const wade = [];
+for (let n = 0; n < 64; n++) wade.push(wadeLine(n / 64 * Math.PI * 2));
+
+function tick(dt) {
+  const before = timeOfDay();
+  state.time += dt;
+  const tod = timeOfDay();
+  if (before < DUSK && tod >= DUSK) say("The sun is going down. Head home to your treehouse!", 6);
+  if (before < DARK && tod >= DARK) say("It is night. Raptors prowl the forest near your tree. You are safe up in the treehouse.", 7);
+  const day = Math.floor(state.time / DAY) + 1;
+  if (day !== state.day) newDay(day);
+  if (mode !== "play") return;
+
+  moveMe(dt);
+  me.out = state.time < state.safeUntil;
+  updateDinos(dt);
+  updateFlyers(dt);
+  updateFlares(dt);
+  updateDarts(dt);
+
+  // Finding the new places
+  if (wall - (tick.placeAt || 0) > 0.5) {
+    tick.placeAt = wall;
+    const here = !me.up && placeAt(me.x, me.z);
+    if (here === "The Radio Tower" && !state.sawRadio) {
+      state.sawRadio = true;
+      say("At the very top of Rex Ridge stands an old radio tower, its red light blinking. There's a radio set by the hut door!", 7);
+      checkGoals();
+    }
+    const spot = NEW_PLACES.find(function (p) { return p.name === here; });
+    if (spot && !state.visited[spot.name]) {
+      state.visited[spot.name] = true;
+      sound(playJingle);
+      say("You found " + spot.name + "! " + { "Whispering Waterfall": "Listen to the water... is something shining by the pool?", "Glowcap Grove": "Giant mushrooms! They glow at night. The little ones are good to eat.", "The Old Stone Temple": "Climb the steps! Something golden glitters at the top.", "Shipwreck Cove": "An old sailing ship, smashed on the beach. Is there treasure?" }[spot.name], 7);
+      checkGoals();
+    }
+  }
+  updateThrown(dt);
+
+  // The new lands: say hello the first time you go into each one
+  const land = !me.up && biomeAt(me.x, me.z);
+  if (land && !state.entered[land]) {
+    state.entered[land] = true;
+    sound(playJingle);
+    say("You have reached " + BIOMES[land].name + "! " + { tundra: "Snow crunches under your feet. Look for glittering ice crystals, frost berries, and the Ice Cave.", desert: "Hot sand stretches away to the horizon. Dig where you see an X, and look out for the Oasis.", volcano: "The ground rumbles. Look for shiny black obsidian, and stay out of the lava!" }[land], 8);
+    checkGoals();
+  }
+  // Lava hurts, even in Lava boots
+  if (!me.up && lavaAt(me.x, me.z)) hurt(12, null, "OUCH! Hot lava! Get out!");
+  // Fish swim round the lake
+  for (const fish of finds.fish) {
+    fish.angle = (fish.angle + fish.speed * dt + Math.PI * 2) % (Math.PI * 2);
+    const far = wade[Math.floor(fish.angle / (Math.PI * 2) * 64) % 64] - 1.6 + Math.sin(fish.angle * 5) * 0.8;
+    fish.x = LAKE.x + Math.cos(fish.angle) * far;
+    fish.z = LAKE.z + Math.sin(fish.angle) * far;
+  }
+
+  // Getting hungry. With an empty tummy you slowly get weaker. With a full one you slowly get better.
+  state.food = Math.max(0, state.food - dt * 100 / 540);
+  if (state.food <= 0) {
+    state.health -= dt * 1.4;
+    if (state.health <= 0) faint(null);
+  } else if (state.food > 40) {
+    state.health = Math.min(100, state.health + dt * 0.5);
+  }
+
+  // The ground shakes when the T. rex walks near
+  const rex = dinos.find(function (d) { return d.kind === "rex"; });
+  if (rex && rex.moving && gap(rex, me) < 90 && wall > (tick.thudAt || 0)) {
+    tick.thudAt = wall + (rex.mood === "chase" ? 0.45 : 0.9);
+    soundThud();
+    shake = Math.max(shake, 0.5 * (1 - gap(rex, me) / 90));
+  }
+
+  near = findNear();
+  if (state.time - lastCheck > 0.5) {
+    lastCheck = state.time;
+    checkGoals();
+  }
+  if (state.time - lastSave > 30) save();
+}
+
+// ===== 10. Drawing =====
+// What you hold in your hand: a spear, or a burning torch
+const hand = new THREE.Group();
+const spearModel = new THREE.Group();
+piece(spearModel, new THREE.CylinderGeometry(0.02, 0.025, 1.7, 6), paint(0x8a6238), 0, 0, 0).rotation.x = Math.PI / 2;
+piece(spearModel, new THREE.ConeGeometry(0.05, 0.22, 5), paint(0x9a9a9e), 0, 0, -0.95).rotation.x = -Math.PI / 2;
+const torchModel = new THREE.Group();
+piece(torchModel, new THREE.CylinderGeometry(0.025, 0.03, 0.6, 6), paint(0x8a6238), 0, 0, 0);
+const flame = piece(torchModel, new THREE.ConeGeometry(0.07, 0.22, 6), bright(0xffb02a), 0, 0.4, 0);
+torchModel.scale.setScalar(0.5);
+torchModel.position.set(0, -0.02, -0.25);
+const torchLight = new THREE.PointLight(0xffb060, 0, 26);
+// The flames on the tip of a Flaming spear (hidden until you have one)
+const spearFire = new THREE.Group();
+spearFire.position.set(0, 0, -1.02);
+const spearFlames = [0xff5a1a, 0xffa02a, 0xffe14a].map(function (colour, n) {
+  const cone = piece(spearFire, new THREE.ConeGeometry(0.07 - n * 0.015, 0.3 - n * 0.06, 6), bright(colour), 0, 0.1, 0);
+  cone.castShadow = false;
+  return cone;
+});
+spearModel.add(spearFire);
+const spearLight = new THREE.PointLight(0xff8a3a, 0, 14);
+spearLight.position.set(0, 0.2, -1);
+spearModel.add(spearLight);
+hand.add(spearModel, torchModel, torchLight);
+camera.add(hand);
+scene.add(camera);
+
+const strings = {};
+function setText(id, text) {
+  if (strings[id] === text) return;
+  strings[id] = text;
+  el(id).innerHTML = text;
+}
+
+// The map never changes, so the land is painted once, on a hidden canvas.
+// Each dot on the map is MAP_SCALE metres across (the island is big now!)
+const MAP_SCALE = 6.7;
+const mapBase = document.createElement("canvas");
+mapBase.width = mapBase.height = 150;
+(function () {
+  const pen = mapBase.getContext("2d");
+  for (let i = 0; i < 150; i++) {
+    for (let k = 0; k < 150; k++) {
+      const x = (i - 75) * MAP_SCALE;
+      const z = (k - 75) * MAP_SCALE;
+      const y = groundAt(x, z);
+      const land = biomeAt(x, z);
+      pen.fillStyle = y < 0 ? "#2f8ab8" : land === "tundra" ? "#f0f6ff" : land === "desert" ? "#e8c070" : land === "volcano" ? (lavaAt(x, z) ? "#ff6a1a" : "#4a3a36") : y < 1.2 ? "#e8d8a0" : bump(x, z, RIDGE, RIDGE.r) > 0.5 ? "#8a8478" : forestAt(x, z) > 0.2 ? "#2f7a38" : "#6ab84a";
+      pen.fillRect(i, k, 1, 1);
+    }
+  }
+  pen.font = "8px sans-serif";
+  pen.textAlign = "center";
+  for (const place of [LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
+    pen.fillStyle = "#000";
+    pen.fillText(place.name.split(" ")[1], place.x / MAP_SCALE + 76, place.z / MAP_SCALE + 79);
+    pen.fillStyle = "#fff";
+    pen.fillText(place.name.split(" ")[1], place.x / MAP_SCALE + 75, place.z / MAP_SCALE + 78);
+  }
+  // The new places, and the radio tower
+  for (const p of NEW_PLACES) {
+    pen.fillStyle = "#000";
+    pen.fillRect(p.x / MAP_SCALE + 73, p.z / MAP_SCALE + 73, 5, 5);
+    pen.fillStyle = "#ffd76a";
+    pen.fillRect(p.x / MAP_SCALE + 74, p.z / MAP_SCALE + 74, 3, 3);
+  }
+  pen.fillStyle = "#ff3a2a";
+  pen.fillRect(RADIO.x / MAP_SCALE + 74, RADIO.z / MAP_SCALE + 72, 2, 6);
+  // The names of the three new lands
+  for (const id in BIOMES) {
+    const word = BIOMES[id].name.split(" ").pop();
+    pen.fillStyle = "#000";
+    pen.fillText(word, BIOMES[id].x / MAP_SCALE + 76, BIOMES[id].z / MAP_SCALE + 76);
+    pen.fillStyle = id === "tundra" ? "#4a6a9a" : "#fff";
+    pen.fillText(word, BIOMES[id].x / MAP_SCALE + 75, BIOMES[id].z / MAP_SCALE + 75);
+  }
+  // The old buildings: a grey square, and a name
+  for (const ruin of RUINS) {
+    pen.fillStyle = "#000";
+    pen.fillRect(ruin.x / MAP_SCALE + 72, ruin.z / MAP_SCALE + 72, 6, 6);
+    pen.fillStyle = "#c8c4b8";
+    pen.fillRect(ruin.x / MAP_SCALE + 73, ruin.z / MAP_SCALE + 73, 4, 4);
+    const word = ruin.name.split(" ").pop();
+    pen.fillStyle = "#000";
+    pen.fillText(word, ruin.x / MAP_SCALE + 76, ruin.z / MAP_SCALE + 69);
+    pen.fillStyle = "#e8e4d8";
+    pen.fillText(word, ruin.x / MAP_SCALE + 75, ruin.z / MAP_SCALE + 68);
+  }
+})();
+
+function drawMap() {
+  const pen = el("map").getContext("2d");
+  pen.drawImage(mapBase, 0, 0);
+  const dot = function (thing, colour, size) {
+    pen.fillStyle = colour;
+    pen.fillRect(thing.x / MAP_SCALE + 75 - size / 2, thing.z / MAP_SCALE + 75 - size / 2, size, size);
+  };
+  dot(HOME, "#000", 7);
+  dot(HOME, "#ffd23a", 5);
+  // The lookout lets you see every dinosaur: red for hunters, orange for spitters, pale for the rest
+  // A grown-up Parasaurolophus with you hears the hunters nearby, so your map shows them
+  const listener = !state.built.lookout && petNear("para", me, 30);
+  const spotter = !state.built.lookout && petNear("ptero", me, 30);
+  if (listener) {
+    for (const d of dinos) {
+      if (d.herd.act === "hunter" && gap(d, me) < 110) dot(d, "#ff2a1a", d.kind === "rex" ? 5 : 3);
+    }
+  }
+  if (state.built.lookout || spotter) {
+    for (const f of flyers) dot(f, "#d88aff", 3);
+    for (const d of dinos) {
+      if (d.isPet) dot(d, "#4ac8ff", 3);
+      else dot(d, d.herd.act === "hunter" ? "#ff2a1a" : d.herd.act === "spitter" ? "#ff9a2a" : "#d8f0c0", d.kind === "rex" ? 5 : d.herd.act === "hunter" ? 3 : 2);
+    }
+  }
+  // You: a white dot, with a line showing which way you are facing
+  dot(me, "#000", 5);
+  dot(me, "#fff", 3);
+  pen.strokeStyle = "#fff";
+  pen.beginPath();
+  pen.moveTo(me.x / MAP_SCALE + 75, me.z / MAP_SCALE + 75);
+  pen.lineTo(me.x / MAP_SCALE + 75 - Math.sin(me.yaw) * 7, me.z / MAP_SCALE + 75 - Math.cos(me.yaw) * 7);
+  pen.stroke();
+}
+
+function drawHud() {
+  const tod = timeOfDay();
+  el("health-fill").style.width = Math.max(0, state.health) + "%";
+  el("food-fill").style.width = state.food + "%";
+  el("run-fill").style.width = me.stamina * 100 + "%";
+  const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
+  setText("clock", "Day " + state.day + " · " + part + " · " + (me.high ? "The lookout" : me.grand ? "Grand Treehouse" : me.up ? state.design.name : placeAt(me.x, me.z)));
+  let bag = "";
+  for (const type in ITEMS) {
+    if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
+  }
+  setText("bag", bag || "<span>Your bag is empty</span>");
+  const tools = [];
+  if (foodCount()) tools.push("Q: eat");
+  if (state.tools.spear) tools.push(thrown ? "E: call your spear back" : "J: jab   F: throw spear");
+  if (state.tools.torch) tools.push("T: torch" + (state.lit ? " (lit)" : ""));
+  if (state.bag.scarer) tools.push("B: bird scarer (" + state.bag.scarer + ")");
+  if (state.tools.tranq) tools.push("Z: dart (" + state.bag.darts + ")");
+  if (state.bag.flare) tools.push("X: flare (" + state.bag.flare + ")");
+  if (state.built.horn) tools.push("H: horn" + (state.time < state.hornAt ? " (wait)" : ""));
+  if (state.pets.some(function (p) { return p.skill >= 1; })) tools.push("R: " + (state.stay ? "call your raptors" : "raptors stay"));
+  if (state.pets.some(function (p) { return p.skill >= 3; })) tools.push("G: go get them");
+  setText("keys-line", tools.join(" &nbsp; "));
+  let hint = "";
+  if (mode === "play") {
+    if (near) hint = "E: " + near.text;
+    else if (state.food < 25) hint = "You are hungry! Press Q to eat";
+    else if (!locked) hint = "Click the game to look around with the mouse (or use the arrow keys)";
+  }
+  setText("hint", hint);
+  el("hint").hidden = !hint;
+  if (!el("toast").hidden && wall > toastUntil) el("toast").hidden = true;
+  el("tint").style.boxShadow = wall - hurtAt < 0.5 ? "inset 0 0 90px 30px rgba(220, 30, 20, 0.7)" : state.health < 30 ? "inset 0 0 70px 10px rgba(220, 30, 20, 0.4)" : "none";
+  el("splat").style.opacity = clamp((state.blind - state.time) / 1.5, 0, 1);
+  if (wall - (drawHud.mapAt || 0) > 0.3) {
+    drawHud.mapAt = wall;
+    drawMap();
+  }
+}
+
+const SKIES = { day: new THREE.Color(0x9fd8f4), dusk: new THREE.Color(0xf0a868), night: new THREE.Color(0x0c1830) };
+const nowSky = new THREE.Color();
+const tintSky = new THREE.Color();
+
+function draw(dt) {
+  wall += dt;
+  shake = Math.max(0, shake - dt);
+  const tod = timeOfDay();
+
+  // ----- The camera -----
+  if (mode === "intro" || mode === "design") {
+    // Circle slowly round the treehouse. (In the designer, the left and right arrow keys turn it.)
+    spin += dt * (mode === "design" ? ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 1.5 + 0.06 : 0.1);
+    const far = mode === "design" ? 21 : 30;
+    camera.position.set(HOME.x + Math.sin(spin) * far, homeY + DECK + (mode === "design" ? 6 : 9), HOME.z + Math.cos(spin) * far);
+    // Look a little to one side, so the treehouse is not hidden behind the designer's buttons
+    const aside = mode === "design" ? -5.5 : 0;
+    camera.lookAt(HOME.x + Math.cos(spin) * aside, homeY + DECK + 2.6, HOME.z - Math.sin(spin) * aside);
+  } else {
+    const sway = wall < swingUntil ? Math.sin(wall * 2.6) * 0.5 : 0;
+    camera.position.set(me.x + (Math.random() - 0.5) * shake * 0.3, me.y + (Math.random() - 0.5) * shake * 0.3 + (me.moving && !me.up ? Math.abs(Math.sin(wall * (me.running ? 12 : 8))) * 0.05 : 0), me.z + sway * 2);
+    camera.rotation.set(me.pitch + sway * 0.2, me.yaw, 0);
+  }
+
+  // ----- The sky: the sun goes over by day, and the moon by night -----
+  const sunTurn = tod / DARK * Math.PI;                   // 0 at sunrise, half a turn at nightfall
+  const dark = tod < 0.04 ? 1 - tod / 0.04 : smooth((tod - DUSK - 0.03) / (DARK - DUSK));   // 0 = day, 1 = night
+  const glow = Math.max(0, 1 - Math.abs(tod - DUSK - 0.03) / 0.08, 1 - tod / 0.06);          // 1 at sunset and sunrise
+  nowSky.copy(SKIES.day).lerp(SKIES.dusk, glow * 0.8);
+  // In the new lands the sky (and the mist) take on their colours: white, gold, or smoky red
+  let landHere = null;
+  let landMuch = 0;
+  for (const id in BIOMES) {
+    const much = biomeWeight(id, camera.position.x, camera.position.z);
+    if (much > landMuch) {
+      landMuch = much;
+      landHere = id;
+    }
+  }
+  if (landHere) nowSky.lerp(tintSky.setHex(BIOMES[landHere].fog), landMuch * 0.65);
+  nowSky.lerp(SKIES.night, dark);
+  scene.fog.color.copy(nowSky);
+  renderer.setClearColor(nowSky);
+  scene.fog.far = 420 - dark * 250;
+  skyLight.intensity = 0.62 - dark * 0.42;
+  sunLight.intensity = 0.75 * (1 - dark) * (0.4 + 0.6 * Math.sin(Math.min(Math.PI, sunTurn)));
+  const focus = camera.position;
+  sunLight.target.position.set(focus.x, 0, focus.z);
+  sunLight.position.set(focus.x + Math.cos(sunTurn) * 110, 40 + Math.sin(Math.min(Math.PI, sunTurn)) * 110, focus.z + 50);
+  sunBall.position.set(focus.x + Math.cos(sunTurn) * 900, Math.sin(sunTurn) * 700, focus.z + 300);
+  sunBall.visible = tod < DARK + 0.02;
+  const moonTurn = (tod - DARK) / (1 - DARK) * Math.PI;
+  moonBall.position.set(focus.x + Math.cos(moonTurn) * 900, Math.sin(moonTurn) * 600, focus.z - 300);
+  moonBall.visible = tod > DARK;
+  stars.material.opacity = dark;
+  stars.position.copy(focus);
+  sea.position.set(focus.x, 0, focus.z);
+
+  // ----- Your treehouse: the flag flaps, the fire flickers, the lanterns glow at night -----
+  const parts = homeModel.userData;
+  if (parts.flag) parts.flag.rotation.y = Math.sin(wall * 3) * 0.25;
+  if (parts.scarer) parts.scarer.rotation.y += dt * 5;
+  // Treetop Island 3: the radio light blinks, the waterfall flows, mushrooms glow at night, the fire crackles
+  radioLight.visible = Math.sin(wall * 3) > 0;
+  fallWater.offset.y += dt * 1.2;
+  for (const cap of glowcaps) cap.material.emissiveIntensity = 0.1 + dark * 0.7;
+  if (parts.hearth) parts.hearth.scale.setScalar(1.5 + Math.sin(wall * 9) * 0.25);
+  if (parts.pearlGlow) parts.pearlGlow.scale.setScalar(0.8 + dark * 1.4);
+  if (beaModels) {
+    beaModels.heli.userData.rotor.rotation.y += dt * (state.bea === "here" ? 2 : 0.4);
+    beaModels.crew.forEach(function (person, n) { person.userData.arm.rotation.x = state.bea === "building" ? Math.sin(wall * 8 + n) * 0.8 - 0.6 : Math.sin(wall * 1.5 + n) * 0.1; });
+  }
+  // Decorations: wind chimes swing, the lava lamp bubbles, fairy lights twinkle
+  if (parts.chimes) {
+    parts.chimes.forEach(function (bar, n) { bar.rotation.z = Math.sin(wall * 2 + n) * 0.15; });
+    if (me.up && !me.high && Math.random() < dt * 0.25) sound(function () { playTone(0, 0.6, 1320 + Math.random() * 600, 1320, 0.04); });
+  }
+  if (parts.blobs) parts.blobs.forEach(function (blob, n) { blob.position.y = blob.userData.y0 + ((wall * 0.15 + n * 0.37) % 1) * 0.32; });
+  if (parts.bulbs) parts.bulbs.forEach(function (bulb, n) { bulb.visible = dark > 0.2 ? Math.sin(wall * 3 + n * 1.7) > -0.6 : true; });
+  if (parts.crystals) {
+    parts.crystals.forEach(function (c, n) { c.rotation.y += dt * (n ? -1.5 : 1.5); c.position.y = c.userData.y0 + Math.sin(wall * 2 + n * 3) * 0.15; });
+    parts.halo.scale.setScalar(5 + Math.sin(wall * 3) * 0.8 + dark * 6);
+  }
+  if (parts.barnDoors) {
+    for (const door of parts.barnDoors) door.rotation.y += ((state.locked ? 0 : door.userData.side * 1.7) - door.rotation.y) * Math.min(1, dt * 3);
+  }
+  parts.zzz.forEach(function (z, n) {
+    z.position.y = 6.4 + n * 0.6 + ((wall * 0.4 + n / 3) % 1) * 1.5;
+    z.material.opacity = 1 - ((wall * 0.4 + n / 3) % 1);
+  });
+  if (parts.swing) parts.swing.rotation.x = Math.sin(wall * 1.3) * (wall < swingUntil ? 0.5 : 0.06);
+  parts.flames.forEach(function (one, n) {
+    one.scale.y = 1 + Math.sin(wall * (9 + n * 3)) * 0.25;
+  });
+  if (parts.lamp) parts.lamp.intensity = 0.2 + dark * 1.1;
+  if (parts.fireLight) parts.fireLight.intensity = 0.4 + dark * 0.8 + Math.sin(wall * 11) * 0.1;
+
+  // ----- Smoke from the volcano, and snow or ash falling round you -----
+  for (const puff of smoke) {
+    puff.userData.t = (puff.userData.t + dt * 0.04) % 1;
+    const t = puff.userData.t;
+    puff.position.set(VOLCANO.x + Math.sin(t * 9 + puff.userData.n) * 3 + t * 30, groundAt(VOLCANO.x, VOLCANO.z) + 8 + t * 70, VOLCANO.z + Math.cos(t * 7) * 3);
+    puff.scale.setScalar(3 + t * 14);
+    puff.material.opacity = 0.65 * (1 - t);
+  }
+  const falling = landHere === "tundra" || landHere === "volcano" ? landMuch : 0;
+  weather.visible = falling > 0.2 && mode !== "design" && mode !== "intro";
+  if (weather.visible) {
+    weather.material.color.setHex(landHere === "tundra" ? 0xffffff : 0x4a4448);
+    weather.material.opacity = falling;
+    weather.position.set(camera.position.x, camera.position.y - 12, camera.position.z);
+    const spots = weather.geometry.attributes.position;
+    for (let n = 0; n < spots.count; n++) {
+      let y = spots.getY(n) - dt * (landHere === "tundra" ? 2.5 : 1.6);
+      if (y < 0) y += 30;
+      spots.setY(n, y);
+      spots.setX(n, spots.getX(n) + Math.sin(wall + n) * dt * 0.4);
+    }
+    spots.needsUpdate = true;
+  }
+
+  // ----- The telescope zooms in -----
+  const wantFov = zoom && mode === "play" ? 16 : 68;
+  if (Math.abs(camera.fov - wantFov) > 0.05) {
+    camera.fov += (wantFov - camera.fov) * Math.min(1, dt * 6);
+    camera.updateProjectionMatrix();
+  }
+  hand.visible = !zoom && !me.driving;
+  drawJeep(dt);
+  for (const one of scarerModels) one.blades.rotation.y += dt * 4;
+
+  // ----- What is in your hand -----
+  const playing = mode === "play" || mode === "card";
+  torchModel.visible = playing && state.lit;
+  spearModel.visible = playing && !state.lit && !!state.tools.spear && !thrown;
+  drawThrown();
+  torchLight.intensity = state.lit && playing ? 1.1 + Math.sin(wall * 13) * 0.12 : 0;
+  const burning = !!state.tools.flamespear;
+  spearFire.visible = burning;
+  spearLight.intensity = burning && spearModel.visible ? 0.7 + Math.sin(wall * 17) * 0.15 : 0;
+  spearFlames.forEach(function (cone, n) { cone.scale.y = 1 + Math.sin(wall * (14 + n * 5)) * 0.35; });
+  flyingFire.visible = burning;
+  flyingFire.children.forEach(function (cone, n) { cone.scale.y = 1 + Math.sin(wall * (14 + n * 5)) * 0.35; });
+  flame.scale.y = 1 + Math.sin(wall * 15) * 0.3;
+  const thrust = Math.max(0, 1 - (wall - jabAt) / 0.25);
+  hand.position.set(0.34, -0.3 - (me.moving ? Math.sin(wall * 8) * 0.012 : 0), -0.6 - thrust * 0.45);
+  spearModel.rotation.set(0.12, 0.1, 0);
+
+  if (wall - (draw.findsAt || 0) > 0.25) {
+    // Things that have grown back appear again
+    draw.findsAt = wall;
+    for (const type in finds) {
+      if (type !== "fish") drawFinds(type, state.time);
+    }
+  }
+  drawFinds("fish", state.time);
+  poseDinos(wall);
+  drawFlares();
+  drawHud();
+}
+
+// ===== 11. Saving =====
+function save() {
+  lastSave = state.time;
+  state.at = { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand };
+  for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
+  try {
+    localStorage.setItem(SAVE, JSON.stringify(state));
+  } catch (problem) { /* the browser won't let us save: keep playing anyway */ }
+}
+
+function load() {
+  try {
+    return JSON.parse(localStorage.getItem(SAVE));
+  } catch (problem) {
+    return null;
+  }
+}
+
+function begin(saved) {
+  state = freshState();
+  if (saved) {
+    for (const key in saved) state[key] = saved[key];
+    // (A game saved before you could have more than one raptor)
+    if (saved.pet && !saved.pets) state.pets = [saved.pet];
+    delete state.pet;
+    for (const type in ITEMS) {
+      state.bag[type] = state.bag[type] || 0;
+      state.got[type] = state.got[type] || 0;
+    }
+    // (Games saved before there were other kinds of pet, or eggs of other kinds)
+    if (state.nestEgg === true) state.nestEgg = "egg";
+    state.chest = state.chest || {};
+    state.visited = state.visited || {};
+    state.radio = state.radio || "broken";
+    state.bea = state.bea || "none";
+    state.jeep = state.jeep || { fixed: false, x: JEEP_START.x, z: JEEP_START.z, yaw: JEEP_START.yaw };
+    state.scarers = state.scarers || [];
+    state.locked = !!state.locked;
+    if (!Array.isArray(state.hatchEggs)) state.hatchEggs = [];
+    if (saved.hatchery) for (let n = 0; n < saved.hatchery; n++) state.hatchEggs.push("egg");
+    delete state.hatchery;
+    state.pets.forEach(function (p) {
+      p.kind = p.kind || "raptor";
+      p.skill = p.skill || 0;
+      if (p.trainedAt === undefined) p.trainedAt = -999;
+      p.fetchAt = 0;
+    });
+  }
+  // Put the island back the way the save says: trees that were cut down, and things that were picked
+  for (const tree of trees) {
+    const gone = state.chopped.includes(tree.slot);
+    if (tree.gone !== gone) {
+      tree.gone = gone;
+      drawTree(tree);
+    }
+    tree.hits = 0;
+  }
+  for (const type in finds) {
+    finds[type].forEach(function (find, n) {
+      find.back = state.back[type] ? state.back[type][n] || 0 : 0;
+    });
+    drawFinds(type, state.time);
+  }
+  for (const d of dinos) {
+    if (d.model) scene.remove(d.model.group, d.sign);
+  }
+  dinos.length = 0;
+  spits.length = 0;
+  flares.length = 0;
+  makeDinos();
+  addPets();
+  makeFlyers();
+  rebuildHome();
+  goHome();
+  if (state.at) {
+    me.x = state.at.x;
+    me.z = state.at.z;
+    me.yaw = state.at.yaw;
+    me.up = state.at.up;
+    me.high = !!state.at.high && !!state.built.lookout;
+    me.grand = !!state.at.grand && !!state.built.grand;
+  }
+  packReady = 0;
+  me.riding = null;
+  me.driving = false;
+  makeJeepModel();
+  drawScarers();
+  if (state.bea === "here" || state.bea === "building") showBea();
+  else hideBea();
+  me.stamina = 1;
+  lastSave = lastCheck = state.time;
+  lastHurt = -9;
+  jabReady = 0;
+  for (const id of ["intro", "won", "card", "make", "name"]) el(id).hidden = true;
+  checkGoals();
+  if (saved) {
+    el("designer").hidden = true;
+    el("hud").hidden = false;
+    mode = "play";
+    askName();
+  } else {
+    openDesigner(false);       // a new game starts with designing your treehouse
+  }
+}
+
+// ===== 12. Keys, mouse and buttons =====
+window.addEventListener("keydown", function (e) {
+  if (e.target.tagName === "INPUT") {
+    // Typing a name: Enter is the same as pressing the button
+    if (e.code === "Enter") (mode === "name" ? el("name-done") : el("design-done")).click();
+    return;
+  }
+  keys[e.code] = true;
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+  if (e.repeat) return;
+  if (mode === "card") {
+    if (e.code === "Space" || e.code === "Enter" || e.code === "KeyE") closeCard();
+    return;
+  }
+  if (mode === "make") {
+    if (e.code === "KeyE" || e.code === "Escape") closeMake();
+    return;
+  }
+  if (mode !== "play") return;
+  if (e.code === "KeyE" && near) near.act();
+  else if (e.code === "Space" || e.code === "KeyJ") jab();
+  else if (e.code === "KeyF") throwSpear();
+  else if (e.code === "KeyQ") eat();
+  else if (e.code === "KeyH") blowHorn();
+  else if (e.code === "KeyR") toggleStay();
+  else if (e.code === "KeyX") throwFlare();
+  else if (e.code === "KeyB") placeScarer();
+  else if (e.code === "KeyZ") fireDart();
+  else if (e.code === "KeyG") sendPack();
+  else if (e.code === "KeyT") {
+    if (!state.tools.torch) return say("You have no torch. Make one at your workbench.", 3);
+    state.lit = !state.lit;
+    soundPick();
+  }
+});
+
+window.addEventListener("keyup", function (e) {
+  keys[e.code] = false;
+});
+
+window.addEventListener("blur", function () {
+  for (const code in keys) keys[code] = false;
+});
+
+canvas.addEventListener("click", function () {
+  if (mode !== "play") return;
+  if (!locked && canvas.requestPointerLock) canvas.requestPointerLock();
+  else jab();
+});
+
+document.addEventListener("pointerlockchange", function () {
+  locked = document.pointerLockElement === canvas;
+});
+
+document.addEventListener("mousemove", function (e) {
+  if (!locked || mode !== "play") return;
+  const slow = zoom ? 0.25 : 1;       // (the telescope turns slowly, so it is easier to aim)
+  me.yaw -= e.movementX * 0.0025 * slow;
+  me.pitch = clamp(me.pitch - e.movementY * 0.0025 * slow, -1.3, 1.3);
+});
+
+el("design-choices").addEventListener("click", function (e) {
+  const button = e.target.closest("button");
+  if (!button) return;
+  const design = state.design;
+  if (button.dataset.extra) design.extras[button.dataset.extra] = !design.extras[button.dataset.extra];
+  else if (button.dataset.set === "walls" || button.dataset.set === "top") design[button.dataset.set] = Number(button.dataset.to);
+  else design[button.dataset.set] = button.dataset.to;
+  soundPick();
+  drawDesigner();
+  rebuildHome();
+});
+el("design-name").addEventListener("input", function () {
+  state.design.name = el("design-name").value.slice(0, 18);
+  rebuildHome();
+});
+el("design-done").addEventListener("click", closeDesigner);
+el("design-left").addEventListener("click", function () { spin -= 0.8; });
+el("design-right").addEventListener("click", function () { spin += 0.8; });
+el("make-list").addEventListener("click", function (e) {
+  const button = e.target.closest("button");
+  if (button && !button.disabled) make(button.dataset.make);
+});
+el("make-close").addEventListener("click", closeMake);
+el("make-design").addEventListener("click", function () {
+  closeMake();
+  openDesigner(true);
+});
+el("card").addEventListener("click", function () {
+  if (mode === "card") closeCard();
+});
+el("name-done").addEventListener("click", function () {
+  const n = state.pets.findIndex(function (p) { return !p.name; });
+  if (n < 0) return;
+  const p = state.pets[n];
+  p.name = el("pet-name").value.trim().slice(0, 14) || defaultName(n);
+  el("name").hidden = true;
+  mode = "play";
+  say(p.name + " has hatched! Climb down and feed it (press E beside it). It will follow you everywhere.", 8);
+  save();
+  askName();
+});
+el("start").addEventListener("click", function () {
+  begin(null);
+});
+el("continue").addEventListener("click", function () {
+  begin(load());
+});
+el("won-close").addEventListener("click", function () {
+  el("won").hidden = true;
+  mode = "play";
+});
+
+// ===== 13. Go! =====
+makeDinos();
+makeFlyers();
+rebuildHome();
+for (const type in finds) drawFinds(type, 0);
+el("continue").hidden = !load();
+
+let lastTime = 0;
+let frameCount = 0;
+function frame(ms) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(0.05, (ms - lastTime) / 1000 || 0.016);
+  lastTime = ms;
+  frameCount++;
+  fit();
+  if (mode === "play") tick(dt);
+  draw(dt);
+  renderer.render(scene, camera);
+}
+
+// For testing the game with a script: add ?test to the address
+if (testing) {
+  begin(null);
+  closeDesigner();
+  window.TT = {
+    me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
+    fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
+    flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
+    trainRaptor: trainRaptor, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
+    state: function () { return state; },
+    mode: function () { return mode; },
+    near: function () { return near; },
+    frames: function () { return frameCount; },
+    begin: begin, save: save, load: load, give: give, make: make, jab: jab, eat: eat, sleep: sleep, cook: cook, hurt: hurt,
+    openDesigner: openDesigner, closeDesigner: closeDesigner, openMake: openMake, closeMake: closeMake, closeCard: closeCard,
+    findNear: findNear, blowHorn: blowHorn, feedPet: feedPet, checkGoals: checkGoals, homeSpot: homeSpot, deckFree: deckFree, rebuildHome: rebuildHome,
+    step: function (n) { for (let i = 0; i < n; i++) { if (mode === "play") tick(0.05); } },
+  };
+}
+
+requestAnimationFrame(frame);

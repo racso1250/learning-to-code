@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Treetop Island 3</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>Treetop Island 3</h1>
+    <p id="goal">Design your treehouse, explore the island, and call Builder Bea from the radio tower</p>
+    <div class="screen">
+      <canvas id="game"></canvas>
+      <div id="tint"></div>
+      <div id="splat"></div>
+
+      <!-- Everything you see while you play: bars, your bag, the clock and the map -->
+      <div id="hud" hidden>
+        <div id="meters">
+          <div class="bar"><div id="health-fill"></div></div><span>Health</span>
+          <div class="bar"><div id="food-fill"></div></div><span>Food</span>
+          <div class="bar"><div id="run-fill"></div></div><span>Run</span>
+        </div>
+        <p id="clock"></p>
+        <div id="bag"></div>
+        <p id="keys-line"></p>
+        <canvas id="map" width="150" height="150"></canvas>
+        <div id="crosshair">+</div>
+        <p id="hint" hidden></p>
+      </div>
+      <p id="toast" hidden></p>
+
+      <!-- The treehouse designer -->
+      <div id="designer" hidden>
+        <h2>Design your treehouse</h2>
+        <div id="design-choices"></div>
+        <h3>Its name</h3>
+        <input id="design-name" type="text" maxlength="18" value="My Treehouse">
+        <div class="row">
+          <button id="design-left" title="Turn the view">&lt; Turn</button>
+          <button id="design-right" title="Turn the view">Turn &gt;</button>
+        </div>
+        <button id="design-done" class="big">Start living here!</button>
+      </div>
+
+      <!-- The workbench -->
+      <div id="make" class="overlay" hidden>
+        <h2>Your workbench</h2>
+        <div id="make-list"></div>
+        <p><button id="make-design">Change my treehouse design</button> <button id="make-close">Close (E)</button></p>
+      </div>
+
+      <div id="card" class="overlay" hidden>
+        <p id="card-text"></p>
+        <p class="next">Press Space</p>
+      </div>
+
+      <div id="name" class="overlay" hidden>
+        <h2 class="logo">It hatched!</h2>
+        <p id="name-text">The egg in your nest box has cracked open, and a baby raptor is blinking up at you. What will you call it?</p>
+        <input id="pet-name" type="text" maxlength="14" placeholder="Pip">
+        <button id="name-done" class="big">That's its name</button>
+      </div>
+
+      <div id="won" class="overlay" hidden>
+        <h2 class="logo">Ruler of the island!</h2>
+        <p id="won-text"></p>
+        <button id="won-close">Keep living here</button>
+      </div>
+
+      <div id="intro" class="overlay">
+        <h2 class="logo">Treetop Island 3</h2>
+        <p>Something is blinking at the very top of Rex Ridge: an old radio tower! Fix its radio and call Builder Bea, and her crew will fly in to make your treehouse tidier and WAY bigger. Explore four new places too: a waterfall, a grove of glowing mushrooms, an ancient temple and a shipwreck. And the freezing Tundra, the baking Desert and the fiery Volcano Lands are still waiting...</p>
+        <p class="keys">W, A, S, D: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; C: sneak<br>E: pick up, climb, chop, use &nbsp; Q: eat &nbsp; J, Space or click: jab with your spear &nbsp; F: throw your spear (E calls it back)<br>T: torch &nbsp; X: throw a flare &nbsp; B: put up a bird scarer &nbsp; Z: fire a sleepy dart &nbsp; H: horn &nbsp; R, G: give your trained raptors orders (when you have them)</p>
+        <button id="continue" hidden>Continue</button>
+        <button id="start">New game</button>
+      </div>
+    </div>
+    <p class="help">The radio tower is at the very top of Rex Ridge (north of your tree). Fix the radio with 3 scrap metal and 1 old rope, call Builder Bea, and bring her 20 wood, 8 vines and 6 stones when she lands. To go into the Tundra you need a Warm coat (made from feathers), to cross the Desert you need a Water flask (made from Tundra ice), and to walk in the Volcano Lands you need Lava boots (made from Desert sandstone). Nothing can reach you up in your treehouse. Out in the open, pterosaurs may swoop at you: make a Bird scarer and put it up (press B), and they won't attack anywhere near it. Fix the old jeep at the Ranger Station (the battery and fuel are in the old Science Lab) and drive it with W, A, S and D. Throw a flare (X) when a hunter is after you. You can have up to 12 pets: 4 raptors and 2 of every other kind. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=1"></script>
+    <script src="scene.js?v=1"></script>
+    <script src="dinos.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <!-- In this game F throws your spear, so the F key doesn't do full screen (the button still does) -->
+    <script>window.NO_FULLSCREEN_KEY = true;</script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>

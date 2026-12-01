@@ -1,0 +1,2419 @@
+// Treetop Island: the scene.
+// The island and the sea, the forest, the things you can pick up, the dinosaur models,
+// and your treehouse, which is built from the design you chose.
+
+// ===== 1. Setting up =====
+const canvas = document.getElementById("game");
+const testing = location.search.includes("test");
+const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x9fd8f4, 60, 420);
+const camera = new THREE.PerspectiveCamera(68, 1.5, 0.15, 1400);
+camera.rotation.order = "YXZ";
+// Add ?plain to the address to switch shadows off (if the game runs slowly)
+const shadows = !location.search.includes("plain");
+renderer.shadowMap.enabled = shadows;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const dice = seeded(2718);
+const helper = new THREE.Object3D();
+
+function fit() {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return;
+  const size = renderer.getSize(new THREE.Vector2());
+  if (size.x !== w || size.y !== h) {
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+}
+
+const skyLight = new THREE.HemisphereLight(0xd8ecff, 0x4a6a3a, 0.62);
+scene.add(skyLight);
+const sunLight = new THREE.DirectionalLight(0xfff0d0, 0.75);
+sunLight.castShadow = shadows;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.left = sunLight.shadow.camera.bottom = -70;
+sunLight.shadow.camera.right = sunLight.shadow.camera.top = 70;
+sunLight.shadow.camera.near = 10;
+sunLight.shadow.camera.far = 400;
+sunLight.shadow.bias = -0.0008;
+scene.add(sunLight, sunLight.target);
+
+// ===== 2. Little helpers =====
+function paint(colour, glowColour) {
+  return new THREE.MeshPhongMaterial({ color: colour, emissive: glowColour || 0x000000, shininess: 10, flatShading: true });
+}
+
+function bright(colour) {
+  return new THREE.MeshBasicMaterial({ color: colour });
+}
+
+function piece(parent, geometry, material, x, y, z) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
+// A box, in one line
+function box(parent, material, w, h, d, x, y, z) {
+  return piece(parent, new THREE.BoxGeometry(w, h, d), material, x, y, z);
+}
+
+// A ball squashed into an egg shape: rx wide, ry tall, rz long
+const ballShape = new THREE.SphereGeometry(1, 12, 9);
+function ball(parent, material, rx, ry, rz, x, y, z) {
+  const mesh = piece(parent, ballShape, material, x, y, z);
+  mesh.scale.set(rx, ry, rz);
+  return mesh;
+}
+
+// Everything that should throw a shadow goes through here
+function shade(thing) {
+  thing.traverse(function (part) {
+    if (part.isMesh && !part.material.transparent) part.castShadow = true;
+  });
+  return thing;
+}
+
+// A soft round glow (a picture of a fuzzy dot)
+const glowDot = (function () {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const pen = c.getContext("2d");
+  const fade = pen.createRadialGradient(32, 32, 2, 32, 32, 32);
+  fade.addColorStop(0, "rgba(255,255,255,1)");
+  fade.addColorStop(0.4, "rgba(255,255,255,0.4)");
+  fade.addColorStop(1, "rgba(255,255,255,0)");
+  pen.fillStyle = fade;
+  pen.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+})();
+// A standing cylinder: radius at the top, radius at the bottom, and how tall it is
+function post(parent, material, top, bottom, high, x, y, z) {
+  return piece(parent, new THREE.CylinderGeometry(top, bottom, high, 10), material, x, y, z);
+}
+
+// A soft round glow (a picture that always faces you)
+function glow(parent, colour, size, x, y, z) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: colour, depthWrite: false, transparent: true }));
+  sprite.position.set(x, y, z);
+  sprite.scale.setScalar(size);
+  parent.add(sprite);
+  return sprite;
+}
+
+// ===== 3. The island and the sea =====
+// How thick the forest is at a spot: 0 = no trees at all, 1 = a tree on every patch
+function forestAt(x, z) {
+  const here = { x: x, z: z };
+  if (biomeAt(x, z) || Math.max(biomeWeight("tundra", x, z), biomeWeight("desert", x, z), biomeWeight("volcano", x, z)) > 0.3) return 0;     // (the new lands have plants of their own)
+  for (const spot of NEW_PLACES) {
+    if (gap(here, spot) < spot.r + 4) return 0;
+  }
+  if (gap(here, RADIO) < 14) return 0;
+  if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3 || gap(here, BARN) < 8) return 0;
+  for (const ruin of RUINS) {
+    if (gap(here, ruin) < ruin.r + 3) return 0;
+  }
+  for (const nest of NESTS.concat(PET_NESTS)) {
+    if (gap(here, nest) < 6) return 0;
+  }
+  if (gap(here, MEADOW) < MEADOW.r * 0.85) return 0.05;
+  if (bump(x, z, RIDGE, RIDGE.r) > 0.5) return 0.07;
+  if (gap(here, LAKE) < LAKE.r + 10) return 0.25;
+  return 0.5 + 0.2 * Math.sin(x * 0.04) * Math.cos(z * 0.05);
+}
+
+(function () {
+  const shape = new THREE.PlaneGeometry(1000, 1000, 200, 200);
+  shape.rotateX(-Math.PI / 2);
+  const spots = shape.attributes.position;
+  const colours = new Float32Array(spots.count * 3);
+  const colour = new THREE.Color();
+  const other = new THREE.Color();
+  for (let i = 0; i < spots.count; i++) {
+    const x = spots.getX(i);
+    const z = spots.getZ(i);
+    const y = groundAt(x, z);
+    spots.setY(i, y);
+    const thick = forestAt(x, z);
+    if (y < -0.3) colour.setHex(0x3a7a8a);                                         // under the water
+    else if (y < 1.2) colour.setHex(0xe8d8a0);                                     // sand
+    else if (bump(x, z, RIDGE, RIDGE.r) > 0.5) colour.setHex(0x8a8478);            // bare rock
+    else colour.setHex(0x6ab84a).lerp(other.setHex(0x2f6a34), clamp(thick * 1.8, 0, 1));   // grass, darker under the trees
+    // The new lands: snow, sand, and dark volcanic rock (blending in at their edges)
+    if (y > -0.3) {
+      const snow = biomeWeight("tundra", x, z);
+      const sand = biomeWeight("desert", x, z);
+      const ash = biomeWeight("volcano", x, z);
+      if (snow > 0.05) colour.lerp(other.setHex(bump(x, z, ICE_CAVE, 20) > 0.5 ? 0xa8b8c8 : 0xf0f6ff), smooth(snow * 1.6));
+      if (sand > 0.05) colour.lerp(other.setHex(0xe8c878), smooth(sand * 1.6));
+      if (ash > 0.05) colour.lerp(other.setHex(gap({ x: x, z: z }, VOLCANO) < 30 ? 0x2a2224 : 0x4a3a36), smooth(ash * 1.6));
+    }
+    colour.multiplyScalar(0.92 + 0.16 * dice());
+    colours[i * 3] = colour.r;
+    colours[i * 3 + 1] = colour.g;
+    colours[i * 3 + 2] = colour.b;
+  }
+  shape.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  shape.computeVertexNormals();
+  const land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  land.receiveShadow = true;
+  scene.add(land);
+})();
+
+const sea = piece(scene, new THREE.PlaneGeometry(5000, 5000), new THREE.MeshPhongMaterial({ color: 0x2f9ac8, transparent: true, opacity: 0.8, shininess: 120, specular: 0xfff4d8 }), 0, 0, 0);
+sea.rotation.x = -Math.PI / 2;
+
+// The sun, the moon and the stars (game.js moves them round the sky)
+const sunBall = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xfff0b0, fog: false, depthWrite: false }));
+sunBall.scale.set(160, 160, 1);
+const moonBall = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xd8e8ff, fog: false, depthWrite: false }));
+moonBall.scale.set(90, 90, 1);
+scene.add(sunBall, moonBall);
+const stars = (function () {
+  const spots = new Float32Array(500 * 3);
+  for (let i = 0; i < 500; i++) {
+    const around = dice() * Math.PI * 2;
+    const up = 0.1 + dice() * 1.4;
+    spots[i * 3] = Math.cos(around) * Math.cos(up) * 1100;
+    spots[i * 3 + 1] = Math.sin(up) * 1100;
+    spots[i * 3 + 2] = Math.sin(around) * Math.cos(up) * 1100;
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+  const points = new THREE.Points(shape, new THREE.PointsMaterial({ color: 0xffffff, size: 3, sizeAttenuation: false, transparent: true, opacity: 0, fog: false }));
+  points.frustumCulled = false;
+  scene.add(points);
+  return points;
+})();
+
+// ===== 4. The forest =====
+// Every tree: { x, z, y, r (how fat its trunk is), high, wide, tint, slot, gone }
+const trees = [];
+// To find the trees near a spot quickly, the island is cut into 8 metre squares,
+// and each square keeps a list of the trees that stand in it.
+const treeGrid = {};
+
+function cellOf(x, z) {
+  return Math.floor(x / 8) + "," + Math.floor(z / 8);
+}
+
+function treesNear(x, z) {
+  const list = [];
+  for (let dx = -8; dx <= 8; dx += 8) {
+    for (let dz = -8; dz <= 8; dz += 8) {
+      const cell = treeGrid[cellOf(x + dx, z + dz)];
+      if (cell) {
+        for (const tree of cell) {
+          if (!tree.gone) list.push(tree);
+        }
+      }
+    }
+  }
+  return list;
+}
+
+for (let x = -300; x < 300; x += 6.5) {
+  for (let z = -300; z < 300; z += 6.5) {
+    const tx = x + dice() * 5;
+    const tz = z + dice() * 5;
+    if (dice() > forestAt(tx, tz)) continue;
+    const tree = { x: tx, z: tz, y: groundAt(tx, tz), r: 0.35 + dice() * 0.4, high: 9 + dice() * 9, wide: 2.6 + dice() * 1.8, slot: trees.length, gone: false, tint: [0x2a7a32, 0x35883a, 0x1f6a2a, 0x3f8a32, 0x2a6a3a][Math.floor(dice() * 5)] };
+    trees.push(tree);
+    const cell = cellOf(tx, tz);
+    (treeGrid[cell] = treeGrid[cell] || []).push(tree);
+  }
+}
+
+// All the trunks are one shape drawn many times, and so are the leaves. (That is what makes a big forest fast.)
+const trunkShape = new THREE.CylinderGeometry(0.7, 1, 1, 7);
+trunkShape.translate(0, 0.5, 0);
+const trunkMesh = new THREE.InstancedMesh(trunkShape, paint(0x5a4030), trees.length);
+const leafMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length * 2);
+for (const mesh of [trunkMesh, leafMesh]) {
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  scene.add(mesh);
+}
+
+const treeTint = new THREE.Color();
+function drawTree(tree) {
+  const big = tree.gone ? 0.0001 : 1;
+  helper.rotation.set(0, tree.x, 0);
+  helper.position.set(tree.x, tree.y - 0.3, tree.z);
+  helper.scale.set(tree.r * big, tree.high * big, tree.r * big);
+  helper.updateMatrix();
+  trunkMesh.setMatrixAt(tree.slot, helper.matrix);
+  for (let n = 0; n < 2; n++) {
+    helper.position.set(tree.x + (n ? tree.wide * 0.35 : 0), tree.y + tree.high * (n ? 0.82 : 1), tree.z + (n ? tree.wide * 0.2 : 0));
+    helper.scale.set(tree.wide * (n ? 0.75 : 1) * big, tree.wide * (n ? 0.6 : 0.8) * big, tree.wide * (n ? 0.75 : 1) * big);
+    helper.updateMatrix();
+    leafMesh.setMatrixAt(tree.slot * 2 + n, helper.matrix);
+    leafMesh.setColorAt(tree.slot * 2 + n, treeTint.setHex(tree.tint).multiplyScalar(n ? 0.85 : 1));
+  }
+  trunkMesh.instanceMatrix.needsUpdate = leafMesh.instanceMatrix.needsUpdate = true;
+  if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
+}
+for (const tree of trees) drawTree(tree);
+
+// Ferns on the forest floor (just for looks)
+(function () {
+  const list = [];
+  for (let n = 0; n < 1500; n++) {
+    const x = (dice() - 0.5) * 560;
+    const z = (dice() - 0.5) * 560;
+    if (forestAt(x, z) < 0.2) continue;
+    list.push({ x: x, z: z, big: 0.5 + dice() * 0.7 });
+  }
+  const mesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x3f9a3a }), list.length);
+  list.forEach(function (fern, n) {
+    helper.rotation.set(0, fern.x, 0);
+    helper.position.set(fern.x, groundAt(fern.x, fern.z) + fern.big * 0.2, fern.z);
+    helper.scale.set(fern.big * 1.2, fern.big * 0.5, fern.big * 1.2);       // low and wide
+    helper.updateMatrix();
+    mesh.setMatrixAt(n, helper.matrix);
+  });
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+})();
+
+// Lava pools round the foot of the volcano, and the lava in its crater. (Walking in lava hurts!)
+const LAVA = [{ x: VOLCANO.x, z: VOLCANO.z, r: 8 }];
+(function () {
+  const roll = seeded(555);
+  for (let n = 0; n < 7; n++) {
+    const a = n * 0.9 + roll();
+    const far = 48 + roll() * 25;
+    const x = VOLCANO.x + Math.cos(a) * far, z = VOLCANO.z + Math.sin(a) * far;
+    if (biomeAt(x, z) === "volcano") LAVA.push({ x: x, z: z, r: 3 + roll() * 3 });
+  }
+})();
+function lavaAt(x, z) {
+  return LAVA.find(function (pool) { return Math.hypot(x - pool.x, z - pool.z) < pool.r; }) || null;
+}
+// The Ice Cave's way in faces the middle of the island
+function caveMouth() {
+  const a = Math.atan2(-ICE_CAVE.z, -ICE_CAVE.x);
+  return { x: ICE_CAVE.x + Math.cos(a) * 3, z: ICE_CAVE.z + Math.sin(a) * 3, a: a };
+}
+// ===== 5. Things to pick up =====
+// finds.berry, finds.stick and so on: lists of { x, z, y, back }. "back" is the time it grows back
+// (0 means it is there now).
+const finds = {};
+
+// How far from the middle of the lake you can wade, in each direction (the fish swim just inside that)
+function wadeLine(angle) {
+  for (let far = LAKE.r + 6; far > 4; far -= 0.5) {
+    if (groundAt(LAKE.x + Math.cos(angle) * far, LAKE.z + Math.sin(angle) * far) < -1.3) return far;
+  }
+  return 4;
+}
+
+(function () {
+  // Try random spots until one passes the test
+  function scatter(type, test, nearHome) {
+    finds[type] = [];
+    let tries = 0;
+    while (finds[type].length < FINDS[type].count && tries++ < 60000) {
+      const close = finds[type].length < nearHome;      // the first few are always near your tree
+      const x = close ? (dice() - 0.5) * 100 : (dice() - 0.5) * 520;
+      const z = close ? (dice() - 0.5) * 100 : (dice() - 0.5) * 520;
+      if (gap({ x: x, z: z }, HOME) < 19 || gap({ x: x, z: z }, YARD) < YARD.r + 2 || blockedAt(x, z, 0.8) || !test(x, z)) continue;
+      if (treesNear(x, z).some(function (tree) { return Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.2; })) continue;
+      finds[type].push({ x: x, z: z, y: groundAt(x, z), back: 0 });
+    }
+  }
+  scatter("berry", function (x, z) { return forestAt(x, z) > 0.2; }, 6);
+  scatter("stick", function (x, z) { return forestAt(x, z) > 0.2; }, 7);
+  scatter("stone", function (x, z) { const y = groundAt(x, z); return y > 0.4 && (dice() < 0.25 || y < 2.2 || bump(x, z, RIDGE, RIDGE.r) > 0.3); }, 6);
+  // Vines hang from tree trunks
+  finds.vine = [];
+  const close = trees.filter(function (tree) { return gap(tree, HOME) < 50; });
+  while (finds.vine.length < FINDS.vine.count) {
+    const tree = finds.vine.length < 7 ? close[Math.floor(dice() * close.length)] : trees[Math.floor(dice() * trees.length)];
+    const angle = dice() * 6.28;
+    finds.vine.push({ x: tree.x + Math.cos(angle) * (tree.r + 0.3), z: tree.z + Math.sin(angle) * (tree.r + 0.3), y: tree.y, back: 0 });
+  }
+  // Fish swim round and round the lake
+  finds.fish = [];
+  for (let n = 0; n < FINDS.fish.count; n++) finds.fish.push({ x: 0, z: 0, y: -0.35, back: 0, angle: n * 0.7, speed: (n % 2 ? 1 : -1) * (0.05 + dice() * 0.05) });
+  finds.egg = NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
+  for (const nest of PET_NESTS) finds[nest.egg] = [{ x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }];
+  finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
+  // Old crates in the ruins, and the training whistle on the ranger's desk
+  finds.crate = [];
+  for (const ruin of RUINS) {
+    for (const spot of ruin.crates) finds.crate.push({ x: ruin.x + spot[0], z: ruin.z + spot[1], y: groundAt(ruin.x + spot[0], ruin.z + spot[1]), back: 0 });
+  }
+  const desk = RUINS[0];
+  // Things in the new lands: scattered about inside each one
+  function scatterIn(type, land, test) {
+    finds[type] = [];
+    let tries = 0;
+    while (finds[type].length < FINDS[type].count && tries++ < 20000) {
+      const x = BIOMES[land].x + (dice() - 0.5) * 260;
+      const z = BIOMES[land].z + (dice() - 0.5) * 260;
+      if (biomeAt(x, z) !== land || groundAt(x, z) < 0.4 || (test && !test(x, z))) continue;
+      finds[type].push({ x: x, z: z, y: groundAt(x, z), back: 0 });
+    }
+  }
+  scatter("feather", function (x, z) { return gap({ x: x, z: z }, MEADOW) < MEADOW.r || gap({ x: x, z: z }, WOODS) < WOODS.r; }, 0);
+  scatterIn("ice", "tundra");
+  scatterIn("frostberry", "tundra");
+  scatterIn("sandstone", "desert");
+  scatterIn("flamefeather", "desert", function (x, z) { return gap({ x: x, z: z }, OASIS) > OASIS.r + 10 && Math.hypot(x, z) > 300; });
+  scatterIn("cactus", "desert");
+  scatterIn("dig", "desert", function (x, z) { return gap({ x: x, z: z }, OASIS) > OASIS.r + 8; });
+  scatterIn("obsidian", "volcano", function (x, z) { return gap({ x: x, z: z }, VOLCANO) > 22 && !lavaAt(x, z); });
+  const rim = { x: VOLCANO.x + 13, z: VOLCANO.z };
+  finds.firecrystal = [{ x: rim.x, z: rim.z, y: groundAt(rim.x, rim.z) + 0.6, back: 0 }];
+  const mouth = caveMouth();
+  finds.frostcrystal = [{ x: mouth.x, z: mouth.z, y: groundAt(mouth.x, mouth.z) + 0.6, back: 0 }];
+  // The jeep battery and the fuel cans, in the Science Lab
+  const lab = RUINS.find(function (r) { return r.id === "lab"; });
+  finds.battery = [{ x: lab.x + lab.battery[0], z: lab.z + lab.battery[1], y: groundAt(lab.x + lab.battery[0], lab.z + lab.battery[1]) + 0.98, back: 0 }];
+  finds.fuel = lab.fuel.map(function (spot) { return { x: lab.x + spot[0], z: lab.z + spot[1], y: groundAt(lab.x + spot[0], lab.z + spot[1]), back: 0 }; });
+  const outpost = RUINS.find(function (r) { return r.id === "outpost"; });
+  finds.plans = [{ x: outpost.x + outpost.plans[0], z: outpost.z + outpost.plans[1], y: groundAt(outpost.x + outpost.plans[0], outpost.z + outpost.plans[1]) + 1.45, back: 0 }];
+  // Treasures in the new places
+  finds.pearl = [{ x: FALLS.x + 4.5, z: FALLS.z + 4, y: groundAt(FALLS.x + 4.5, FALLS.z + 4) + 0.2, back: 0 }];
+  finds.glowcap = [];
+  for (let n = 0; n < FINDS.glowcap.count; n++) {
+    const a = n * 0.8 + 0.3, far = 4 + (n % 3) * 3.5;
+    const x = GROVE.x + Math.cos(a) * far, z = GROVE.z + Math.sin(a) * far;
+    finds.glowcap.push({ x: x, z: z, y: groundAt(x, z), back: 0 });
+  }
+  finds.idol = [{ x: TEMPLE.x, z: TEMPLE.z - 1, y: groundAt(TEMPLE.x, TEMPLE.z - 1) + 0.9, back: 0 }];
+  finds.treasure = [{ x: WRECK.x + 7, z: WRECK.z - 5, y: groundAt(WRECK.x + 7, WRECK.z - 5), back: 0 }];
+  finds.whistle = [{ x: desk.x + desk.whistle[0], z: desk.z + desk.whistle[1], y: groundAt(desk.x + desk.whistle[0], desk.z + desk.whistle[1]) + 0.86, back: 0 }];
+})();
+
+// What each kind of find looks like: its shape, its colour, how big it is, and how it is turned
+const FIND_LOOKS = {
+  berry: { shape: new THREE.SphereGeometry(0.16, 6, 5), colour: 0xe8243a, each: 5 },
+  stick: { shape: new THREE.CylinderGeometry(0.06, 0.08, 1.3, 5), colour: 0x8a6238, each: 1 },
+  stone: { shape: new THREE.DodecahedronGeometry(0.3, 0), colour: 0x9a9a9e, each: 1 },
+  vine:  { shape: new THREE.CylinderGeometry(0.07, 0.05, 3.6, 5), colour: 0xa8e03a, each: 1 },
+  fish:  { shape: new THREE.SphereGeometry(1, 8, 6), colour: 0xff8a3a, each: 1 },
+  egg:   { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xf4ecd0, each: 1 },
+  compyEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8e8a0, each: 1, size: 0.6 },
+  galliEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8e0f0, each: 1, size: 1.1 },
+  paraEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xffc8e0, each: 1, size: 1.25 },
+  triEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8c0b0, each: 1, size: 1.4 },
+  rexEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xd8b890, each: 1, size: 1.5 },
+  pteroEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xb8d8f0, each: 1, size: 1 },
+  brachEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8f0d0, each: 1, size: 1.7 },
+  stegEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8d8a0, each: 1, size: 1.3 },
+  diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
+  feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
+  ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
+  frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
+  sandstone: { shape: new THREE.BoxGeometry(0.5, 0.3, 0.4), colour: 0xd8904a, each: 1 },
+  cactus: { shape: new THREE.SphereGeometry(0.2, 7, 5), colour: 0xff5a8a, each: 1 },
+  dig: { shape: new THREE.BoxGeometry(1.4, 0.05, 0.25), colour: 0x8a3a1a, each: 2 },
+  obsidian: { shape: new THREE.DodecahedronGeometry(0.3, 0), colour: 0x1a1a24, each: 1, glow: 0x14142a },
+  firecrystal: { shape: new THREE.OctahedronGeometry(0.6, 0), colour: 0xff7a1a, each: 1, glow: 0xaa3a00 },
+  frostcrystal: { shape: new THREE.OctahedronGeometry(0.6, 0), colour: 0x7af0ff, each: 1, glow: 0x2a8aaa },
+  battery: { shape: new THREE.BoxGeometry(0.45, 0.3, 0.3), colour: 0x2a2a30, each: 1, glow: 0x1a2a1a },
+  pearl: { shape: new THREE.SphereGeometry(0.22, 12, 9), colour: 0xf4f8ff, each: 1, glow: 0x5a6a7a },
+  glowcap: { shape: new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), colour: 0x6af0d8, each: 3, glow: 0x2a8a7a },
+  idol: { shape: new THREE.ConeGeometry(0.3, 0.9, 6), colour: 0xffd23a, each: 1, glow: 0x6a4a00 },
+  treasure: { shape: new THREE.BoxGeometry(1.1, 0.7, 0.75), colour: 0x8a5a2e, each: 1 },
+  plans: { shape: new THREE.BoxGeometry(0.5, 0.06, 0.36), colour: 0xe8dca0, each: 1, glow: 0x3a3420 },
+  flamefeather: { shape: new THREE.ConeGeometry(0.16, 0.9, 5), colour: 0xff6a1a, each: 1, glow: 0xcc3a00 },
+  fuel: { shape: new THREE.BoxGeometry(0.4, 0.55, 0.2), colour: 0xd82e1e, each: 1, glow: 0x3a0a00 },
+  tooth: { shape: new THREE.ConeGeometry(0.28, 1.1, 6), colour: 0xfffbe8, each: 1 },
+  crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
+  whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
+};
+const findMeshes = {};
+// Flame feathers glow like little fires, so you can spot them across the sand
+const featherGlows = finds.flamefeather.map(function (find) {
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xff7a2a, depthWrite: false, transparent: true }));
+  glow.position.set(find.x, find.y + 0.8, find.z);
+  glow.scale.setScalar(3.2);
+  scene.add(glow);
+  return glow;
+});
+for (const type in FIND_LOOKS) {
+  const look = FIND_LOOKS[type];
+  const mesh = new THREE.InstancedMesh(look.shape, paint(look.colour, look.glow || (type === "tooth" || type === "whistle" ? 0x555540 : 0x000000)), finds[type].length * look.each);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  findMeshes[type] = mesh;
+}
+
+// Put every find of one kind where it belongs (or shrink it to nothing if it has been taken)
+function drawFinds(type, now) {
+  const mesh = findMeshes[type];
+  const each = FIND_LOOKS[type].each;
+  finds[type].forEach(function (find, n) {
+    let here = find.back <= now ? 1 : 0.0001;
+    if ((type === "crate" || type === "treasure") && here < 1) here = 1;          // (a crate you have searched stays, broken open)
+    for (let m = 0; m < each; m++) {
+      helper.rotation.set(0, 0, 0);
+      helper.scale.set(here, here, here);
+      helper.position.set(find.x, find.y, find.z);
+      if (type === "berry") helper.position.set(find.x + Math.cos(m * 1.3 + n) * 0.75, find.y + 0.55 + (m % 3) * 0.3, find.z + Math.sin(m * 1.3 + n) * 0.75);
+      else if (type === "stick") helper.rotation.set(0, n * 1.7, Math.PI / 2 - 0.05), helper.position.y += 0.1;
+      else if (type === "stone") helper.rotation.set(n, n * 2, 0), helper.position.y += 0.15;
+      else if (type === "vine") helper.position.y += 2.2;
+      else if (type === "fish") helper.rotation.set(0, -find.angle + (find.speed > 0 ? 0 : Math.PI), 0), helper.scale.set(0.16 * here, 0.2 * here, 0.55 * here);
+      else if (type === "egg" || FIND_LOOKS[type].size) {
+        const s = FIND_LOOKS[type].size || 1;
+        helper.scale.set(0.24 * s * here, 0.32 * s * here, 0.24 * s * here);
+      }
+      else if (type === "tooth") helper.rotation.set(0.3, 0, 0.4), helper.position.y += 0.5;
+      else if (type === "crate") helper.rotation.set(0, n * 0.7, 0), helper.scale.set(1, find.back <= now ? 1 : 0.35, 1), helper.position.y += find.back <= now ? 0.35 : 0.12;
+      else if (type === "whistle") helper.rotation.set(0, 0, Math.PI / 2);
+      else if (type === "feather") helper.rotation.set(0, n * 1.3, 0.1), helper.position.y += 0.05;
+      else if (type === "ice") helper.rotation.set(0, n, 0), helper.position.y += 0.3, helper.scale.set(here * 0.8, here * 1.4, here * 0.8);
+      else if (type === "frostberry") helper.position.set(find.x + Math.cos(m * 1.6 + n) * 0.3, find.y + 0.15, find.z + Math.sin(m * 1.6 + n) * 0.3);
+      else if (type === "sandstone") helper.rotation.set(0, n, 0), helper.position.y += 0.15;
+      else if (type === "cactus") helper.position.y += 1.5;
+      else if (type === "dig") helper.rotation.set(0, m ? 0.785 : -0.785, 0), helper.position.y += 0.03;
+      else if (type === "obsidian") helper.rotation.set(n, n * 2, 0), helper.position.y += 0.2;
+      else if (type === "fuel") helper.rotation.set(0, n, 0), helper.position.y += 0.28;
+      else if (type === "glowcap") helper.position.set(find.x + Math.cos(m * 2.1 + n) * 0.4, find.y + 0.25, find.z + Math.sin(m * 2.1 + n) * 0.4);
+      else if (type === "treasure") helper.rotation.set(0, 0.4, 0), helper.position.y += find.back <= now ? 0.35 : 0.2, helper.scale.set(1, find.back <= now ? 1 : 0.6, 1);
+      else if (type === "flamefeather") helper.rotation.set(0.25, n, 0.15), helper.position.y += 0.6, helper.scale.set(here * 0.9, here, here * 0.25);
+      else if (type === "firecrystal" || type === "frostcrystal") helper.rotation.set(0, n, 0), helper.scale.set(here * 0.8, here * 1.5, here * 0.8);
+      helper.updateMatrix();
+      mesh.setMatrixAt(n * each + m, helper.matrix);
+    }
+  });
+  mesh.instanceMatrix.needsUpdate = true;
+  if (type === "flamefeather") finds[type].forEach(function (find, n) { featherGlows[n].visible = find.back <= now; });
+}
+
+// The berry bushes themselves, and the raptors' nests, never go away
+(function () {
+  const bushes = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: 0x2f8a3a }), finds.berry.length);
+  finds.berry.forEach(function (find, n) {
+    helper.rotation.set(0, n, 0);
+    helper.position.set(find.x, find.y + 0.6, find.z);
+    helper.scale.set(0.95, 0.85, 0.95);
+    helper.updateMatrix();
+    bushes.setMatrixAt(n, helper.matrix);
+  });
+  bushes.frustumCulled = false;
+  bushes.castShadow = true;
+  scene.add(bushes);
+  for (const nest of NESTS.concat(PET_NESTS)) {
+    const g = new THREE.Group();
+    g.position.set(nest.x, groundAt(nest.x, nest.z), nest.z);
+    for (let n = 0; n < 12; n++) {
+      const twig = piece(g, new THREE.CylinderGeometry(0.09, 0.09, 1.3, 5), paint(n % 2 ? 0x7a5a32 : 0x9a7a4a), Math.cos(n * 0.52) * 1, 0.18, Math.sin(n * 0.52) * 1);
+      twig.rotation.set(Math.PI / 2, 0, n * 0.52 + 0.3);
+    }
+    piece(g, new THREE.CylinderGeometry(0.95, 0.95, 0.1, 10), paint(0xc8b070), 0, 0.06, 0);
+    scene.add(g);
+  }
+  // A few bones on Rex Ridge, so you know whose home it is
+  for (let n = 0; n < 7; n++) {
+    const x = RIDGE.x + Math.cos(n * 0.9) * (5 + n * 1.5);
+    const z = RIDGE.z + Math.sin(n * 0.9) * (5 + n * 1.5);
+    const bone = piece(scene, new THREE.CylinderGeometry(0.14, 0.14, 2 + n * 0.2, 6), paint(0xf0e8d0), x, groundAt(x, z) + 0.2, z);
+    bone.rotation.set(Math.PI / 2, 0, n * 1.3);
+  }
+})();
+
+// ===== 5c. The new lands: snowy pines, cacti, dead trees, rocks, the Ice Cave, the Oasis and the Volcano =====
+// These plants and rocks are solid (you walk round them) but you can't chop them.
+const props = [];
+(function () {
+  const roll = seeded(808);
+  function addProp(kind, x, z, r, big) {
+    const prop = { x: x, z: z, y: groundAt(x, z), r: r, kind: kind, big: big, gone: false };
+    props.push(prop);
+    const cell = cellOf(x, z);
+    (treeGrid[cell] = treeGrid[cell] || []).push(prop);
+  }
+  for (let n = 0; n < 16000; n++) {
+    const x = (roll() - 0.5) * 980;
+    const z = (roll() - 0.5) * 980;
+    const land = biomeAt(x, z);
+    if (!land || groundAt(x, z) < 0.6) continue;
+    const here = { x: x, z: z };
+    if (RUINS.some(function (r) { return gap(here, r) < r.r + 3; })) continue;
+    if (gap(here, ICE_CAVE) < ICE_CAVE.r + 4 || gap(here, OASIS) < OASIS.r + 3 || gap(here, VOLCANO) < 40 || lavaAt(x, z)) continue;
+    const pick = roll();
+    if (land === "tundra" && pick < 0.32) addProp("pine", x, z, 0.5, 0.8 + roll() * 0.7);
+    else if (land === "desert" && pick < 0.05) addProp("cactus", x, z, 0.45, 0.8 + roll() * 0.6);
+    else if (land === "volcano" && pick < 0.06) addProp("dead", x, z, 0.4, 0.8 + roll() * 0.6);
+    else if (pick > 0.985) addProp("rock" + land, x, z, 1.2, 0.8 + roll() * 1.4);
+  }
+  // Big rocks heaped up round the Ice Cave
+  const mouth = caveMouth();
+  for (let n = 0; n < 22; n++) {
+    const a = mouth.a + 0.5 + n / 22 * (Math.PI * 2 - 1);
+    const far = 6 + (n % 3) * 1.5;
+    addProp("rocktundra", ICE_CAVE.x + Math.cos(a) * far, ICE_CAVE.z + Math.sin(a) * far, 2.2, 2.4 + (n % 4) * 0.5);
+  }
+  // Palm trees round the oasis
+  for (let n = 0; n < 9; n++) {
+    const a = n * 0.7;
+    const x = OASIS.x + Math.cos(a) * (OASIS.r + 2), z = OASIS.z + Math.sin(a) * (OASIS.r + 2);
+    if (groundAt(x, z) > 0.4) addProp("palm", x, z, 0.4, 1 + roll() * 0.3);
+  }
+})();
+(function () {
+  // Draw all the props with a few shapes, each used many times
+  const count = function (kind) { return props.filter(function (p) { return p.kind === kind; }).length; };
+  const meshes = {};
+  function many(name, geometry, colour, number) {
+    const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshLambertMaterial({ color: colour, flatShading: true }), Math.max(1, number));
+    mesh.castShadow = true;
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    scene.add(mesh);
+    meshes[name] = mesh;
+  }
+  const cone = new THREE.ConeGeometry(1, 1, 7);
+  cone.translate(0, 0.5, 0);
+  const tube = new THREE.CylinderGeometry(1, 1, 1, 7);
+  tube.translate(0, 0.5, 0);
+  many("pineTrunk", tube, 0x5a4030, count("pine"));
+  many("pineGreen", cone, 0x2a5a3a, count("pine") * 3);
+  many("pineSnow", cone, 0xf4f8ff, count("pine") * 3);
+  many("cactus", tube, 0x4a9a4a, count("cactus") * 3);
+  many("dead", tube, 0x2a2420, count("dead") * 3);
+  many("palmTrunk", tube, 0x8a6a42, count("palm"));
+  many("palmLeaf", cone, 0x3fa84a, count("palm") * 5);
+  many("rocktundra", new THREE.DodecahedronGeometry(1, 0), 0x9aa8b8, count("rocktundra"));
+  many("rockdesert", new THREE.DodecahedronGeometry(1, 0), 0xc8985a, count("rockdesert"));
+  many("rockvolcano", new THREE.DodecahedronGeometry(1, 0), 0x1e1a1c, count("rockvolcano"));
+  function put(name, x, y, z, sx, sy, sz, rx, ry, rz) {
+    const mesh = meshes[name];
+    helper.position.set(x, y, z);
+    helper.rotation.set(rx || 0, ry || 0, rz || 0);
+    helper.scale.set(sx, sy, sz);
+    helper.updateMatrix();
+    mesh.setMatrixAt(mesh.count++, helper.matrix);
+  }
+  for (const p of props) {
+    const s = p.big, x = p.x, y = p.y, z = p.z;
+    if (p.kind === "pine") {
+      put("pineTrunk", x, y - 0.2, z, 0.3 * s, 2.5 * s, 0.3 * s);
+      for (let n = 0; n < 3; n++) {
+        put("pineGreen", x, y + (1.6 + n * 1.7) * s, z, (2.4 - n * 0.6) * s, 2.6 * s, (2.4 - n * 0.6) * s, 0, x + n, 0);
+        put("pineSnow", x, y + (2.6 + n * 1.7) * s, z, (1.5 - n * 0.4) * s, 1.6 * s, (1.5 - n * 0.4) * s, 0, x + n, 0);
+      }
+    } else if (p.kind === "cactus") {
+      put("cactus", x, y - 0.2, z, 0.35 * s, 3.4 * s, 0.35 * s);
+      put("cactus", x + 0.5 * s, y + 1.4 * s, z, 0.2 * s, 1.3 * s, 0.2 * s);
+      put("cactus", x - 0.5 * s, y + 1.8 * s, z, 0.2 * s, 1 * s, 0.2 * s);
+    } else if (p.kind === "dead") {
+      put("dead", x, y - 0.2, z, 0.25 * s, 4 * s, 0.25 * s);
+      put("dead", x, y + 2.4 * s, z, 0.1 * s, 1.8 * s, 0.1 * s, 0, 0, 0.9);
+      put("dead", x, y + 2.9 * s, z, 0.1 * s, 1.5 * s, 0.1 * s, 0.8, 0, -0.6);
+    } else if (p.kind === "palm") {
+      put("palmTrunk", x, y - 0.2, z, 0.25 * s, 6 * s, 0.25 * s, 0, 0, 0.12);
+      for (let n = 0; n < 5; n++) put("palmLeaf", x + 0.7 * s, y + 5.6 * s, z, 0.5 * s, 3 * s, 0.12 * s, 0, n * 1.26, 1.9);
+    } else {
+      put(p.kind, x, y + 0.3 * s, z, 1.3 * s, 0.9 * s, 1.1 * s, s, x, 0);
+    }
+  }
+  for (const name in meshes) meshes[name].instanceMatrix.needsUpdate = true;
+  // The Ice Cave: a dark way in, and a cold blue glow inside
+  const mouth = caveMouth();
+  const hx = ICE_CAVE.x + Math.cos(mouth.a) * 1.2, hz = ICE_CAVE.z + Math.sin(mouth.a) * 1.2;
+  const hole = box(scene, new THREE.MeshBasicMaterial({ color: 0x0a1420 }), 3.4, 3.2, 0.4, hx, groundAt(hx, hz) + 1.3, hz);
+  hole.rotation.y = Math.PI / 2 - mouth.a;
+  const icy = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0x7af0ff, depthWrite: false, transparent: true }));
+  icy.position.set(mouth.x, groundAt(mouth.x, mouth.z) + 1.2, mouth.z);
+  icy.scale.setScalar(4);
+  scene.add(icy);
+  // The Oasis: palm trees round a pool (the pool is the sea showing through a dip in the sand)
+  // The Volcano: glowing lava in the crater and in the pools, and smoke pouring out of the top
+  const lavaGlow = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
+  for (const pool of LAVA) {
+    const disc = piece(scene, new THREE.CircleGeometry(pool.r, 16), lavaGlow, pool.x, groundAt(pool.x, pool.z) + 0.25, pool.z);
+    disc.rotation.x = -Math.PI / 2;
+    disc.castShadow = false;
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xff5a1a, depthWrite: false, transparent: true }));
+    glow.position.set(pool.x, groundAt(pool.x, pool.z) + 1.5, pool.z);
+    glow.scale.setScalar(pool.r * 3);
+    scene.add(glow);
+  }
+})();
+// Smoke puffs rising from the volcano (game.js moves them)
+const smoke = [];
+for (let n = 0; n < 14; n++) {
+  const puff = piece(scene, new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0x5a5254, transparent: true, opacity: 0.6, flatShading: true }), VOLCANO.x, 50, VOLCANO.z);
+  puff.castShadow = false;
+  puff.userData.t = n / 14;
+  puff.userData.n = n;
+  smoke.push(puff);
+}
+// Falling snow (in the Tundra) and ash (in the Volcano Lands): little dots that drift down round you
+const weather = (function () {
+  const many = 700;
+  const spots = new Float32Array(many * 3);
+  for (let n = 0; n < many; n++) {
+    spots[n * 3] = (dice() - 0.5) * 60;
+    spots[n * 3 + 1] = dice() * 30;
+    spots[n * 3 + 2] = (dice() - 0.5) * 60;
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+  const dots = new THREE.Points(shape, new THREE.PointsMaterial({ color: 0xffffff, size: 0.22, transparent: true, opacity: 0.9, depthWrite: false }));
+  dots.frustumCulled = false;
+  dots.visible = false;
+  scene.add(dots);
+  return dots;
+})();
+
+// ===== 5d. The new places (Treetop Island 3) =====
+// Whispering Waterfall: water pouring over a cliff into a pool. Its texture slides down to make it move.
+const fallWater = (function () {
+  const c = document.createElement("canvas");
+  c.width = 64;
+  c.height = 256;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#8ad8ff";
+  pen.fillRect(0, 0, 64, 256);
+  for (let n = 0; n < 60; n++) {
+    pen.fillStyle = "rgba(255,255,255," + (0.3 + Math.random() * 0.5) + ")";
+    pen.fillRect(Math.random() * 64, Math.random() * 256, 2 + Math.random() * 4, 20 + Math.random() * 50);
+  }
+  const texture = new THREE.CanvasTexture(c);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  const top = groundAt(FALLS.x, FALLS.z - 7.5) + 0.3, bottom = groundAt(FALLS.x, FALLS.z + 1) + 0.2;
+  const sheet = new THREE.Mesh(new THREE.PlaneGeometry(6, top - bottom), new THREE.MeshBasicMaterial({ map: texture, transparent: true, opacity: 0.85, side: THREE.DoubleSide }));
+  sheet.position.set(FALLS.x, (top + bottom) / 2, FALLS.z - 5.6);
+  scene.add(sheet);
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(5.5, 24), new THREE.MeshPhongMaterial({ color: 0x3a9ad8, transparent: true, opacity: 0.8, shininess: 120 }));
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.set(FALLS.x, bottom - 0.05, FALLS.z + 1);
+  scene.add(pool);
+  for (let n = 0; n < 4; n++) glow(scene, 0xffffff, 3 + n, FALLS.x + (n - 1.5) * 1.5, bottom + 0.8, FALLS.z - 4.5);
+  // Mossy rocks round the pool
+  for (let n = 0; n < 10; n++) {
+    const a = n * 0.63 + 0.2;
+    if (Math.sin(a) < -0.6) continue;
+    const x = FALLS.x + Math.cos(a) * 6.5, z = FALLS.z + 1 + Math.sin(a) * 6.5;
+    const r = piece(scene, new THREE.DodecahedronGeometry(1 + (n % 3) * 0.4, 0), paint(n % 2 ? 0x6a7a5a : 0x7a7a72), x, groundAt(x, z) + 0.4, z);
+    r.rotation.set(n, n * 2, 0);
+  }
+  return texture;
+})();
+
+// Glowcap Grove: giant mushrooms that glow at night
+const glowcaps = [];
+(function () {
+  const caps = [0x6af0d8, 0xc87aff, 0x7ab8ff, 0xff8ad8];
+  for (let n = 0; n < 11; n++) {
+    const a = n * 0.57, far = n === 0 ? 0 : 5 + (n % 4) * 3;
+    const x = GROVE.x + Math.cos(a) * far, z = GROVE.z + Math.sin(a) * far;
+    const big = 1.2 + (n % 3) * 0.7;
+    const y = groundAt(x, z);
+    piece(scene, new THREE.CylinderGeometry(0.35 * big, 0.5 * big, 3 * big, 8), paint(0xf0ecd8), x, y + 1.5 * big, z);
+    const cap = piece(scene, new THREE.SphereGeometry(1.8 * big, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: caps[n % 4], emissive: caps[n % 4], emissiveIntensity: 0.1, flatShading: true }), x, y + 3 * big, z);
+    for (let k = 0; k < 5; k++) ball(scene, bright(0xffffff), 0.15 * big, x + Math.cos(k * 1.3) * big, y + 3 * big + 0.9 * big, z + Math.sin(k * 1.3) * big).scale.y = 0.4;
+    glowcaps.push(cap);
+    const cell = cellOf(x, z);
+    (treeGrid[cell] = treeGrid[cell] || []).push({ x: x, z: z, y: y, r: 0.5 * big, kind: "mushroom", gone: false });
+  }
+})();
+
+// The Old Stone Temple: a stepped pyramid of mossy stone, with stairs up the front, two dinosaur statues,
+// and fire bowls. The golden idol sits on top.
+(function () {
+  const stone = paint(0x9a9282);
+  const moss = paint(0x5a8a4a);
+  const base = groundAt(TEMPLE.x + 13, TEMPLE.z);        // (the ground just outside the temple)
+  for (let n = 0; n < 4; n++) {
+    const half = 12 - n * 3;
+    const top = base + 2 + n * 2;
+    box(scene, n % 2 ? stone : paint(0x8a8272), half * 2, top - base + 0.6, half * 2, TEMPLE.x, (top + base - 0.6) / 2, TEMPLE.z);
+    box(scene, moss, half * 2 + 0.1, 0.12, half * 2 + 0.1, TEMPLE.x, top + 0.02, TEMPLE.z);
+  }
+  // The stairs up the south side
+  for (let n = 0; n < 12; n++) {
+    const z = TEMPLE.z + 11.5 - n * 0.75;
+    box(scene, paint(0xb0a898), 3.2, 0.3, 0.8, TEMPLE.x, groundAt(TEMPLE.x, z) - 0.15, z);
+  }
+  // Fire bowls at the top corners, and stone dinosaur statues guarding the stairs
+  for (const s of [-1, 1]) {
+    const x = TEMPLE.x + s * 2.4, z = TEMPLE.z - 2.4;
+    post(scene, stone, 0.5, 0.3, 0.6, x, groundAt(x, z) + 0.3, z);
+    glow(scene, 0xffa03a, 2.4, x, groundAt(x, z) + 1, z);
+    box(scene, stone, 2.2, 0.6, 3, TEMPLE.x + s * 3.4, groundAt(TEMPLE.x + s * 3.4, TEMPLE.z + 14) + 0.3, TEMPLE.z + 14);
+  }
+})();
+// The stone dinosaur statues are made at the end of this file, once the dinosaur builder is ready
+function placeTempleStatues() {
+  for (const s of [-1, 1]) {
+    const statue = makeDino("raptor");
+    statue.group.traverse(function (part) { if (part.isMesh) part.material = paint(0xa8a090); });
+    statue.group.scale.setScalar(1.6);
+    statue.group.position.set(TEMPLE.x + s * 3.4, groundAt(TEMPLE.x + s * 3.4, TEMPLE.z + 14) + 0.6, TEMPLE.z + 14);
+    statue.group.rotation.y = Math.PI;
+    scene.add(statue.group);
+  }
+}
+
+// Shipwreck Cove: an old wooden sailing ship, broken and tipped over on the beach
+(function () {
+  const wood = paint(0x6a4a2e);
+  const dark = paint(0x4a3220);
+  const ship = new THREE.Group();
+  ship.position.set(WRECK.x, groundAt(WRECK.x, WRECK.z) - 0.6, WRECK.z);
+  ship.rotation.set(0, 0.6, 0.35);
+  const hull = new THREE.Shape();
+  hull.moveTo(-9, 0);
+  hull.quadraticCurveTo(-6, -3, 0, -3.2);
+  hull.quadraticCurveTo(7, -3, 10, 1);
+  hull.lineTo(9, 2.5);
+  hull.lineTo(-9, 2.5);
+  hull.lineTo(-9, 0);
+  const body = piece(ship, new THREE.ExtrudeGeometry(hull, { depth: 5, bevelEnabled: false }), wood, 0, 2.5, -2.5);
+  body.rotation.y = 0;
+  for (let n = 0; n < 6; n++) box(ship, dark, 0.3, 0.3, 5.1, -7 + n * 3, 4.6, 0);
+  box(ship, new THREE.MeshBasicMaterial({ color: 0x1a1008 }), 2.4, 1.8, 0.2, 2, 3.5, 2.6);          // a hole in its side
+  const mast = box(ship, dark, 0.45, 9, 0.45, -1, 8.5, 0);
+  mast.rotation.z = 0.2;
+  const sail = box(ship, paint(0xe8dcc0), 0.05, 4, 5, -1.5, 9.5, 0);
+  sail.rotation.set(0, 0, 0.25);
+  const broken = box(ship, dark, 0.4, 5, 0.4, 6, 1, 4.5);
+  broken.rotation.set(1.3, 0, 0.3);
+  scene.add(ship);
+  // (solid: you walk round it)
+  for (const dx of [-6, -2, 2, 6]) {
+    const p = new THREE.Vector3(dx, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.6).add(ship.position);
+    const cell = cellOf(p.x, p.z);
+    (treeGrid[cell] = treeGrid[cell] || []).push({ x: p.x, z: p.z, y: p.y, r: 2.6, kind: "wreck", gone: false });
+  }
+  // A few barrels washed up beside it
+  for (let n = 0; n < 4; n++) {
+    const x = WRECK.x + 9 + n * 1.6, z = WRECK.z + 3 + (n % 2) * 1.5;
+    const barrel = post(scene, paint(0x8a5a2e), 0.4, 0.4, 1, x, groundAt(x, z) + 0.4, z);
+    barrel.rotation.z = n % 2 ? Math.PI / 2 : 0;
+  }
+})();
+
+// The radio tower on top of Rex Ridge: a tall metal mast with a blinking red light, and a little radio hut
+const radioLight = (function () {
+  const y = groundAt(RADIO.x, RADIO.z);
+  const metal = paint(0x9a9aa2);
+  const tower = new THREE.Group();
+  tower.position.set(RADIO.x, y, RADIO.z);
+  for (let n = 0; n < 4; n++) {
+    const a = n * Math.PI / 2 + Math.PI / 4;
+    const leg = box(tower, metal, 0.25, 22, 0.25, Math.cos(a) * 1.4, 11, Math.sin(a) * 1.4);
+    leg.rotation.set(Math.sin(a) * 0.06, 0, -Math.cos(a) * 0.06);
+  }
+  for (let h = 2; h < 21; h += 2.5) {
+    const w = 2.8 * (1 - h / 26);
+    for (const t of [0, Math.PI / 2]) {
+      const bar = box(tower, metal, w * 1.4, 0.1, 0.1, 0, h, 0);
+      bar.rotation.set(0, t, 0.6);
+    }
+  }
+  post(tower, metal, 0.06, 0.08, 6, 0, 25, 0);
+  const dish = piece(tower, new THREE.SphereGeometry(1.2, 12, 8, 0, Math.PI * 2, 0, Math.PI / 3), paint(0xe8e8ec), 0.8, 15, 0.8);
+  dish.rotation.set(-1.2, 0.8, 0);
+  const light = glow(tower, 0xff2a1a, 3, 0, 28.2, 0);
+  ball(tower, bright(0xff2a1a), 0.25, 0, 28.2, 0);
+  // The radio hut, with its door facing south
+  const hut = new THREE.Group();
+  hut.position.set(5, 0, 2);
+  box(hut, paint(0xc8c0a8), 3.6, 2.6, 3, 0, 1.3, 0);
+  box(hut, paint(0xd8442e), 4, 0.25, 3.4, 0, 2.7, 0);
+  box(hut, new THREE.MeshBasicMaterial({ color: 0x2a2a30 }), 1, 1.9, 0.1, -0.8, 0.95, 1.51);
+  box(hut, paint(0x5a5a64), 1.2, 0.9, 0.6, 1.1, 0.9, 1.75);          // the radio set, outside by the door
+  box(hut, bright(0x6aff8a), 0.4, 0.15, 0.05, 1.1, 1.15, 2.06);
+  tower.add(hut);
+  scene.add(tower);
+  const cell = cellOf(RADIO.x, RADIO.z);
+  (treeGrid[cell] = treeGrid[cell] || []).push({ x: RADIO.x, z: RADIO.z, y: y, r: 1.8, kind: "tower", gone: false });
+  return light;
+})();
+// Where you stand to use the radio
+const RADIO_SET = { x: RADIO.x + 6.1, z: RADIO.z + 4.6 };
+
+// ----- Builder Bea and her crew -----
+// A builder: overalls, a hard hat, and a hammer
+function makeBuilder(hat, shirt) {
+  const g = new THREE.Group();
+  box(g, paint(0x3a5a9a), 0.5, 0.8, 0.3, 0, 0.4, 0);
+  box(g, paint(shirt), 0.6, 0.7, 0.35, 0, 1.15, 0);
+  ball(g, paint(0xe8b890), 0.26, 0, 1.75, 0);
+  piece(g, new THREE.SphereGeometry(0.3, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), paint(hat), 0, 1.86, 0);
+  box(g, paint(hat), 0.66, 0.05, 0.66, 0, 1.86, 0);
+  const arm = new THREE.Group();
+  arm.position.set(0.38, 1.4, 0);
+  box(arm, paint(shirt), 0.16, 0.6, 0.16, 0, -0.28, 0);
+  box(arm, paint(0x6a4a2a), 0.06, 0.06, 0.5, 0, -0.55, -0.2);
+  box(arm, paint(0x8a8a90), 0.12, 0.12, 0.25, 0, -0.55, -0.45);
+  g.add(arm);
+  g.userData.arm = arm;
+  return g;
+}
+// Bea's helicopter: a bright yellow body, a tail, skids, and a big spinning rotor
+function makeHelicopter() {
+  const g = new THREE.Group();
+  const yellow = paint(0xffc82a);
+  ball(g, yellow, 1.6, 0, 1.8, 0).scale.set(1, 0.9, 1.5);
+  ball(g, new THREE.MeshPhongMaterial({ color: 0x8ad8ff, shininess: 120, transparent: true, opacity: 0.8 }), 1.1, 0, 2, -1.3).scale.set(1, 0.8, 0.8);
+  box(g, yellow, 0.4, 0.4, 4.5, 0, 2, 3.4);
+  box(g, yellow, 0.1, 1.2, 0.6, 0, 2.5, 5.5);
+  for (const s of [-1, 1]) box(g, paint(0x3a3a48), 0.12, 0.12, 3.6, s * 1.1, 0.15, 0);
+  const rotor = new THREE.Group();
+  rotor.position.y = 3.6;
+  box(rotor, paint(0x3a3a48), 9, 0.08, 0.35, 0, 0, 0);
+  box(rotor, paint(0x3a3a48), 0.35, 0.08, 9, 0, 0, 0);
+  g.add(rotor);
+  post(g, paint(0x3a3a48), 0.1, 0.1, 0.6, 0, 3.3, 0);
+  g.userData.rotor = rotor;
+  // "BEA'S BIG BUILDS" painted on the side
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 64;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#ffc82a";
+  pen.fillRect(0, 0, 256, 64);
+  pen.fillStyle = "#3a3a48";
+  pen.font = "bold 30px sans-serif";
+  pen.textAlign = "center";
+  pen.fillText("BEA'S BIG BUILDS", 128, 42);
+  for (const s of [-1, 1]) {
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 0.55), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }));
+    sign.position.set(s * 1.62, 1.7, 0.3);
+    sign.rotation.y = s * Math.PI / 2;
+    g.add(sign);
+  }
+  return g;
+}
+const HELIPAD = { x: -13, z: 15 };
+
+// ===== 5b. The old buildings =====
+// Crumbling walls with broken tops, moss and vines, and a few old things left behind.
+(function () {
+  const roll = seeded(4242);
+  const moss = paint(0x4a8a3a);
+  const vine = paint(0x6ab83a);
+  for (const ruin of RUINS) {
+    const y0 = groundAt(ruin.x, ruin.z);
+    const wooden = ruin.id === "boat" || ruin.id === "mine" || ruin.id === "weather";
+    const stuff = wooden ? paint(ruin.id === "weather" ? 0x9a8a7a : 0x7a6650) : ruin.id === "lab" ? paint(0xd8dcd8) : paint(0x9a968a);
+    const dark = wooden ? paint(0x5a4a3a) : ruin.id === "lab" ? paint(0xa8b0b0) : paint(0x7a776c);
+    // The walls are cut into short pieces, each broken off at a different height
+    for (const w of ruin.walls) {
+      const longX = w.x1 - w.x0 > w.z1 - w.z0;
+      const long = longX ? w.x1 - w.x0 : w.z1 - w.z0;
+      const count = Math.max(1, Math.round(long / 1.4));
+      for (let n = 0; n < count; n++) {
+        const a = (n + 0.5) / count;
+        const cx = ruin.x + (longX ? w.x0 + long * a : (w.x0 + w.x1) / 2);
+        const cz = ruin.z + (longX ? (w.z0 + w.z1) / 2 : w.z0 + long * a);
+        const high = w.h * (0.45 + 0.55 * roll());
+        const bottom = groundAt(cx, cz) - 0.6;
+        const top = y0 + high;
+        box(scene, n % 3 === 1 ? dark : stuff, longX ? long / count + 0.02 : w.x1 - w.x0, top - bottom, longX ? w.z1 - w.z0 : long / count + 0.02, cx, (top + bottom) / 2, cz);
+        if (roll() < 0.5) box(scene, moss, longX ? long / count : 0.45, 0.1, longX ? 0.45 : long / count, cx, top + 0.04, cz);
+        if (roll() < 0.3) piece(scene, new THREE.CylinderGeometry(0.05, 0.04, high * 0.8, 4), vine, cx + (longX ? 0 : 0.25), top - high * 0.4, cz + (longX ? 0.25 : 0));
+      }
+    }
+    // Rubble on the ground
+    for (let n = 0; n < 14; n++) {
+      const x = ruin.x + (roll() - 0.5) * ruin.r * 1.4;
+      const z = ruin.z + (roll() - 0.5) * ruin.r * 1.4;
+      if (blockedAt(x, z, 0.3)) continue;
+      const lump = piece(scene, new THREE.DodecahedronGeometry(0.2 + roll() * 0.3, 0), dark, x, groundAt(x, z) + 0.1, z);
+      lump.rotation.set(roll() * 3, roll() * 3, 0);
+    }
+    if (ruin.id === "ranger") {
+      // A caved-in roof, leaning against the back wall
+      const slab = box(scene, dark, 4.5, 0.2, 3.2, ruin.x - 2.6, y0 + 1.1, ruin.z - 1.6);
+      slab.rotation.set(0.55, 0.2, 0.1);
+      // The ranger's desk, at the back of the room (the whistle lies on it)
+      box(scene, paint(0x6a5038), 1.8, 0.08, 0.8, ruin.x + 0.5, y0 + 0.78, ruin.z - 2.6);
+      for (const s of [-1, 1]) box(scene, paint(0x5a4030), 0.08, 0.76, 0.7, ruin.x + 0.5 + s * 0.8, y0 + 0.38, ruin.z - 2.6);
+      // (The old jeep, broken down outside, is made by makeJeep, further down)
+      // The old sign, on two posts by the door
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 128;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#3a5a3a";
+      pen.fillRect(0, 0, 512, 128);
+      pen.fillStyle = "#e8e0c0";
+      pen.font = "bold 50px Georgia, serif";
+      pen.textAlign = "center";
+      pen.fillText("RANGER STATION", 256, 70);
+      pen.font = "26px Georgia, serif";
+      pen.fillText("closed", 256, 110);
+      const sx = ruin.x + 3.5, sz = ruin.z + 6;
+      const sy = groundAt(sx, sz);
+      for (const s of [-1, 1]) box(scene, paint(0x5a4030), 0.12, 1.9, 0.12, sx + s * 1.1, sy + 0.95, sz);
+      const sign = piece(scene, new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), sx, sy + 1.6, sz + 0.07);
+      sign.rotation.z = -0.12;
+    } else if (ruin.id === "tower") {
+      // Four legs: two still tall, two snapped off. The cabin that sat on top lies on the ground.
+      for (const b of ruin.blocks.slice(1)) {
+        const cx = ruin.x + (b.x0 + b.x1) / 2, cz = ruin.z + (b.z0 + b.z1) / 2;
+        box(scene, paint(0x6a5038), 0.4, b.h, 0.4, cx, groundAt(cx, cz) + b.h / 2, cz);
+      }
+      const brace = box(scene, paint(0x6a5038), 3.2, 0.16, 0.16, ruin.x + 4, y0 + 4.5, ruin.z - 3.4);
+      brace.rotation.z = 0.3;
+      const cabin = new THREE.Group();
+      cabin.position.set(ruin.x + 5.5, groundAt(ruin.x + 5.5, ruin.z + 4) + 1.1, ruin.z + 4);
+      cabin.rotation.set(0.15, 0.4, 0.55);
+      box(cabin, paint(0x7a5a3a), 3.2, 2.4, 3.2, 0, 0, 0);
+      box(cabin, paint(0x2a2a2a), 1.4, 0.7, 0.05, 0, 0.3, 1.62);
+      piece(cabin, new THREE.ConeGeometry(2.6, 1.3, 4), paint(0x8a3a2a), 0, 1.8, 0).rotation.y = Math.PI / 4;
+      scene.add(cabin);
+      // Its ladder, lying in the grass
+      const ladder = new THREE.Group();
+      ladder.position.set(ruin.x + 0.8, groundAt(ruin.x + 0.8, ruin.z + 5) + 0.06, ruin.z + 5);
+      ladder.rotation.y = 0.7;
+      for (const s of [-1, 1]) box(ladder, paint(0x6a5038), 0.1, 0.1, 5, s * 0.3, 0, 0);
+      for (let n = 0; n < 9; n++) box(ladder, paint(0x6a5038), 0.6, 0.06, 0.08, 0, 0, -2.2 + n * 0.55);
+      scene.add(ladder);
+    } else if (ruin.id === "lab") {
+      // The Science Lab: white walls, broken lab benches, smashed computers, glass tubes, and a fence
+      const bench = paint(0x8a9298);
+      const glass = new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.45, shininess: 120 });
+      for (const b of [[-4, -1.5], [3, 1.5], [-2, 2.8], [10.5, -1.2]]) {
+        const bx = ruin.x + b[0], bz = ruin.z + b[1];
+        box(scene, bench, 2.2, 0.08, 0.8, bx, y0 + 0.85, bz).rotation.y = b[0] * 0.1;
+        for (const s of [-1, 1]) box(scene, bench, 0.08, 0.85, 0.7, bx + s * 1, y0 + 0.42, bz);
+        box(scene, paint(0x2a2a30), 0.5, 0.38, 0.06, bx - 0.5, y0 + 1.1, bz - 0.2);
+        piece(scene, new THREE.CylinderGeometry(0.1, 0.1, 0.45, 8), glass, bx + 0.6, y0 + 1.1, bz);
+      }
+      // A big glass tank, cracked and empty, in the middle of the main room
+      piece(scene, new THREE.CylinderGeometry(0.9, 0.9, 2.2, 14, 1, true), glass, ruin.x + 1, y0 + 1.1, ruin.z - 2.6);
+      piece(scene, new THREE.CylinderGeometry(1, 1, 0.3, 14), paint(0x6a7278), ruin.x + 1, y0 + 0.15, ruin.z - 2.6);
+      // The fence round it, with a fallen gate, and a sign
+      for (let n = 0; n < 26; n++) {
+        const a = n / 26 * Math.PI * 2;
+        if (Math.abs(turnGap(a, Math.PI / 2)) < 0.25 || n % 5 === 3) continue;       // (gaps where it fell down)
+        const fx = ruin.x + 3 + Math.cos(a) * 14, fz = ruin.z + Math.sin(a) * 9.5;
+        box(scene, paint(0x6a6a70), 0.1, 2, 0.1, fx, groundAt(fx, fz) + 1, fz);
+      }
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 128;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#e8ecec";
+      pen.fillRect(0, 0, 512, 128);
+      pen.fillStyle = "#2a5a8a";
+      pen.font = "bold 46px sans-serif";
+      pen.textAlign = "center";
+      pen.fillText("SCIENCE LAB", 256, 62);
+      pen.font = "24px sans-serif";
+      pen.fillText("KEEP OUT", 256, 104);
+      const sx = ruin.x - 3, sz = ruin.z + 7;
+      for (const s of [-1, 1]) box(scene, paint(0x6a6a70), 0.12, 2, 0.12, sx + s * 1.1, groundAt(sx, sz) + 1, sz);
+      const sign = piece(scene, new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), sx, groundAt(sx, sz) + 1.7, sz + 0.07);
+      sign.rotation.z = 0.08;
+    } else if (ruin.id === "weather") {
+      // A tall mast with a spinning wind gauge on top, beside a little hut
+      const mx = ruin.x + 5, mz = ruin.z;
+      box(scene, paint(0x8a8a90), 0.3, 8, 0.3, mx, y0 + 4, mz);
+      for (let n = 0; n < 3; n++) {
+        const cup = piece(scene, new THREE.SphereGeometry(0.2, 8, 6, 0, Math.PI), paint(0xd8442e), mx + Math.cos(n * 2.1) * 0.6, y0 + 8.1, mz + Math.sin(n * 2.1) * 0.6);
+        cup.rotation.y = n * 2.1;
+      }
+      box(scene, paint(0x8a8a90), 1.3, 0.06, 0.06, mx, y0 + 8.1, mz);
+      box(scene, paint(0xf4f8ff), 5.4, 0.3, 4.4, ruin.x, y0 + 2.1, ruin.z).rotation.z = 0.1;     // (snow on the roof)
+    } else if (ruin.id === "mine") {
+      // A wooden frame round the way into the mine, with rails and a tipped-over cart
+      const ex = ruin.x + 4.5, ez = ruin.z - 4.3;
+      for (const s of [-1, 1]) box(scene, paint(0x6a4a2a), 0.3, 3, 0.3, ex + s * 1.8, y0 + 1.5, ez);
+      box(scene, paint(0x6a4a2a), 4, 0.3, 0.3, ex, y0 + 3, ez);
+      box(scene, new THREE.MeshBasicMaterial({ color: 0x140c08 }), 3.3, 2.8, 0.2, ex, y0 + 1.4, ez - 0.2);
+      for (let n = 0; n < 7; n++) box(scene, paint(0x5a4a3a), 1.4, 0.08, 0.2, ex, groundAt(ex, ez + 1 + n * 0.8) + 0.05, ez + 1 + n * 0.8);
+      for (const s of [-0.5, 0.5]) box(scene, paint(0x6a6a70), 0.06, 0.06, 5.6, ex + s, groundAt(ex, ez + 3.5) + 0.12, ez + 3.6);
+      const cart = box(scene, paint(0x6a6a70), 1.2, 0.8, 1.5, ex + 1.8, y0 + 0.5, ez + 5);
+      cart.rotation.set(0.2, 0.5, 1.2);
+    } else if (ruin.id === "outpost") {
+      // A grey filing cabinet in the corner (the plans are in it), a fallen roof, and a broken radio mast
+      box(scene, paint(0x7a8088), 0.8, 1.4, 1.2, ruin.x - 3, y0 + 0.7, ruin.z - 2);
+      for (let n = 0; n < 3; n++) box(scene, paint(0x5a6068), 0.6, 0.05, 0.05, ruin.x - 2.58, y0 + 0.3 + n * 0.42, ruin.z - 2);
+      const roof = box(scene, dark, 6, 0.18, 4, ruin.x + 1, y0 + 1.2, ruin.z + 1);
+      roof.rotation.set(-0.4, 0.1, 0.25);
+      const mast = box(scene, paint(0x8a8a90), 0.2, 9, 0.2, ruin.x + 9, y0 + 2, ruin.z + 5);
+      mast.rotation.z = 1.25;
+      const c = document.createElement("canvas");
+      c.width = 512;
+      c.height = 128;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#3a5a3a";
+      pen.fillRect(0, 0, 512, 128);
+      pen.fillStyle = "#e8e0c0";
+      pen.font = "bold 46px Georgia, serif";
+      pen.textAlign = "center";
+      pen.fillText("RANGER OUTPOST 2", 256, 78);
+      const sx = ruin.x - 6, sz = ruin.z + 3;
+      for (const s of [-1, 1]) box(scene, paint(0x5a4030), 0.12, 1.6, 0.12, sx, groundAt(sx, sz) + 0.8, sz + s * 1.1);
+      const sign = piece(scene, new THREE.PlaneGeometry(2.4, 0.6), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), sx - 0.07, groundAt(sx, sz) + 1.4, sz);
+      sign.rotation.set(0, -Math.PI / 2, 0.3);
+    } else if (ruin.id === "observatory") {
+      // A cracked dome on top, half fallen in
+      const dome = piece(scene, new THREE.SphereGeometry(4.3, 14, 8, 0, Math.PI * 1.4, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0xc8c8c0, flatShading: true, side: THREE.DoubleSide }), ruin.x, y0 + 2.6, ruin.z);
+      dome.rotation.y = 0.6;
+      const scope = piece(scene, new THREE.CylinderGeometry(0.4, 0.6, 3.6, 10), paint(0x5a5a62), ruin.x + 0.5, y0 + 2.6, ruin.z);
+      scope.rotation.set(0.7, 0, 0.3);
+    } else {
+      // A half-fallen roof, an upside-down boat in the shallows, and a broken pier
+      const roof = box(scene, dark, 9.4, 0.15, 3.6, ruin.x, y0 + 2.2, ruin.z - 1.4);
+      roof.rotation.x = -0.25;
+      const roof2 = box(scene, dark, 5, 0.15, 3.4, ruin.x + 2, y0 + 1.2, ruin.z + 1.6);
+      roof2.rotation.set(0.5, 0, 0.3);
+      const hull = piece(scene, new THREE.CylinderGeometry(1.5, 1.5, 4.8, 12, 1, false, 0, Math.PI), paint(0x3a6a8a), ruin.x, groundAt(ruin.x, ruin.z + 7.7) + 0.1, ruin.z + 7.7);
+      hull.rotation.set(Math.PI / 2, 0, Math.PI / 2 + 0.15);
+      for (let n = 0; n < 9; n++) {
+        const pz = ruin.z + 3.5 + n * 1.3;
+        if (n === 5 || n === 6) continue;       // (a gap where the planks fell in)
+        box(scene, paint(0x7a6650), 1.6, 0.1, 1.15, ruin.x - 4, 1.1, pz).rotation.z = (n % 3 - 1) * 0.05;
+        if (n % 2 === 0) for (const s of [-1, 1]) box(scene, paint(0x5a4a3a), 0.16, 3, 0.16, ruin.x - 4 + s * 0.7, -0.4, pz);
+      }
+    }
+  }
+})();
+
+// ===== 6. Dinosaurs =====
+// There is ONE builder for every kind of dinosaur. It reads each kind's "body plan", size,
+// colours and list of features from data.js. A horn here, a row of plates there...
+// Every dinosaur is built with its nose pointing along "minus z" and its feet on the ground.
+
+// Smooth skin for living things. (paint() makes flat, chunky sides, which suits buildings better.)
+function hide(colour) {
+  return new THREE.MeshPhongMaterial({ color: colour, shininess: 22 });
+}
+
+// A tapering tube from one point to another. (y is up and z is front-to-back, measured from the hip.)
+function tube(parent, material, y0, z0, y1, z1, r0, r1) {
+  const mesh = piece(parent, new THREE.CylinderGeometry(r0, r1, Math.hypot(y1 - y0, z1 - z0), 8), material, 0, (y0 + y1) / 2, (z0 + z1) / 2);
+  mesh.rotation.x = Math.atan2(z0 - z1, y0 - y1);
+  return mesh;
+}
+
+// A leg: it swings from the hip. It has a fat thigh, a thinner shin, and a foot with claws.
+// "bent" legs are for dinosaurs that walk on two legs: the knee points forward and the ankle
+// points back, like a bird's.
+function makeLeg(parent, material, long, thick, x, y, z, claws, bent) {
+  const hip = new THREE.Group();
+  hip.position.set(x, y, z);
+  if (bent) {
+    ball(hip, material, thick * 1.45, thick * 1.5, thick * 1.7, 0, -long * 0.06, -long * 0.03);
+    tube(hip, material, 0, 0, -long * 0.44, -long * 0.17, thick * 1.35, thick * 0.85);
+    tube(hip, material, -long * 0.42, -long * 0.17, -long * 0.8, long * 0.1, thick * 0.85, thick * 0.5);
+    tube(hip, material, -long * 0.78, long * 0.1, -long + thick * 0.3, -thick * 0.2, thick * 0.5, thick * 0.55);
+  } else {
+    ball(hip, material, thick * 1.3, long * 0.36, thick * 1.6, 0, -long * 0.26, 0);
+    piece(hip, new THREE.CylinderGeometry(thick * 0.8, thick * 0.55, long * 0.62, 8), material, 0, -long * 0.67, 0);
+  }
+  ball(hip, material, thick * 1, thick * 0.42, thick * 1.5, 0, -long + thick * 0.38, -thick * 0.6);
+  if (claws) {
+    const toes = piece(hip, new THREE.ConeGeometry(thick * 0.85, thick * 1.2, 3), claws, 0, -long + thick * 0.22, -thick * 2);
+    toes.rotation.x = -Math.PI / 2;
+    toes.scale.z = 0.3;
+  }
+  parent.add(hip);
+  return hip;
+}
+
+// A tail: thick where it joins the body, thinning to a point. It sways from the root.
+function makeTail(parent, material, long, thick, x, y, z) {
+  const root = new THREE.Group();
+  root.position.set(x, y, z);
+  ball(root, material, thick, thick, thick, 0, 0, 0);
+  tube(root, material, 0, 0, 0, long * 0.5, thick, thick * 0.5).rotation.x = -Math.PI / 2;
+  const cone = piece(root, new THREE.ConeGeometry(thick * 0.5, long * 0.5, 8), material, 0, 0, long * 0.75);
+  cone.rotation.x = Math.PI / 2;
+  parent.add(root);
+  return root;
+}
+
+// The nine body plans. Every number is a fraction of the dinosaur's length.
+//   quad = walks on four legs. body = half its width, height and length. hip = how high its hips are.
+//   neck = how long its neck is, and "up" = how steeply it rises. head = half its width, height and length.
+const PLANS = {
+  T: { quad: false, body: [0.105, 0.125, 0.24], hip: 0.31, neck: 0.1,  up: 0.5,   head: [0.075, 0.075, 0.13], jaw: true, tail: 0.5,  leg: 0.045, arm: 0.07 },
+  R: { quad: false, body: [0.075, 0.085, 0.2],  hip: 0.34, neck: 0.15, up: 0.8,   head: [0.05, 0.05, 0.11],   jaw: true, tail: 0.5,  leg: 0.03,  arm: 0.13 },
+  O: { quad: false, body: [0.075, 0.085, 0.19], hip: 0.38, neck: 0.24, up: 1.05,  head: [0.035, 0.03, 0.065],            tail: 0.42, leg: 0.028, arm: 0.12 },
+  H: { quad: false, body: [0.11, 0.125, 0.25],  hip: 0.3,  neck: 0.15, up: 0.65,  head: [0.055, 0.055, 0.11],            tail: 0.45, leg: 0.045, arm: 0.17 },
+  P: { quad: false, body: [0.095, 0.105, 0.22], hip: 0.33, neck: 0.11, up: 0.75,  head: [0.07, 0.065, 0.09],             tail: 0.48, leg: 0.04,  arm: 0.1 },
+  S: { quad: true,  body: [0.085, 0.095, 0.16], hip: 0.2,  neck: 0.34, up: 0.35,  head: [0.03, 0.027, 0.048],            tail: 0.4,  leg: 0.03 },
+  C: { quad: true,  body: [0.17, 0.16, 0.3],    hip: 0.25, neck: 0.03, up: 0,     head: [0.11, 0.1, 0.16],               tail: 0.24, leg: 0.05 },
+  G: { quad: true,  body: [0.15, 0.185, 0.3],   hip: 0.27, neck: 0.1,  up: -0.45, head: [0.045, 0.042, 0.09],            tail: 0.36, leg: 0.045 },
+  A: { quad: true,  body: [0.22, 0.12, 0.33],   hip: 0.17, neck: 0.03, up: 0,     head: [0.085, 0.065, 0.1],             tail: 0.3,  leg: 0.05 },
+};
+
+function makeDino(kind) {
+  const sp = SPECIES[kind];
+  const plan = PLANS[sp.plan];
+  const L = sp.size * BIG;
+  const has = function (feat) { return sp.feats.includes(feat); };
+  const g = new THREE.Group();
+  const skin = hide(sp.a);
+  const belly = hide(sp.b);
+  const trim = hide(sp.c);
+  const dark = hide(new THREE.Color(sp.a).multiplyScalar(0.62).getHex());
+  const horn = paint(0xf4ecd8);
+  const eye = bright(0xfff4a0);
+  const legs = [];
+  let jaw = null;
+  const cone = function (parent, material, wide, long, x, y, z) {
+    return piece(parent, new THREE.ConeGeometry(wide, long, 5), material, x, y, z);
+  };
+
+  // ----- The body and the tail -----
+  const rx = plan.body[0] * L;
+  const ry = plan.body[1] * L;
+  const rz = plan.body[2] * L;
+  const hipH = plan.hip * L;
+  const topAt = function (z) { return hipH + ry * Math.sqrt(Math.max(0, 1 - z * z / (rz * rz))); };
+  ball(g, skin, rx, ry, rz, 0, hipH, 0);
+  ball(g, belly, rx * 0.85, ry * 0.8, rz * 0.85, 0, hipH - ry * 0.25, 0);
+  // A darker back, big shoulders at the front, and big hips at the back
+  ball(g, dark, rx * 0.9, ry * 0.6, rz * 0.93, 0, hipH + ry * 0.5, 0);
+  ball(g, skin, rx * 0.97, ry * 0.9, rz * 0.45, 0, hipH + ry * 0.04, -rz * 0.5);
+  ball(g, skin, rx * 1.04, ry * 0.98, rz * 0.45, 0, hipH, rz * (plan.quad ? 0.5 : 0.25));
+  const tailLong = plan.tail * L * (has("whip") ? 1.35 : 1);
+  const tail = makeTail(g, skin, tailLong, ry * 0.7, 0, hipH, rz * 0.8);
+
+  // ----- The neck and the head (they nod together, from where the neck joins the body) -----
+  const head = new THREE.Group();
+  head.position.set(0, hipH + ry * 0.4, -rz * 0.8);
+  const up = has("tall") ? 1.1 : has("low") ? 0.3 : plan.up;
+  const nl = (plan.neck + (has("longneck") ? 0.1 : 0)) * L;
+  const little = has("smallhead") ? 0.6 : 1;
+  let hx = plan.head[0] * L * little;
+  let hy = plan.head[1] * L * little;
+  let hz = plan.head[2] * L * little;
+  if (has("snout")) {
+    // A long thin snout, like a crocodile's
+    hz *= 1.55;
+    hy *= 0.8;
+    hx *= 0.8;
+  }
+  const neck = piece(head, new THREE.CylinderGeometry(Math.max(hy * 0.75, 0.02 * L), ry * 0.5, nl, 7), skin, 0, Math.sin(up) * nl / 2, -Math.cos(up) * nl / 2);
+  neck.rotation.x = up - Math.PI / 2;
+  const hy0 = Math.sin(up) * nl + hy * 0.3;      // the middle of the head: how high...
+  const hz0 = -Math.cos(up) * nl - hz * 0.55;    // ...and how far forward
+  ball(head, skin, hx, hy, hz, 0, hy0, hz0);
+  // Eyes, each with a dark pupil, a tiny white shine, and a brow above it. And two nostrils.
+  const iris = has("redeyes") ? bright(0xff2a1a) : eye;
+  const pupil = bright(0x1a1a1a);
+  for (const s of [-1, 1]) {
+    piece(head, ballShape, iris, s * hx * 0.82, hy0 + hy * 0.3, hz0 - hz * 0.2).scale.setScalar(hx * 0.22);
+    piece(head, ballShape, pupil, s * hx * 0.97, hy0 + hy * 0.3, hz0 - hz * 0.26).scale.setScalar(hx * 0.11);
+    piece(head, ballShape, bright(0xffffff), s * hx * 1.03, hy0 + hy * 0.38, hz0 - hz * 0.3).scale.setScalar(hx * 0.045);
+    ball(head, dark, hx * 0.2, hy * 0.14, hz * 0.3, s * hx * 0.72, hy0 + hy * 0.6, hz0 - hz * 0.2);
+    piece(head, ballShape, pupil, s * hx * 0.3, hy0 + hy * 0.42, hz0 - hz * 0.9).scale.setScalar(hx * 0.07);
+  }
+  if (plan.jaw) {
+    // Hunters get a long strong snout, and the inside of the mouth is dark red
+    ball(head, skin, hx * 0.82, hy * 0.72, hz * 0.7, 0, hy0 - hy * 0.04, hz0 - hz * 0.5);
+    ball(head, bright(0x6a1418), hx * 0.66, hy * 0.2, hz * 0.75, 0, hy0 - hy * 0.42, hz0 - hz * 0.25);
+  }
+  ball(head, skin, Math.max(hy * 0.9, 0.028 * L), ry * 0.5, ry * 0.5, 0, 0, 0);       // a smooth join where the neck meets the body
+  // Stripes across the back. (Not on the ones with armour or plates, which have enough going on.)
+  if (has("stripes") || "TROHP".includes(sp.plan)) {
+    const band = has("stripes") ? trim : dark;
+    for (let n = 0; n < 5; n++) ball(g, band, rx * 1.02, ry * 0.72, rz * 0.055, 0, hipH + ry * 0.32, -rz * 0.62 + n * rz * 0.31);
+    for (let n = 0; n < 3; n++) ball(tail, band, ry * (0.62 - n * 0.14), ry * (0.62 - n * 0.14), 0.012 * L, 0, 0.012 * L, tailLong * (0.16 + n * 0.17));
+  }
+  if (has("hump")) ball(g, trim, 0.03 * L, 0.11 * L, 0.06 * L, 0, hipH + ry + 0.04 * L, rz * 0.3);
+  if (plan.jaw && sp.diet !== "plants") {
+    // Meat-eaters get a jaw that opens, and teeth
+    jaw = new THREE.Group();
+    jaw.position.set(0, hy0 - hy * 0.3, hz0 + hz * 0.35);
+    ball(jaw, belly, hx * 0.85, hy * 0.3, hz * 0.8, 0, -hy * 0.12, -hz * 0.6);
+    head.add(jaw);
+    for (let n = 0; n < 5; n++) {
+      for (const s of [-1, 1]) cone(head, paint(0xffffff), hx * 0.1, hy * 0.4, s * hx * 0.62, hy0 - hy * 0.6, hz0 - hz * 0.1 - n * hz * 0.17).rotation.x = Math.PI;
+    }
+  } else if (sp.plan !== "S") {
+    ball(head, belly, hx * 0.6, hy * 0.45, hz * 0.4, 0, hy0 - hy * 0.25, hz0 - hz * 0.8);   // a beak
+  }
+  g.add(head);
+
+  // ----- Legs (and arms) -----
+  const thick = plan.leg * L;
+  if (plan.quad) {
+    const front = hipH + (has("tall") ? ry * 0.5 : 0);
+    for (const s of [-1, 1]) {
+      legs.push(makeLeg(g, skin, front, thick, s * rx * 0.8, front, -rz * 0.55, horn));
+      legs.push(makeLeg(g, skin, hipH, thick * 1.05, s * rx * 0.8, hipH, rz * 0.55, horn));
+    }
+  } else {
+    const armLong = plan.arm * L * (has("longarms") ? 2.2 : 1);
+    for (const s of [-1, 1]) {
+      legs.push(makeLeg(g, skin, hipH, thick, s * rx * 0.75, hipH, rz * 0.25, horn, true));
+      const arm = makeLeg(g, skin, armLong, thick * 0.4, s * rx * 0.8, hipH + ry * 0.05, -rz * 0.6, horn);
+      legs.push(arm);
+      if (has("longarms")) cone(arm, horn, thick * 0.3, armLong * 0.5, 0, -armLong * 1.1, -thick).rotation.x = Math.PI;
+      if (has("thumbs")) cone(arm, horn, thick * 0.25, armLong * 0.3, 0, -armLong * 0.9, -thick * 0.8).rotation.x = -1.2;
+      if (has("feathers") || has("wings")) piece(arm, new THREE.BoxGeometry(0.012 * L, armLong * (has("wings") ? 1.1 : 0.7), 0.1 * L * (has("wings") ? 1.6 : 1)), trim, s * thick * 0.5, -armLong * 0.5, 0.05 * L);
+    }
+  }
+
+  // ----- Features on the back -----
+  if (has("sail")) {
+    ball(g, trim, 0.025 * L, 0.17 * L, rz * 0.9, 0, hipH + ry + 0.09 * L, 0);
+    for (let n = 0; n < 6; n++) piece(g, new THREE.BoxGeometry(0.035 * L, 0.3 * L * (1 - Math.abs(n - 2.5) * 0.2), 0.012 * L), dark, 0, hipH + ry + 0.08 * L, -rz * 0.6 + n * rz * 0.24);
+  }
+  if (has("ridge")) ball(g, trim, 0.02 * L, 0.06 * L, rz * 0.9, 0, hipH + ry + 0.025 * L, 0);
+  if (has("plates") || has("smallplates")) {
+    const count = has("plates") ? 9 : 5;
+    for (let n = 0; n < count; n++) {
+      const t = has("plates") ? n / 8 * 2 - 1 : n / 4 - 1;
+      const big = (has("plates") ? 1 : 0.6) * (1 - Math.abs(t) * 0.45);
+      const plate = piece(g, new THREE.ConeGeometry(0.055 * L * big, 0.14 * L * big, 4), trim, (n % 2 ? 0.012 : -0.012) * L, topAt(t * rz * 0.8) + 0.05 * L * big, t * rz * 0.8);
+      plate.scale.x = 0.25;
+    }
+    for (let n = 0; n < 3; n++) piece(tail, new THREE.ConeGeometry(0.03 * L, 0.07 * L, 4), trim, 0, 0.06 * L, tailLong * (0.15 + n * 0.15)).scale.x = 0.25;
+  }
+  if (has("spines") || has("backspikes")) {
+    const from = has("backspikes") ? -0.7 : 0;
+    for (let n = 0; n < 6; n++) {
+      const z = rz * (from + n * (0.8 - from) / 5);
+      for (const s of [-1, 1]) cone(g, horn, 0.016 * L, (has("spines") ? 0.15 : 0.09) * L, s * rx * 0.4, topAt(z) + 0.04 * L, z).rotation.z = s * -0.5;
+    }
+  }
+  if (has("neckspines")) {
+    for (let n = 1; n < 7; n++) {
+      for (const s of [-1, 1]) cone(head, trim, 0.01 * L, 0.17 * L * (1 - n * 0.06), s * hy * 0.3, Math.sin(up) * nl * n / 7 + 0.09 * L, -Math.cos(up) * nl * n / 7);
+    }
+  }
+  if (has("armour")) {
+    ball(g, dark, rx * 0.96, ry * 0.6, rz * 0.93, 0, hipH + ry * 0.45, 0);
+    for (let n = 0; n < 6; n++) {
+      for (const s of [-1, 1]) ball(g, trim, 0.022 * L, 0.016 * L, 0.022 * L, s * rx * 0.4, topAt(-rz * 0.6 + n * rz * 0.24) + 0.01 * L, -rz * 0.6 + n * rz * 0.24);
+    }
+  }
+  if (has("sidespikes")) {
+    for (let n = 0; n < 6; n++) {
+      for (const s of [-1, 1]) cone(g, horn, 0.018 * L, 0.09 * L, s * rx, hipH + ry * 0.15, -rz * 0.65 + n * rz * 0.26).rotation.z = s * -1.3;
+    }
+  }
+  if (has("shoulder")) {
+    for (const s of [-1, 1]) cone(g, horn, 0.02 * L, 0.17 * L, s * rx * 0.95, hipH + ry * 0.35, -rz * 0.55).rotation.z = s * -1;
+  }
+  if (has("fluff")) {
+    const fuzz = paint(0xf8faff);
+    for (let n = 0; n < 7; n++) ball(g, fuzz, rx * 0.6, 0.03 * L, rz * 0.2, 0, topAt(-rz * 0.7 + n * rz * 0.23) + 0.005 * L, -rz * 0.7 + n * rz * 0.23);
+    ball(head, fuzz, hx * 0.75, hy * 0.5, hz * 0.6, 0, hy0 + hy * 0.6, hz0 + hz * 0.3);
+  }
+  if (has("feathers")) {
+    piece(tail, new THREE.BoxGeometry(0.13 * L, 0.012 * L, 0.16 * L), trim, 0, 0, tailLong * 0.88);
+    for (let n = 0; n < 3; n++) cone(head, trim, hx * 0.14, hy * 0.7, 0, hy0 + hy * 1.1, hz0 + hz * (0.1 + n * 0.25)).rotation.x = 0.6;
+  }
+  if (has("quills")) {
+    for (let n = 0; n < 6; n++) cone(tail, trim, 0.008 * L, 0.12 * L, 0, 0.07 * L, tailLong * (0.08 + n * 0.08));
+  }
+
+  // ----- Features on the head -----
+  if (has("frill") || has("bigfrill")) {
+    const wide = hx * (has("bigfrill") ? 2 : 1.5);
+    const fy = hy0 + hy * (has("bigfrill") ? 1.3 : 0.95);
+    const fz = hz0 + hz * 0.8;
+    const disc = piece(head, new THREE.CylinderGeometry(wide, wide, 0.014 * L, 12), has("bigfrill") ? trim : belly, 0, fy, fz);
+    disc.rotation.x = Math.PI / 2 - 0.5;
+    if (has("frillspikes")) {
+      for (let n = 0; n < 6; n++) {
+        const a = (n - 2.5) * 0.42;
+        cone(head, horn, hx * 0.1, hz * 0.6, Math.sin(a) * wide, fy + Math.cos(a) * wide * 0.85, fz + 0.03 * L).rotation.z = -a;
+      }
+    }
+    if (has("frillhooks")) {
+      for (let n = 0; n < 7; n++) ball(head, trim, hx * 0.13, hx * 0.2, hx * 0.2, (n - 3) * wide * 0.28, fy + wide * 0.8 - Math.abs(n - 3) * wide * 0.08, fz - 0.01 * L);
+    }
+    if (has("devilhorns")) {
+      for (const s of [-1, 1]) cone(head, trim, hx * 0.12, hz * 1.2, s * wide * 0.5, fy + wide * 1.1, fz + 0.02 * L).rotation.z = s * -0.45;
+    }
+  }
+  if (has("horns3")) {
+    for (const s of [-1, 1]) cone(head, horn, hx * 0.17, hz * 1.3, s * hx * 0.5, hy0 + hy * 0.9, hz0 - hz * 0.55).rotation.x = -1.1;
+    cone(head, horn, hx * 0.15, hz * 0.5, 0, hy0 + hy * 0.5, hz0 - hz * 0.95).rotation.x = -0.8;
+  }
+  if (has("nosehorn")) cone(head, horn, hx * 0.17, hz * 0.8, 0, hy0 + hy * 0.75, hz0 - hz * 0.7).rotation.x = -0.4;
+  if (has("hook")) cone(head, horn, hx * 0.16, hz * 0.75, 0, hy0 + hy * 0.5, hz0 - hz * 0.95).rotation.x = -1.9;
+  if (has("boss")) ball(head, horn, hx * 0.45, hy * 0.35, hz * 0.4, 0, hy0 + hy * 0.6, hz0 - hz * 0.6);
+  if (has("browhorns")) {
+    for (const s of [-1, 1]) cone(head, horn, hx * 0.2, hy * 0.95, s * hx * 0.55, hy0 + hy * 1.05, hz0 - hz * 0.05).rotation.z = s * -0.5;
+  }
+  if (has("browhornsbig")) {
+    for (const s of [-1, 1]) cone(head, horn, hx * 0.14, hz * 0.95, s * hx * 0.5, hy0 + hy * 0.7, hz0 - hz * 0.55).rotation.x = -1.4;
+  }
+  if (has("brows")) {
+    for (const s of [-1, 1]) cone(head, trim, hx * 0.16, hy * 0.5, s * hx * 0.6, hy0 + hy * 0.95, hz0 - hz * 0.2);
+  }
+  if (has("crest1")) ball(head, trim, 0.012 * L, hy * 0.6, hz * 0.7, 0, hy0 + hy * 0.95, hz0 - hz * 0.1);
+  if (has("crest2")) {
+    for (const s of [-1, 1]) ball(head, trim, 0.008 * L, hy * 0.65, hz * 0.6, s * hx * 0.4, hy0 + hy * 0.95, hz0 - hz * 0.1);
+  }
+  if (has("fan")) ball(head, trim, hx * 1.05, hy * 0.75, 0.012 * L, 0, hy0 + hy * 1.1, hz0 + hz * 0.15);
+  if (has("tube")) piece(head, new THREE.CylinderGeometry(hy * 0.2, hy * 0.3, hz * 2, 6), trim, 0, hy0 + hy * 1.1, hz0 + hz * 0.8).rotation.x = 1.05;
+  if (has("helmet")) ball(head, trim, 0.012 * L, hy * 0.85, hz * 0.6, 0, hy0 + hy * 1.0, hz0 + hz * 0.05);
+  if (has("hatchet")) {
+    ball(head, trim, 0.012 * L, hy * 0.8, hz * 0.4, 0, hy0 + hy * 1.05, hz0 - hz * 0.2);
+    cone(head, trim, hy * 0.15, hz * 0.9, 0, hy0 + hy * 0.9, hz0 + hz * 0.6).rotation.x = 1.3;
+  }
+  if (has("unicorn")) cone(head, trim, hx * 0.15, hz * 1.2, 0, hy0 + hy * 1.3, hz0 - hz * 0.3).rotation.x = -0.5;
+  if (has("nosebump")) ball(head, skin, hx * 0.6, hy * 0.5, hz * 0.35, 0, hy0 + hy * 0.55, hz0 - hz * 0.6);
+  if (has("bump")) ball(head, skin, hx * 0.65, hy * 0.6, hx * 0.65, 0, hy0 + hy * 0.8, hz0);
+  if (has("dome")) ball(head, trim, hx * 0.95, hy * 0.75, hz * 0.7, 0, hy0 + hy * 0.6, hz0 + hz * 0.1);
+  if (has("knobs") || has("spiky")) {
+    for (let n = 0; n < 6; n++) {
+      const a = (n - 2.5) * 0.5;
+      cone(head, horn, hx * 0.12, hy * (has("spiky") ? 1.3 : 0.45), Math.sin(a) * hx, hy0 + hy * 0.5 + Math.cos(a) * hy * 0.4, hz0 + hz * 0.85).rotation.x = 1.1;
+    }
+  }
+
+  // ----- Features on the tail -----
+  if (has("club")) ball(tail, dark, 0.045 * L, 0.034 * L, 0.055 * L, 0, 0, tailLong * 0.97);
+  if (has("thagomizer")) {
+    for (const s of [-1, 1]) {
+      for (const far of [0.8, 0.92]) cone(tail, horn, 0.013 * L, 0.11 * L, s * 0.03 * L, 0.02 * L, tailLong * far).rotation.z = s * -1.1;
+    }
+  }
+
+  shade(g);
+  return { group: g, legs: legs, tail: tail, head: head, jaw: jaw };
+}
+
+// The jeep: a khaki body, a roll bar, a spare wheel, and four big wheels.
+// A broken one has a flat tyre, its bonnet up, and rust all over.
+function makeJeep(broken) {
+  const g = new THREE.Group();
+  const body = paint(broken ? 0x7a6a3a : 0x6a7a3a);
+  const dark = paint(0x2a2a2a);
+  box(g, body, 2, 0.8, 4, 0, 0.95, 0);
+  box(g, body, 2, 0.5, 1.4, 0, 1.55, -1.25);                      // the bonnet, at the front
+  box(g, paint(0x8a9a5a), 2.04, 0.1, 4.04, 0, 1.36, 0);
+  for (const s of [-1, 1]) box(g, dark, 0.1, 1, 0.1, s * 0.92, 1.85, -0.45);   // the windscreen frame
+  box(g, dark, 1.94, 0.1, 0.1, 0, 2.35, -0.45);
+  box(g, new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35 }), 1.8, 0.85, 0.04, 0, 1.9, -0.45);
+  for (const s of [-1, 1]) box(g, dark, 0.1, 1.1, 0.1, s * 0.92, 1.9, 1.2);     // the roll bar
+  box(g, dark, 1.94, 0.1, 0.1, 0, 2.45, 1.2);
+  for (const s of [-1, 1]) box(g, paint(0x5a3a2a), 0.7, 0.6, 0.6, s * 0.45, 1.65, 0.5);   // seats
+  for (const s of [-1, 1]) ball(g, bright(broken ? 0x6a6a5a : 0xfff4c0), 0.14, 0.14, 0.06, s * 0.7, 1.55, -1.97);
+  const wheels = [];
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1.3, 1.3]) {
+      const wheel = new THREE.Group();
+      wheel.position.set(sx * 1.05, 0.5, sz);
+      const tyre = piece(wheel, new THREE.CylinderGeometry(0.5, 0.5, 0.4, 12), dark, 0, 0, 0);
+      tyre.rotation.z = Math.PI / 2;
+      piece(wheel, new THREE.CylinderGeometry(0.22, 0.22, 0.42, 8), paint(0x9a9a9a), 0, 0, 0).rotation.z = Math.PI / 2;
+      if (broken && sx < 0 && sz > 0) {
+        wheel.scale.y = 0.6;              // (a flat tyre)
+        wheel.position.y = 0.32;
+      }
+      g.add(wheel);
+      wheels.push(wheel);
+    }
+  }
+  const spare = piece(g, new THREE.CylinderGeometry(0.45, 0.45, 0.3, 12), dark, 0, 1.2, 2.15);
+  spare.rotation.x = Math.PI / 2;
+  if (broken) {
+    g.rotation.z = 0.05;
+    for (let n = 0; n < 5; n++) box(g, paint(0xa85a32), 0.5, 0.3, 0.05, -0.5 + n * 0.3, 0.9 + (n % 2) * 0.3, 2.03);
+    const bonnet = box(g, body, 1.9, 0.08, 1.3, 0, 2.1, -1.4);       // propped open
+    bonnet.rotation.x = -0.9;
+  }
+  shade(g);
+  return { group: g, wheels: wheels };
+}
+
+// A bird scarer: a pole with shiny blades that spin in the wind
+function makeScarer() {
+  const g = new THREE.Group();
+  piece(g, new THREE.CylinderGeometry(0.06, 0.09, 3.4, 6), paint(0x6a4a2a), 0, 1.7, 0);
+  const blades = new THREE.Group();
+  blades.position.y = 3.5;
+  const shiny = new THREE.MeshPhongMaterial({ color: 0xe8eef4, emissive: 0x334455, shininess: 140, specular: 0xffffff, flatShading: true });
+  for (let n = 0; n < 4; n++) {
+    const blade = box(blades, shiny, 1.4, 0.04, 0.35, Math.cos(n * Math.PI / 2) * 0.75, 0, Math.sin(n * Math.PI / 2) * 0.75);
+    blade.rotation.set(0.4, -n * Math.PI / 2, 0);
+  }
+  ball(blades, paint(0xd8442e), 0.14, 0.14, 0.14, 0, 0, 0);
+  for (let n = 0; n < 4; n++) box(g, paint(0xff4a3a), 0.5, 0.04, 0.3, 0, 2.6 - n * 0.35, 0.1).rotation.y = n * 1.3;     // (red streamers)
+  g.add(blades);
+  shade(g);
+  return { group: g, blades: blades };
+}
+
+// A pterosaur: a body, a long beak with a crest behind it, and two big flapping wings
+function makeFlyer(kind) {
+  const sp = SPECIES[kind || "ptero"];
+  const g = new THREE.Group();
+  const skin = paint(sp.a);
+  const belly = paint(sp.b);
+  const wingSkin = new THREE.MeshPhongMaterial({ color: new THREE.Color(sp.a).lerp(new THREE.Color(0xffffff), 0.15).getHex(), flatShading: true, side: THREE.DoubleSide });
+  ball(g, skin, 0.32, 0.3, 0.85, 0, 0, 0);
+  ball(g, belly, 0.26, 0.2, 0.6, 0, -0.1, 0.05);
+  const head = new THREE.Group();
+  head.position.set(0, 0.22, -0.95);
+  ball(head, skin, 0.2, 0.2, 0.3, 0, 0, 0);
+  piece(head, new THREE.ConeGeometry(0.11, 1.3, 6), paint(0xe8d8a0), 0, -0.05, -0.85).rotation.x = -Math.PI / 2;
+  piece(head, new THREE.ConeGeometry(0.1, 1, 4), paint(sp.c), 0, 0.2, 0.6).rotation.x = Math.PI / 2 - 0.35;
+  ball(head, bright(0xfff4a0), 0.05, 0.05, 0.05, 0.15, 0.07, -0.12);
+  ball(head, bright(0xfff4a0), 0.05, 0.05, 0.05, -0.15, 0.07, -0.12);
+  g.add(head);
+  piece(g, new THREE.ConeGeometry(0.1, 0.6, 5), skin, 0, 0, 1).rotation.x = Math.PI / 2;
+  const wings = [];
+  const tips = [];
+  // A flat wing shape, drawn as a list of corners (x along the wing, z from front to back)
+  const flat = function (corners, s) {
+    const shape = new THREE.Shape();
+    corners.forEach(function (c, n) {
+      if (n === 0) shape.moveTo(s * c[0], c[1]);
+      else shape.lineTo(s * c[0], c[1]);
+    });
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(Math.PI / 2);
+    return geometry;
+  };
+  for (const s of [-1, 1]) {
+    // Each wing swings at the shoulder, and its outer half bends at the wrist
+    const shoulder = new THREE.Group();
+    shoulder.position.set(s * 0.22, 0.08, -0.25);
+    piece(shoulder, flat([[0, -0.3], [1.9, -0.28], [1.9, 0.35], [1, 0.75], [0, 1.15]], s), wingSkin, 0, 0, 0);
+    piece(shoulder, new THREE.CylinderGeometry(0.06, 0.05, 1.9, 5), skin, s * 0.95, 0.02, -0.3).rotation.z = Math.PI / 2;
+    const tip = new THREE.Group();
+    tip.position.set(s * 1.9, 0, 0);
+    piece(tip, flat([[0, -0.28], [1.9, 0.05], [0.9, 0.2], [0, 0.35]], s), wingSkin, 0, 0, 0);
+    piece(tip, new THREE.CylinderGeometry(0.05, 0.02, 1.9, 5), skin, s * 0.95, 0.02, -0.12).rotation.set(0, s * 0.17, Math.PI / 2);
+    shoulder.add(tip);
+    g.add(shoulder);
+    wings.push(shoulder);
+    tips.push(tip);
+  }
+  // Little legs tucked up behind
+  for (const s of [-1, 1]) box(g, skin, 0.06, 0.06, 0.5, s * 0.15, -0.15, 0.75);
+  g.rotation.order = "YXZ";
+  shade(g);
+  return { group: g, wings: wings, tips: tips, head: head };
+}
+
+// A little sign that floats over a dinosaur's head
+function makeSign(text, colour) {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const pen = c.getContext("2d");
+  pen.font = "bold 46px sans-serif";
+  pen.textAlign = "center";
+  pen.lineWidth = 7;
+  pen.strokeStyle = "#000";
+  pen.strokeText(text, 32, 48);
+  pen.fillStyle = colour;
+  pen.fillText(text, 32, 48);
+  return new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false, transparent: true });
+}
+const SIGNS = { hunt: makeSign("!", "#ff4a3a"), look: makeSign("?", "#ffd76a"), love: makeSign("♥", "#ff7ab8"), zzz: makeSign("z", "#bfe8ff") };
+
+// ===== 7. Your treehouse =====
+// These sizes are used here (to build it) and in game.js (to stop you walking through its walls).
+const DECK_R = 6.2;                                   // how far the round floor reaches from the middle of the tree
+const TRUNK_R = 1.7;                                  // how fat the tree trunk is where it comes up through the floor
+const HUT = { round: 3.6, square: 3.3, tall: 3.3 };   // how far the walls are from the middle
+// Where things are, measured from the middle of the tree (x is east, z is south)
+const SPOTS = {
+  climb: { x: 0, z: 2.4 },                            // the foot of the ladder up the trunk to the lookout
+  lookoutTop: { x: 0, z: 2.35 },                      // where you come out on the lookout
+  scope: { x: 1.75, z: -1.6 },                        // the telescope, up on the lookout
+  top: { x: DECK_R - 0.9, z: 0 },                     // the top of the way up
+  foot: { x: DECK_R + 1.3, z: 0 },                    // the bottom of it
+  slideTop: { x: -DECK_R + 0.9, z: 0 },
+  slideFoot: { x: -16, z: 0 },
+  hammock: { x: -1.87, z: -1.87 },
+  bench: { x: 1.87, z: -1.87 },
+  fire: { x: 4.5, z: 2.45 },
+  nest: { x: -4.5, z: 2.45 },
+  horn: { x: 0, z: -5.1 },
+};
+
+// Where the three hatchery nest boxes stand (measured from the middle of your tree)
+function hatchSpot(n) {
+  const a = ANNEX.a + Math.PI + 1.6 + n * 1.05;
+  return { x: ANNEX.x + Math.cos(a) * (ANNEX.r - 0.9), z: ANNEX.z + Math.sin(a) * (ANNEX.r - 0.9) };
+}
+// The training yard: the circle the raptors run round, the logs they jump, and the post you use
+const YARD_RUN = 3.3;
+const YARD_LOGS = [YARD.gate + 1.4, YARD.gate + 2.6, YARD.gate - 1.9];
+function yardPost() {
+  return { x: YARD.x + Math.cos(YARD.gate + 0.42) * (YARD.r - 0.9), z: YARD.z + Math.sin(YARD.gate + 0.42) * (YARD.r - 0.9) };
+}
+
+function makeTreehouse(design, built, egg, hatch, extra) {
+  extra = extra || { jobs: 0, locked: false, fossils: 0, scaffold: false };
+  const g = new THREE.Group();
+  const moving = { flag: null, flames: [], swing: null, lamp: null, fireLight: null, scarer: null, zzz: [] };
+  g.userData = moving;
+  const bark = paint(0x5a4030);
+  const wood = paint(0x9a6a3a);
+  const darkWood = paint(0x6a4a2a);
+  const wall = paint(PAINTS[design.walls].hex);
+  const top = paint(PAINTS[design.top].hex);
+  const glass = new THREE.MeshPhongMaterial({ color: 0xbfe8ff, emissive: 0x2a4a5a, shininess: 100 });
+  const shape = design.shape;
+  const R = HUT[shape];
+  const extras = design.extras || {};
+
+  // ----- The giant tree -----
+  piece(g, new THREE.CylinderGeometry(1.1, 1.9, 34, 12), bark, 0, 17, 0);
+  for (let n = 0; n < 6; n++) {
+    const root = piece(g, new THREE.ConeGeometry(0.8, 4.5, 6), bark, Math.cos(n * 1.05 + 0.5) * 2, 1, Math.sin(n * 1.05 + 0.5) * 2);
+    root.rotation.set(Math.sin(n * 1.05 + 0.5) * 0.9, 0, -Math.cos(n * 1.05 + 0.5) * 0.9);
+  }
+  const leaf = [new THREE.MeshLambertMaterial({ color: 0x2f8a3a }), new THREE.MeshLambertMaterial({ color: 0x3f9a42 }), new THREE.MeshLambertMaterial({ color: 0x267a30 })];
+  for (let n = 0; n < 9; n++) {
+    const far = n ? 7.5 : 0;
+    const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], Math.cos(n * 0.79) * far, n ? 27 + (n % 3) * 2.5 : 34, Math.sin(n * 0.79) * far);
+    blob.scale.set(7.5, 5, 7.5);
+    if (n) {
+      const branch = piece(g, new THREE.CylinderGeometry(0.3, 0.55, 8, 6), bark, Math.cos(n * 0.79) * 3.4, 24.5, Math.sin(n * 0.79) * 3.4);
+      branch.rotation.set(Math.sin(n * 0.79) * 1, 0, -Math.cos(n * 0.79) * 1);
+    }
+  }
+
+  // ----- The floor, held up by beams, with a railing round it -----
+  piece(g, new THREE.CylinderGeometry(DECK_R, DECK_R, 0.3, 24), wood, 0, DECK - 0.15, 0);
+  piece(g, new THREE.CylinderGeometry(DECK_R + 0.08, DECK_R + 0.08, 0.16, 24), darkWood, 0, DECK - 0.32, 0);
+  for (let n = 0; n < 6; n++) {
+    const a = n * 1.047 + 0.52;
+    const beam = piece(g, new THREE.CylinderGeometry(0.16, 0.16, 5.6, 6), darkWood, Math.cos(a) * 3, DECK - 2.4, Math.sin(a) * 3);
+    beam.rotation.set(Math.sin(a) * 0.82, 0, -Math.cos(a) * 0.82);
+  }
+  // Is this direction a gap in the railing? (East is the way up. West is the slide, if you have one.)
+  function open(a) {
+    const turn = Math.atan2(Math.sin(a), Math.cos(a));
+    let toBridge = a - ANNEX.a;
+    toBridge = Math.atan2(Math.sin(toBridge), Math.cos(toBridge));
+    const toRoom = ROOMS_UP.some(function (room) {
+      const t = Math.atan2(Math.sin(a - room.a), Math.cos(a - room.a));
+      return built[room.id] && Math.abs(t) < 0.22;
+    });
+    return Math.abs(turn) < 0.2 || (extras.slide && Math.abs(Math.abs(turn) - Math.PI) < 0.2) || (built.bridge && Math.abs(toBridge) < 0.22) || toRoom;
+  }
+  const bunting = [0xd8442e, 0xffd23a, 0x4a9ad8, 0x4aa84a, 0x8a5ac8];
+  for (let n = 0; n < 24; n++) {
+    const a = n * Math.PI / 12 + Math.PI / 24;
+    if (open(a)) continue;
+    box(g, darkWood, 0.14, 1.05, 0.14, Math.cos(a) * (DECK_R - 0.15), DECK + 0.52, Math.sin(a) * (DECK_R - 0.15));
+    const next = a + Math.PI / 12;
+    if (open(next)) continue;
+    const mid = a + Math.PI / 24;
+    box(g, wood, 1.62, 0.1, 0.1, Math.cos(mid) * (DECK_R - 0.17), DECK + 1.02, Math.sin(mid) * (DECK_R - 0.17)).rotation.y = Math.PI / 2 - mid;
+    if (extras.bunting) {
+      for (const side of [-0.25, 0.25]) {
+        const pennant = piece(g, new THREE.ConeGeometry(0.2, 0.42, 3), paint(bunting[(n * 2 + (side > 0 ? 1 : 0)) % 5]), Math.cos(mid + side * 0.26) * (DECK_R - 0.1), DECK + 0.76, Math.sin(mid + side * 0.26) * (DECK_R - 0.1));
+        pennant.rotation.set(Math.PI, Math.PI / 2 - mid, 0);
+        pennant.scale.z = 0.2;
+      }
+    }
+  }
+
+  // ----- The walls -----
+  const high = 2.6;
+  const panes = [];          // where the windows are: { x, z, turn }
+  if (shape === "square") {
+    box(g, wall, R * 2, high, 0.16, 0, DECK + high / 2, -R);
+    for (const s of [-1, 1]) {
+      box(g, wall, 0.16, high, R * 2, s * R, DECK + high / 2, 0);
+      box(g, wall, R - 0.8, high, 0.16, s * (R + 0.8) / 2, DECK + high / 2, R);
+      box(g, darkWood, 0.2, high + 0.1, 0.2, s * R, DECK + high / 2, R);
+      box(g, darkWood, 0.2, high + 0.1, 0.2, s * R, DECK + high / 2, -R);
+      panes.push({ x: s * R, z: 0.4, turn: Math.PI / 2 });
+    }
+    box(g, wall, 1.6, 0.5, 0.16, 0, DECK + high - 0.25, R);
+    panes.push({ x: 0, z: -R, turn: 0 });
+  } else {
+    // A round wall is made of 14 flat planks. The one that faces south is left out: that is the doorway.
+    for (let n = 1; n < 14; n++) {
+      const a = Math.PI / 2 + n * Math.PI / 7;
+      box(g, n % 2 ? wall : paint(new THREE.Color(PAINTS[design.walls].hex).multiplyScalar(0.9).getHex()), 2 * R * Math.tan(Math.PI / 14) + 0.04, high, 0.16, Math.cos(a) * R, DECK + high / 2, Math.sin(a) * R).rotation.y = Math.PI / 2 - a;
+      if (n === 4 || n === 7 || n === 10) panes.push({ x: Math.cos(a) * R, z: Math.sin(a) * R, turn: Math.PI / 2 - a });
+    }
+    box(g, wall, 1.7, 0.5, 0.16, 0, DECK + high - 0.25, R - 0.05);
+  }
+  // The door frame, and the name of your treehouse on a sign above it
+  for (const s of [-1, 1]) box(g, darkWood, 0.16, high - 0.45, 0.22, s * 0.86, DECK + (high - 0.45) / 2, R - 0.03);
+  const c = document.createElement("canvas");
+  c.width = 512;
+  c.height = 96;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#4a3018";
+  pen.fillRect(0, 0, 512, 96);
+  pen.fillStyle = "#ffe9a0";
+  pen.font = "bold 46px Georgia, serif";
+  pen.textAlign = "center";
+  pen.fillText(design.name || "My Treehouse", 256, 64, 490);
+  piece(g, new THREE.PlaneGeometry(2.7, 0.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) }), 0, DECK + high - 0.22, R + 0.1);
+  // Windows, with flower boxes under them if you chose those
+  const blooms = [0xff5a8a, 0xffd23a, 0xffffff, 0xc87aff];
+  for (const pane of panes) {
+    const win = new THREE.Group();
+    win.position.set(pane.x, DECK + 1.55, pane.z);
+    win.rotation.y = pane.turn;
+    box(win, glass, 0.9, 0.8, 0.22, 0, 0, 0);
+    box(win, darkWood, 1.06, 0.1, 0.26, 0, 0.45, 0);
+    box(win, darkWood, 1.06, 0.1, 0.26, 0, -0.45, 0);
+    box(win, darkWood, 0.08, 0.8, 0.26, 0, 0, 0);
+    if (extras.flowers) {
+      for (const side of [-1, 1]) {
+        box(win, darkWood, 1, 0.22, 0.3, 0, -0.62, side * 0.26);
+        for (let n = 0; n < 4; n++) ball(win, paint(blooms[n]), 0.13, 0.13, 0.13, -0.36 + n * 0.24, -0.44, side * 0.26);
+      }
+    }
+    g.add(win);
+  }
+  // A tall tower has a second room on top of the first
+  let roofY = DECK + high;
+  let roofR = shape === "square" ? R * 1.42 : R;
+  if (shape === "tall") {
+    piece(g, new THREE.CylinderGeometry(R + 0.5, R + 0.5, 0.2, 14), wood, 0, roofY + 0.1, 0);
+    const upper = piece(g, new THREE.CylinderGeometry(2.7, 2.7, 2.2, 14, 1, true), new THREE.MeshPhongMaterial({ color: PAINTS[design.walls].hex, flatShading: true, side: THREE.DoubleSide }), 0, roofY + 1.3, 0);
+    upper.castShadow = true;
+    for (let n = 0; n < 4; n++) box(g, glass, 0.8, 0.8, 0.2, Math.cos(n * 1.57 + 0.78) * 2.66, roofY + 1.4, Math.sin(n * 1.57 + 0.78) * 2.66).rotation.y = Math.PI / 2 - (n * 1.57 + 0.78);
+    roofY += 2.4;
+    roofR = 2.7;
+  }
+
+  // ----- The roof -----
+  const sides = shape === "square" ? 4 : 14;
+  const turn = shape === "square" ? Math.PI / 4 : 0;
+  let tip = roofY + 2.6;
+  if (design.roof === "cone") {
+    piece(g, new THREE.ConeGeometry(roofR + 0.9, 3, sides), top, 0, roofY + 1.5, 0).rotation.y = turn;
+  } else if (design.roof === "thatch") {
+    const under = paint(new THREE.Color(PAINTS[design.top].hex).multiplyScalar(0.78).getHex());
+    piece(g, new THREE.ConeGeometry(roofR + 1.3, 1.7, sides), under, 0, roofY + 0.85, 0).rotation.y = turn;
+    piece(g, new THREE.ConeGeometry(roofR + 0.5, 2.2, sides), top, 0, roofY + 1.8, 0).rotation.y = turn;
+    piece(g, new THREE.ConeGeometry(roofR * 0.45, 1.6, sides), under, 0, roofY + 2.5, 0).rotation.y = turn;
+  } else {
+    piece(g, new THREE.CylinderGeometry(roofR + 0.7, roofR + 0.7, 0.3, sides), top, 0, roofY + 0.15, 0).rotation.y = turn;
+    for (let n = 0; n < 14; n++) {
+      const a = n * Math.PI / 7;
+      const far = shape === "square" ? (R + 0.3) / Math.max(Math.abs(Math.cos(a)), Math.abs(Math.sin(a))) : roofR + 0.5;
+      box(g, darkWood, 0.12, 0.9, 0.12, Math.cos(a) * far, roofY + 0.75, Math.sin(a) * far);
+    }
+    tip = roofY + 0.3;
+  }
+
+  // ----- The way up, on the east side -----
+  const rope = paint(0xd8c890);
+  if (design.way === "stairs") {
+    const post = SPOTS.foot.x + 0.75;
+    piece(g, new THREE.CylinderGeometry(0.22, 0.26, DECK + 1.2, 8), darkWood, post, (DECK + 1.2) / 2, 0);
+    for (let n = 0; n < 20; n++) {
+      const a = Math.PI + (n - 19) * 0.5;
+      box(g, wood, 1.6, 0.12, 0.55, post + Math.cos(a) * 0.85, (n + 1) * DECK / 20 - 0.06, Math.sin(a) * 0.85).rotation.y = -a;
+    }
+  } else {
+    const thin = design.way === "rope";
+    for (let y = 0.3; y < DECK + 1; y += 0.42) {
+      const x = SPOTS.foot.x - 0.2 - 1 * (y / DECK);
+      if (y < DECK) box(g, wood, 0.1, thin ? 0.09 : 0.07, 0.95, x, y, 0).rotation.x = thin ? Math.sin(y * 9) * 0.08 : 0;
+      for (const s of [-1, 1]) box(g, thin ? rope : darkWood, thin ? 0.06 : 0.1, 0.5, thin ? 0.06 : 0.1, x, y, s * 0.46).rotation.z = 0.125;
+    }
+  }
+
+  // ----- Inside: your hammock and your workbench -----
+  const bed = new THREE.Group();
+  bed.position.set(SPOTS.hammock.x, DECK, SPOTS.hammock.z);
+  bed.rotation.y = Math.PI / 4;
+  box(bed, top, 2.1, 0.08, 0.85, 0, 0.62, 0);
+  box(bed, paint(0xf4ecd8), 0.5, 0.14, 0.6, -0.7, 0.72, 0);
+  for (const s of [-1, 1]) piece(bed, new THREE.CylinderGeometry(0.03, 0.03, 1.5, 4), rope, s * 1.25, 1.1, 0).rotation.z = s * 0.5;
+  g.add(bed);
+  const bench = new THREE.Group();
+  bench.position.set(SPOTS.bench.x, DECK, SPOTS.bench.z);
+  bench.rotation.y = -Math.PI / 4;
+  box(bench, wood, 1.5, 0.1, 0.7, 0, 0.85, 0);
+  box(bench, darkWood, 1.3, 0.8, 0.5, 0, 0.4, 0);
+  ball(bench, paint(0x9a9a9e), 0.16, 0.12, 0.16, -0.4, 0.98, 0);
+  box(bench, paint(0x8a6238), 0.7, 0.06, 0.06, 0.25, 0.94, 0.1).rotation.y = 0.4;
+  g.add(bench);
+
+  // ----- The extras you chose -----
+  if (extras.flag) {
+    // A tall flagpole at the edge of the floor, on the north-east side
+    const fx = Math.cos(-0.9) * (DECK_R - 0.2);
+    const fz = Math.sin(-0.9) * (DECK_R - 0.2);
+    piece(g, new THREE.CylinderGeometry(0.06, 0.08, 7, 6), darkWood, fx, DECK + 3.5, fz);
+    moving.flag = new THREE.Group();
+    moving.flag.position.set(fx, DECK + 6.4, fz);
+    box(moving.flag, paint(PAINTS[(design.top + 3) % PAINTS.length].hex), 1.9, 1.1, 0.05, 0.98, 0, 0);
+    g.add(moving.flag);
+  }
+  if (extras.lanterns) {
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2 + Math.PI / 4;
+      box(g, darkWood, 0.1, 2.1, 0.1, Math.cos(a) * (DECK_R - 0.2), DECK + 1.05, Math.sin(a) * (DECK_R - 0.2));
+      ball(g, bright(0xffe9a0), 0.2, 0.26, 0.2, Math.cos(a) * (DECK_R - 0.2), DECK + 2.25, Math.sin(a) * (DECK_R - 0.2));
+    }
+    moving.lamp = new THREE.PointLight(0xffd890, 0, 26);
+    moving.lamp.position.set(0, DECK + 2.4, R + 1.6);
+    g.add(moving.lamp);
+  }
+  if (extras.slide) {
+    const dx = -SPOTS.slideFoot.x - DECK_R;
+    const long = Math.hypot(dx, DECK - 0.3);
+    const slope = Math.atan2(DECK - 0.3, dx);
+    const chute = new THREE.Group();
+    chute.position.set(-DECK_R - dx / 2, DECK / 2 + 0.15, 0);
+    chute.rotation.z = slope;
+    box(chute, paint(0xffd23a), long, 0.12, 1.2, 0, 0, 0);
+    for (const s of [-1, 1]) box(chute, paint(0xd8442e), long, 0.4, 0.1, 0, 0.2, s * 0.62);
+    g.add(chute);
+    box(g, darkWood, 0.2, DECK / 2, 0.2, -DECK_R - dx / 2, DECK / 4, 0.5);
+    box(g, darkWood, 0.2, DECK / 2, 0.2, -DECK_R - dx / 2, DECK / 4, -0.5);
+  }
+  if (extras.swing) {
+    moving.swing = new THREE.Group();
+    moving.swing.position.set(-3.9, DECK - 0.3, 4.3);
+    for (const s of [-1, 1]) piece(moving.swing, new THREE.CylinderGeometry(0.03, 0.03, DECK - 1.3, 4), rope, s * 0.4, -(DECK - 1.3) / 2, 0);
+    box(moving.swing, wood, 1, 0.08, 0.4, 0, -(DECK - 1.3), 0);
+    g.add(moving.swing);
+  }
+
+  // ----- The parts you have built since -----
+  if (built.fire) {
+    const fire = new THREE.Group();
+    fire.position.set(SPOTS.fire.x, DECK, SPOTS.fire.z);
+    piece(fire, new THREE.CylinderGeometry(0.75, 0.8, 0.1, 10), paint(0x6a6a70), 0, 0.05, 0);
+    for (let n = 0; n < 7; n++) ball(fire, paint(0x8a8a90), 0.2, 0.16, 0.2, Math.cos(n * 0.9) * 0.6, 0.18, Math.sin(n * 0.9) * 0.6);
+    for (let n = 0; n < 3; n++) moving.flames.push(piece(fire, new THREE.ConeGeometry(0.22 - n * 0.04, 0.8 - n * 0.15, 6), bright([0xff7a1a, 0xffb02a, 0xffe14a][n]), Math.cos(n * 2.1) * 0.12, 0.5, Math.sin(n * 2.1) * 0.12));
+    moving.fireLight = new THREE.PointLight(0xff9a3a, 0, 18);
+    moving.fireLight.position.y = 1;
+    fire.add(moving.fireLight);
+    g.add(fire);
+  }
+  if (built.lookout) {
+    // A round platform high up the trunk, with a railing and a telescope.
+    // A ladder runs up the trunk from inside your hut, through the roof, to the lookout.
+    const up = DECK + LOOK_UP;
+    piece(g, new THREE.CylinderGeometry(LOOK_R, 2.3, 0.3, 16), wood, 0, up - 0.15, 0);
+    for (let n = 0; n < 16; n++) {
+      const a = n * Math.PI / 8;
+      if (Math.abs(a - Math.PI / 2) < 0.2) continue;     // (the gap where the ladder comes up)
+      box(g, darkWood, 0.1, 1.05, 0.1, Math.cos(a) * (LOOK_R - 0.12), up + 0.52, Math.sin(a) * (LOOK_R - 0.12));
+    }
+    piece(g, new THREE.TorusGeometry(LOOK_R - 0.12, 0.06, 5, 24), wood, 0, up + 1.05, 0).rotation.x = Math.PI / 2;
+    // The very top of the trunk is too thin, so a mast carries the lookout above the leaves
+    piece(g, new THREE.CylinderGeometry(0.45, 0.6, up - 33, 8), bark, 0, 33 + (up - 33) / 2, 0);
+    for (let y = DECK + 0.35; y < up; y += 0.42) {
+      const z = (y < 34 ? 1.9 - 0.8 * y / 34 : 0.5) + 0.13;        // (the ladder hugs the trunk as it gets thinner)
+      box(g, wood, 0.75, 0.07, 0.1, 0, y, z);
+      for (const s of [-1, 1]) box(g, darkWood, 0.07, 0.44, 0.07, s * 0.38, y + 0.21, z - 0.04);
+    }
+    const far = Math.hypot(SPOTS.scope.x, SPOTS.scope.z);
+    const sx = SPOTS.scope.x / far * (LOOK_R - 0.35);
+    const sz = SPOTS.scope.z / far * (LOOK_R - 0.35);
+    box(g, darkWood, 0.12, 1.1, 0.12, sx, up + 0.55, sz);
+    const scope = piece(g, new THREE.CylinderGeometry(0.09, 0.14, 1.1, 8), paint(0xd8b03a), sx, up + 1.2, sz);
+    scope.rotation.order = "YXZ";
+    scope.rotation.set(Math.PI / 2 - 0.15, Math.atan2(sx, sz), 0);
+    // A little flag of its own
+    piece(g, new THREE.CylinderGeometry(0.04, 0.05, 2.4, 5), darkWood, -LOOK_R + 0.2, up + 1.2, 0);
+    box(g, paint(0xd8442e), 0.05, 0.6, 0.9, -LOOK_R + 0.2, up + 2.1, 0.45);
+  }
+  if (built.bridge) {
+    // The next tree, with a little round deck, joined to yours by a rope bridge
+    const ax = ANNEX.x, az = ANNEX.z;
+    piece(g, new THREE.CylinderGeometry(0.6, 1, DECK + 9, 9), bark, ax, (DECK + 9) / 2, az);
+    for (let n = 0; n < 4; n++) {
+      const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], ax + Math.cos(n * 1.6) * 2.5, DECK + 9 + (n % 2) * 1.5, az + Math.sin(n * 1.6) * 2.5);
+      blob.scale.set(4, 3, 4);
+    }
+    piece(g, new THREE.CylinderGeometry(ANNEX.r, ANNEX.r, 0.3, 18), wood, ax, DECK - 0.15, az);
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2 + 0.4;
+      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), darkWood, ax + Math.cos(a) * 1.6, DECK - 1.5, az + Math.sin(a) * 1.6);
+      beam.rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8);
+    }
+    const back = ANNEX.a + Math.PI;      // the way back to your tree
+    for (let n = 0; n < 16; n++) {
+      const a = n * Math.PI / 8;
+      let turn = a - back;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) < 0.3) continue;
+      box(g, darkWood, 0.1, 1, 0.1, ax + Math.cos(a) * (ANNEX.r - 0.12), DECK + 0.5, az + Math.sin(a) * (ANNEX.r - 0.12));
+    }
+    // The bridge: planks hanging between two ropes, sagging a little in the middle
+    const ux = Math.cos(ANNEX.a), uz = Math.sin(ANNEX.a);
+    const start = DECK_R - 0.3, end = ANNEX.far - ANNEX.r + 0.3;
+    for (let t = start; t <= end; t += 0.42) {
+      const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+      const plank = box(g, wood, 1.15, 0.07, 0.3, ux * t, DECK - 0.04 - sag, uz * t);
+      plank.rotation.y = -ANNEX.a + Math.PI / 2;
+    }
+    for (const s of [-1, 1]) {
+      for (let t = start; t <= end; t += 1.2) {
+        const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), rope, ux * t - uz * s * 0.6, DECK + 0.45 - sag, uz * t + ux * s * 0.6);
+      }
+      const railLong = end - start;
+      const rail = piece(g, new THREE.CylinderGeometry(0.035, 0.035, railLong, 4), rope, ux * (start + end) / 2 - uz * s * 0.6, DECK + 0.85, uz * (start + end) / 2 + ux * s * 0.6);
+      rail.rotation.order = "YXZ";
+      rail.rotation.set(Math.PI / 2, Math.atan2(ux, uz), 0);
+    }
+    // Three nest boxes on the hatchery deck
+    for (let n = 0; n < 3; n++) {
+      const spot = hatchSpot(n);
+      const nest = new THREE.Group();
+      nest.position.set(spot.x, DECK, spot.z);
+      box(nest, wood, 1, 0.45, 1, 0, 0.22, 0);
+      piece(nest, new THREE.CylinderGeometry(0.42, 0.42, 0.1, 10), paint(0xe8d070), 0, 0.47, 0);
+      if (hatch > n) ball(nest, paint(0xf4ecd0), 0.22, 0.3, 0.22, 0, 0.74, 0);
+      g.add(nest);
+    }
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#4a3018";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#ffe9a0";
+    pen.font = "bold 34px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText("HATCHERY", 128, 45);
+    const board = piece(g, new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), ax + Math.cos(back) * 0.95, DECK + 1.6, az + Math.sin(back) * 0.95);
+    board.rotation.y = Math.atan2(Math.cos(back), Math.sin(back));
+  }
+  // ----- Rooms in the trees round yours -----
+  for (const room of ROOMS_UP) {
+    if (!built[room.id]) continue;
+    const rx = room.x, rz = room.z;
+    const door = room.a + Math.PI;               // the doorway faces back towards your tree
+    piece(g, new THREE.CylinderGeometry(0.6, 1, DECK + 10, 9), bark, rx, (DECK + 10) / 2, rz);
+    for (let n = 0; n < 4; n++) {
+      const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], rx + Math.cos(n * 1.6) * 2.4, DECK + 10 + (n % 2) * 1.5, rz + Math.sin(n * 1.6) * 2.4);
+      blob.scale.set(4, 3, 4);
+    }
+    piece(g, new THREE.CylinderGeometry(ROOM_R, ROOM_R, 0.3, 18), wood, rx, DECK - 0.15, rz);
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2 + 0.4;
+      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), darkWood, rx + Math.cos(a) * 1.6, DECK - 1.5, rz + Math.sin(a) * 1.6);
+      beam.rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8);
+    }
+    for (let n = 0; n < 18; n++) {
+      const a = n * Math.PI / 9;
+      if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < 0.3) continue;
+      box(g, darkWood, 0.1, 1, 0.1, rx + Math.cos(a) * (ROOM_R - 0.12), DECK + 0.5, rz + Math.sin(a) * (ROOM_R - 0.12));
+    }
+    // The hut: twelve planks in a ring, with one left out for the doorway, and a pointed roof
+    const hutWall = paint(room.wall);
+    for (let n = 1; n < 12; n++) {
+      const a = door + n * Math.PI / 6;
+      box(g, n % 2 ? hutWall : paint(new THREE.Color(room.wall).multiplyScalar(0.9).getHex()), 2 * ROOM_HUT * Math.tan(Math.PI / 12) + 0.04, 2.3, 0.14, rx + Math.cos(a) * ROOM_HUT, DECK + 1.15, rz + Math.sin(a) * ROOM_HUT).rotation.y = Math.PI / 2 - a;
+    }
+    box(g, hutWall, 1.4, 0.4, 0.14, rx + Math.cos(door) * ROOM_HUT, DECK + 2.1, rz + Math.sin(door) * ROOM_HUT).rotation.y = Math.PI / 2 - door;
+    piece(g, new THREE.ConeGeometry(ROOM_HUT + 0.7, 2, 12), top, rx, DECK + 3.3, rz);
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#4a3018";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#ffe9a0";
+    pen.font = "bold 32px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText(room.name.toUpperCase(), 128, 44, 240);
+    const sign = piece(g, new THREE.PlaneGeometry(1.5, 0.38), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), rx + Math.cos(door) * (ROOM_HUT + 0.1), DECK + 2.1, rz + Math.sin(door) * (ROOM_HUT + 0.1));
+    sign.rotation.y = Math.atan2(Math.cos(door), Math.sin(door));
+    // The rope bridge
+    const ux = Math.cos(room.a), uz = Math.sin(room.a);
+    const start = DECK_R - 0.3, end = ROOM_FAR - ROOM_R + 0.3;
+    for (let t = start; t <= end; t += 0.42) {
+      const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+      box(g, wood, 1.15, 0.07, 0.3, ux * t, DECK - 0.04 - sag, uz * t).rotation.y = Math.atan2(ux, uz);
+    }
+    for (const s of [-1, 1]) {
+      for (let t = start; t <= end; t += 1.2) {
+        const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), rope, ux * t - uz * s * 0.6, DECK + 0.45 - sag, uz * t + ux * s * 0.6);
+      }
+      const rail = piece(g, new THREE.CylinderGeometry(0.035, 0.035, end - start, 4), rope, ux * (start + end) / 2 - uz * s * 0.6, DECK + 0.85, uz * (start + end) / 2 + ux * s * 0.6);
+      rail.rotation.order = "YXZ";
+      rail.rotation.set(Math.PI / 2, Math.atan2(ux, uz), 0);
+    }
+    // What is inside
+    const at = function (turn, far) { return roomSpot(room, turn, far); };
+    const facing = function (turn) { return Math.atan2(-Math.cos(room.a + Math.PI + turn), -Math.sin(room.a + Math.PI + turn)); };
+    if (room.id === "kitchen") {
+      const o = at(Math.PI, 1.85);
+      const oven = box(g, paint(0x8a8a90), 1.1, 1, 0.8, o.x, DECK + 0.5, o.z);
+      oven.rotation.y = facing(Math.PI);
+      const glow = box(g, bright(0xff8a2a), 0.6, 0.35, 0.82, o.x, DECK + 0.45, o.z);
+      glow.rotation.y = facing(Math.PI);
+      piece(g, new THREE.CylinderGeometry(0.15, 0.15, 3, 6), paint(0x6a6a70), o.x, DECK + 2.4, o.z);
+      const t = at(Math.PI / 2, 1.6);
+      piece(g, new THREE.CylinderGeometry(0.5, 0.5, 0.06, 10), wood, t.x, DECK + 0.8, t.z);
+      piece(g, new THREE.CylinderGeometry(0.06, 0.15, 0.78, 6), darkWood, t.x, DECK + 0.39, t.z);
+      for (let n = 0; n < 3; n++) piece(g, new THREE.CylinderGeometry(0.1, 0.1, 0.22, 8), paint([0xd8442e, 0xffd23a, 0x8a5ac8][n]), t.x + Math.cos(n * 2.1) * 0.25, DECK + 0.94, t.z + Math.sin(n * 2.1) * 0.25);
+    } else if (room.id === "store") {
+      const o = at(Math.PI, 1.8);
+      const chest = new THREE.Group();
+      chest.position.set(o.x, DECK, o.z);
+      chest.rotation.y = facing(Math.PI);
+      box(chest, paint(0x8a5a2e), 1.2, 0.7, 0.7, 0, 0.35, 0);
+      box(chest, paint(0xd8a83a), 1.24, 0.08, 0.74, 0, 0.6, 0);
+      box(chest, paint(0xd8a83a), 0.16, 0.2, 0.06, 0, 0.45, 0.36);
+      g.add(chest);
+      const s = at(Math.PI / 2, 1.85);
+      const shelf = box(g, darkWood, 1.3, 1.8, 0.4, s.x, DECK + 0.9, s.z);
+      shelf.rotation.y = facing(Math.PI / 2);
+      for (let n = 0; n < 4; n++) box(g, paint([0xc8a870, 0x9a7a52, 0xb89a6a, 0x8a6a42][n]), 0.4, 0.35, 0.35, s.x + (n % 2 - 0.5) * 0.3, DECK + 0.6 + Math.floor(n / 2) * 0.7, s.z);
+      const k = at(-Math.PI / 2, 1.7);
+      for (let n = 0; n < 3; n++) ball(g, paint(0xd8c890), 0.3, 0.4, 0.3, k.x + (n - 1) * 0.4, DECK + 0.4, k.z);
+    } else if (room.id === "den") {
+      for (const turn of [Math.PI / 2, -Math.PI / 2, Math.PI * 0.72, -Math.PI * 0.72]) {
+        const b = at(turn, 1.7);
+        piece(g, new THREE.CylinderGeometry(0.55, 0.6, 0.25, 12), paint([0x4a8ad8, 0xff8ab8, 0x4aa84a, 0xffd23a][Math.round(turn * 3) & 3]), b.x, DECK + 0.13, b.z);
+        piece(g, new THREE.TorusGeometry(0.5, 0.12, 6, 14), paint(0xf4ecd8), b.x, DECK + 0.28, b.z).rotation.x = Math.PI / 2;
+      }
+      const o = at(Math.PI, 1.95);
+      box(g, darkWood, 0.1, 1.1, 0.1, o.x, DECK + 0.55, o.z);
+      const board = box(g, paint(0xf4ecd8), 1.1, 0.7, 0.06, o.x, DECK + 1.3, o.z);
+      board.rotation.y = facing(Math.PI);
+    } else if (room.id === "museum") {
+      // Stands round the room, with a fossil on each one you have dug up
+      const bone = paint(0xe8dcc0);
+      for (let n = 0; n < 10; n++) {
+        const turn = Math.PI * 0.45 + n * 0.123 * Math.PI;
+        const p = at(turn, 1.75);
+        box(g, paint(0x8a7a6a), 0.45, 0.7, 0.45, p.x, DECK + 0.35, p.z);
+        if (n < extra.fossils) {
+          if (n % 3 === 0) ball(g, bone, 0.2, 0.16, 0.26, p.x, DECK + 0.86, p.z);
+          else if (n % 3 === 1) piece(g, new THREE.ConeGeometry(0.08, 0.4, 5), bone, p.x, DECK + 0.9, p.z).rotation.z = 0.5;
+          else piece(g, new THREE.CylinderGeometry(0.05, 0.07, 0.5, 5), bone, p.x, DECK + 0.8, p.z).rotation.x = 1.2;
+        }
+      }
+    } else if (room.id === "trophy") {
+      // A shelf round the back wall, with a golden cup for every job done
+      const gold = new THREE.MeshPhongMaterial({ color: 0xffd23a, emissive: 0x4a3a00, shininess: 120 });
+      for (let row = 0; row < 2; row++) {
+        for (let n = 0; n < 9; n++) {
+          const turn = Math.PI * 0.62 + n * 0.11 * Math.PI;
+          const p = at(turn, ROOM_HUT - 0.3);
+          box(g, darkWood, 0.5, 0.06, 0.32, p.x, DECK + 0.9 + row * 0.7, p.z).rotation.y = facing(turn);
+          if (row * 9 + n < extra.jobs) {
+            piece(g, new THREE.CylinderGeometry(0.11, 0.05, 0.2, 8), gold, p.x, DECK + 1.06 + row * 0.7, p.z);
+            piece(g, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 8), gold, p.x, DECK + 0.95 + row * 0.7, p.z);
+          }
+        }
+      }
+      const o = at(Math.PI / 2, 1.95);
+      box(g, darkWood, 0.1, 1.1, 0.1, o.x, DECK + 0.55, o.z);
+      const board = box(g, paint(0xd8a83a), 1.1, 0.7, 0.06, o.x, DECK + 1.3, o.z);
+      board.rotation.y = facing(Math.PI / 2);
+    }
+  }
+  if (built.lamp) {
+    // The Crystal lamp: the fire and frost crystals together on a stand on top of your roof
+    piece(g, new THREE.CylinderGeometry(0.08, 0.12, 1.4, 6), darkWood, 0, tip + 0.5, 0);
+    const fire = piece(g, new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: 0xff8a2a }), -0.35, tip + 1.5, 0);
+    const frost = piece(g, new THREE.OctahedronGeometry(0.45, 0), new THREE.MeshBasicMaterial({ color: 0x7af0ff }), 0.35, tip + 1.5, 0);
+    fire.castShadow = frost.castShadow = false;
+    fire.userData.y0 = frost.userData.y0 = tip + 1.5;
+    moving.crystals = [fire, frost];
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xd8a8ff, depthWrite: false, transparent: true }));
+    halo.position.set(0, tip + 1.5, 0);
+    halo.scale.setScalar(6);
+    g.add(halo);
+    moving.halo = halo;
+  }
+  if (built.barn) {
+    // The dino barn: red walls, a white-trimmed roof, and big double doors that shut when your dinosaurs are inside
+    const bx = BARN.x, bz = BARN.z, hw = BARN.w / 2, hd = BARN.d / 2, high = 3.4;
+    const red = paint(0xb83a2e);
+    const white = paint(0xf4ecd8);
+    box(g, red, BARN.w, high, 0.2, bx, high / 2, bz - hd);
+    box(g, red, BARN.w, high, 0.2, bx, high / 2, bz + hd);
+    box(g, red, 0.2, high, BARN.d, bx + hw, high / 2, bz);
+    for (const s of [-1, 1]) box(g, red, 0.2, high, hd - 1.6, bx - hw, high / 2, bz + s * (1.6 + (hd - 1.6) / 2));
+    box(g, red, 0.2, high - 2.8, 3.2, bx - hw, 2.8 + (high - 2.8) / 2, bz);
+    // The pointed ends of the roof, and the two sloping halves
+    const gable = new THREE.Shape();
+    gable.moveTo(-hd, 0);
+    gable.lineTo(hd, 0);
+    gable.lineTo(0, 2);
+    gable.lineTo(-hd, 0);
+    for (const s of [-1, 1]) {
+      const end = piece(g, new THREE.ShapeGeometry(gable), new THREE.MeshPhongMaterial({ color: 0xb83a2e, flatShading: true, side: THREE.DoubleSide }), bx + s * hw, high, bz);
+      end.rotation.y = Math.PI / 2;
+    }
+    for (const s of [-1, 1]) {
+      const half = box(g, paint(0x5a3a2a), BARN.w + 0.6, 0.15, Math.hypot(hd, 2) + 0.4, bx, high + 1, bz + s * hd / 2);
+      half.rotation.x = s * Math.atan2(2, hd);
+    }
+    for (const s of [-1, 1]) box(g, white, 0.14, high, 0.14, bx - hw - 0.05, high / 2, bz + s * 1.65);
+    box(g, white, 0.14, 0.14, 3.4, bx - hw - 0.05, 2.85, bz);
+    // The doors swing on hinges at their outer edges
+    moving.barnDoors = [];
+    for (const s of [-1, 1]) {
+      const hinge = new THREE.Group();
+      hinge.position.set(bx - hw - 0.12, 0, bz + s * 1.6);
+      box(hinge, red, 0.12, 2.75, 1.58, 0, 1.38, -s * 0.79);
+      box(hinge, white, 0.14, 0.12, 1.5, 0, 1.38, -s * 0.79).rotation.x = s * 0.9;
+      box(hinge, white, 0.14, 0.12, 1.5, 0, 1.38, -s * 0.79).rotation.x = -s * 0.9;
+      hinge.rotation.y = extra.locked ? 0 : s * 1.7;
+      hinge.userData.side = s;
+      g.add(hinge);
+      moving.barnDoors.push(hinge);
+    }
+    // Hay bales inside and out
+    for (let n = 0; n < 4; n++) box(g, paint(0xe8c860), 1, 0.6, 0.6, bx + (n < 2 ? 1.5 : -hw - 1.6), 0.3 + (n % 2) * 0.6, bz + (n < 2 ? -1.5 : 2.9));
+    const c = document.createElement("canvas");
+    c.width = 256;
+    c.height = 64;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#f4ecd8";
+    pen.fillRect(0, 0, 256, 64);
+    pen.fillStyle = "#8a2a1e";
+    pen.font = "bold 34px Georgia, serif";
+    pen.textAlign = "center";
+    pen.fillText("DINO BARN", 128, 45);
+    const sign = piece(g, new THREE.PlaneGeometry(1.8, 0.45), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), bx - hw - 0.12, high + 0.5, bz);
+    sign.rotation.y = -Math.PI / 2;
+    // Sleepy Zzz's float up from the roof while your dinosaurs are asleep inside
+    if (extra.locked) {
+      for (let n = 0; n < 3; n++) {
+        const z = new THREE.Sprite(SIGNS.zzz.clone());
+        z.position.set(bx + (n - 1) * 1.2, high + 3 + n * 0.6, bz);
+        z.scale.setScalar(1.1 - n * 0.2);
+        g.add(z);
+        moving.zzz.push(z);
+      }
+    }
+  }
+  if (built.yard) {
+    // The training yard, on the ground: a ring of fence, three logs to jump, a hoop, a dummy and a post
+    const yx = YARD.x, yz = YARD.z;
+    for (let n = 0; n < 28; n++) {
+      const a = n * Math.PI / 14;
+      let turn = a - YARD.gate;
+      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      if (Math.abs(turn) < 0.3) continue;
+      box(g, darkWood, 0.16, 1.2, 0.16, yx + Math.cos(a) * YARD.r, 0.6, yz + Math.sin(a) * YARD.r);
+      let next = a + Math.PI / 14 - YARD.gate;
+      next = Math.atan2(Math.sin(next), Math.cos(next));
+      if (Math.abs(next) < 0.3) continue;
+      const mid = a + Math.PI / 28;
+      for (const h of [0.45, 1.05]) box(g, wood, 1.18, 0.1, 0.08, yx + Math.cos(mid) * YARD.r, h, yz + Math.sin(mid) * YARD.r).rotation.y = Math.PI / 2 - mid;
+    }
+    for (const a of YARD_LOGS) {
+      const log = piece(g, new THREE.CylinderGeometry(0.22, 0.22, 1.7, 8), paint(0x7a5232), yx + Math.cos(a) * YARD_RUN, 0.22, yz + Math.sin(a) * YARD_RUN);
+      log.rotation.set(0, -a, Math.PI / 2);
+    }
+    const hoop = piece(g, new THREE.TorusGeometry(0.9, 0.07, 6, 16), paint(0xd8442e), yx + Math.cos(YARD.gate + Math.PI) * YARD_RUN, 1, yz + Math.sin(YARD.gate + Math.PI) * YARD_RUN);
+    hoop.rotation.y = -(YARD.gate + Math.PI);
+    piece(g, new THREE.CylinderGeometry(0.25, 0.3, 1.3, 8), paint(0xe8c870), yx, 0.65, yz);
+    ball(g, paint(0xe8c870), 0.3, 0.3, 0.3, yx, 1.55, yz);
+    const post = yardPost();
+    box(g, darkWood, 0.18, 1.5, 0.18, post.x, 0.75, post.z);
+    ball(g, paint(0xd8e0e8, 0x333333), 0.07, 0.07, 0.07, post.x, 1.4, post.z + 0.12);
+    box(g, paint(0xffd23a), 0.6, 0.35, 0.05, post.x, 1.15, post.z - 0.12);
+  }
+  if (built.scarer) {
+    // On top of the roof: a pole with shiny spinning blades
+    piece(g, new THREE.CylinderGeometry(0.05, 0.07, 2, 6), darkWood, 0, tip + 0.8, 0);
+    moving.scarer = new THREE.Group();
+    moving.scarer.position.set(0, tip + 1.9, 0);
+    const shiny = new THREE.MeshPhongMaterial({ color: 0xe8eef4, emissive: 0x334455, shininess: 140, specular: 0xffffff, flatShading: true });
+    for (let n = 0; n < 4; n++) {
+      const blade = box(moving.scarer, shiny, 1.4, 0.04, 0.35, Math.cos(n * Math.PI / 2) * 0.75, 0, Math.sin(n * Math.PI / 2) * 0.75);
+      blade.rotation.set(0.4, -n * Math.PI / 2, 0);
+    }
+    ball(moving.scarer, paint(0xd8442e), 0.14, 0.14, 0.14, 0, 0, 0);
+    g.add(moving.scarer);
+  }
+  if (built.nest) {
+    const nest = new THREE.Group();
+    nest.position.set(SPOTS.nest.x, DECK, SPOTS.nest.z);
+    box(nest, wood, 1.2, 0.5, 1.2, 0, 0.25, 0);
+    piece(nest, new THREE.CylinderGeometry(0.5, 0.5, 0.12, 10), paint(0xe8d070), 0, 0.52, 0);
+    if (egg) ball(nest, paint(0xf4ecd0), 0.24, 0.32, 0.24, 0, 0.8, 0);
+    g.add(nest);
+  }
+  if (built.horn) {
+    const horn = new THREE.Group();
+    horn.position.set(SPOTS.horn.x, DECK, SPOTS.horn.z);
+    box(horn, darkWood, 0.2, 1, 0.2, 0, 0.5, 0.5);
+    box(horn, darkWood, 0.2, 0.6, 0.2, 0, 0.3, -0.5);
+    const cone = piece(horn, new THREE.ConeGeometry(0.75, 2.6, 12, 1, true), new THREE.MeshPhongMaterial({ color: 0xf4ecd8, flatShading: true, side: THREE.DoubleSide }), 0, 1.15, -0.1);
+    cone.rotation.x = Math.PI / 2 + 0.3;
+    g.add(horn);
+  }
+  // ----- Builder Bea's scaffolding, while the Grand Treehouse is being built -----
+  if (extra.scaffold) {
+    const pole = paint(0x8a8a90);
+    const plank = paint(0xc8a060);
+    for (let n = 0; n < 10; n++) {
+      const a = n * Math.PI / 5;
+      box(g, pole, 0.15, DECK + GRAND.up + 2, 0.15, Math.cos(a) * 9.6, (DECK + GRAND.up + 2) / 2, Math.sin(a) * 9.6);
+    }
+    for (const h of [DECK + 3, DECK + 7, DECK + GRAND.up - 0.3]) {
+      for (let n = 0; n < 10; n++) {
+        const a = n * Math.PI / 5 + Math.PI / 10;
+        box(g, plank, 6, 0.12, 0.7, Math.cos(a) * 9.4, h, Math.sin(a) * 9.4).rotation.y = Math.PI / 2 - a;
+      }
+    }
+    // Half-built floor beams up where the Grand Treehouse will be
+    for (let n = 0; n < 8; n++) {
+      const a = n * Math.PI / 4;
+      box(g, wood, 7.5, 0.3, 0.4, Math.cos(a) * 5, DECK + GRAND.up - 0.2, Math.sin(a) * 5).rotation.y = -a;
+    }
+  }
+
+  // ----- The Grand Treehouse -----
+  if (built.grand) {
+    const up = DECK + GRAND.up;
+    const gw = paint(PAINTS[design.walls].hex);
+    const gw2 = paint(new THREE.Color(PAINTS[design.walls].hex).multiplyScalar(0.88).getHex());
+    piece(g, new THREE.CylinderGeometry(GRAND.r, GRAND.r - 0.5, 0.4, 32), wood, 0, up - 0.2, 0);
+    piece(g, new THREE.CylinderGeometry(GRAND.r + 0.1, GRAND.r + 0.1, 0.16, 32), darkWood, 0, up - 0.45, 0);
+    for (let n = 0; n < 8; n++) {
+      const a = n * Math.PI / 4 + 0.2;
+      const beam = piece(g, new THREE.CylinderGeometry(0.22, 0.22, 8.5, 6), darkWood, Math.cos(a) * 4, up - 3, Math.sin(a) * 4);
+      beam.rotation.set(Math.sin(a) * 0.95, 0, -Math.cos(a) * 0.95);
+    }
+    // A railing all the way round the balcony
+    for (let n = 0; n < 40; n++) {
+      const a = n * Math.PI / 20;
+      box(g, darkWood, 0.12, 1.05, 0.12, Math.cos(a) * (GRAND.r - 0.15), up + 0.52, Math.sin(a) * (GRAND.r - 0.15));
+    }
+    piece(g, new THREE.TorusGeometry(GRAND.r - 0.15, 0.07, 5, 48), wood, 0, up + 1.05, 0).rotation.x = Math.PI / 2;
+    // The big round house, with a doorway facing south, big windows, and a tall roof with a chimney
+    const H = GRAND.house;
+    const planks = 22;
+    for (let n = 1; n < planks; n++) {
+      const a = Math.PI / 2 + n * Math.PI * 2 / planks;
+      const w = 2 * H * Math.tan(Math.PI / planks) + 0.05;
+      box(g, n % 2 ? gw : gw2, w, 3.4, 0.18, Math.cos(a) * H, up + 1.7, Math.sin(a) * H).rotation.y = Math.PI / 2 - a;
+      if (n % 3 === 0 && n !== 0) {
+        const win = box(g, glass, w * 0.7, 1.2, 0.22, Math.cos(a) * H, up + 2, Math.sin(a) * H);
+        win.rotation.y = Math.PI / 2 - a;
+      }
+    }
+    box(g, gw, 2, 0.8, 0.18, 0, up + 3, H - 0.05);
+    for (const s of [-1, 1]) box(g, darkWood, 0.18, 2.7, 0.24, s * 0.95, up + 1.35, H - 0.03);
+    piece(g, new THREE.ConeGeometry(H + 1.2, 4, 22), top, 0, up + 5.4, 0);
+    box(g, paint(0x8a7a6a), 0.9, 2.4, 0.9, -4.6, up + 5.6, 1.2);
+    // Inside: a big bed, a kitchen, a big workbench, a storage chest, a sofa by a fireplace, a bookshelf, a table
+    const at = function (name) { return GRAND_SPOTS[name]; };
+    const turnIn = function (spot) { return Math.atan2(spot.x, spot.z); };       // (so things face the middle)
+    const bedSpot = at("bed");
+    const bed = new THREE.Group();
+    bed.position.set(bedSpot.x, up, bedSpot.z);
+    bed.rotation.y = turnIn(bedSpot);
+    box(bed, darkWood, 2.2, 0.5, 3, 0, 0.25, 0);
+    box(bed, paint(0xf4f4f4), 2.1, 0.25, 2.9, 0, 0.6, 0);
+    box(bed, top, 2.15, 0.15, 1.9, 0, 0.78, 0.5);
+    for (const s of [-0.5, 0.5]) box(bed, paint(0xffffff), 0.8, 0.22, 0.5, s, 0.82, -1.1);
+    box(bed, darkWood, 2.2, 1.2, 0.15, 0, 0.6, -1.55);
+    g.add(bed);
+    const k = at("kitchen");
+    const kitchen = new THREE.Group();
+    kitchen.position.set(k.x, up, k.z);
+    kitchen.rotation.y = turnIn(k);
+    box(kitchen, paint(0xf0ece4), 3, 0.95, 0.8, 0, 0.47, 0);
+    box(kitchen, paint(0x3a3a44), 1, 0.05, 0.7, -0.8, 0.97, 0);
+    for (let n = 0; n < 2; n++) post(kitchen, paint(0xd8442e), 0.18, 0.16, 0.2, -1 + n * 0.45, 1.08, 0);
+    box(kitchen, paint(0x8ac8e8), 0.7, 0.05, 0.5, 0.8, 0.97, 0);
+    g.add(kitchen);
+    const b = at("bench");
+    const bigBench = new THREE.Group();
+    bigBench.position.set(b.x, up, b.z);
+    bigBench.rotation.y = turnIn(b);
+    box(bigBench, wood, 2.4, 0.12, 1, 0, 0.9, 0);
+    box(bigBench, darkWood, 2.2, 0.85, 0.8, 0, 0.43, 0);
+    box(bigBench, darkWood, 2.4, 1.4, 0.1, 0, 1.6, 0.5);           // a board of neatly hung tools
+    for (let n = 0; n < 5; n++) box(bigBench, paint([0x9a9a9e, 0x8a6238, 0xd8442e, 0x9a9a9e, 0xffd23a][n]), 0.12, 0.6, 0.06, -0.9 + n * 0.45, 1.6, 0.44);
+    g.add(bigBench);
+    const c = at("chest");
+    const chest = new THREE.Group();
+    chest.position.set(c.x, up, c.z);
+    chest.rotation.y = turnIn(c);
+    box(chest, paint(0x8a5a2e), 1.6, 0.8, 0.9, 0, 0.4, 0);
+    box(chest, paint(0xd8a83a), 1.64, 0.1, 0.94, 0, 0.7, 0);
+    g.add(chest);
+    const s = at("sofa");
+    const sofa = new THREE.Group();
+    sofa.position.set(s.x, up, s.z);
+    sofa.rotation.y = turnIn(s);
+    box(sofa, paint(0x4a7ad8), 2.6, 0.45, 1, 0, 0.35, 0);
+    box(sofa, paint(0x4a7ad8), 2.6, 0.8, 0.3, 0, 0.75, -0.4);
+    for (const side of [-1, 1]) box(sofa, paint(0x3a6ac8), 0.3, 0.7, 1, side * 1.3, 0.45, 0);
+    g.add(sofa);
+    // The fireplace, against the wall behind the sofa
+    const fx = s.x * 1.27, fz = s.z * 1.27;
+    box(g, paint(0x8a7a6a), 1.8, 1.6, 0.6, fx, up + 0.8, fz).rotation.y = turnIn(s);
+    moving.hearth = glow(g, 0xff8a3a, 1.6, fx * 0.95, up + 0.5, fz * 0.95);
+    const sh = at("shelf");
+    const shelf = new THREE.Group();
+    shelf.position.set(sh.x, up, sh.z);
+    shelf.rotation.y = turnIn(sh);
+    box(shelf, darkWood, 3, 2.6, 0.4, 0, 1.3, 0);
+    for (let row = 0; row < 4; row++) for (let n = 0; n < 12; n++) box(shelf, paint([0xd8442e, 0x4a8ad8, 0x4aa84a, 0xffd23a, 0x8a5ac8, 0xff8a3a][(n + row) % 6]), 0.18, 0.42, 0.28, -1.25 + n * 0.22, 0.4 + row * 0.6, 0.06);
+    g.add(shelf);
+    const t = at("table");
+    piece(g, new THREE.CylinderGeometry(0.9, 0.9, 0.08, 14), wood, t.x, up + 0.8, t.z);
+    piece(g, new THREE.CylinderGeometry(0.1, 0.3, 0.8, 8), darkWood, t.x, up + 0.4, t.z);
+    for (let n = 0; n < 3; n++) box(g, paint(0xd8442e), 0.45, 0.45, 0.45, t.x + Math.cos(n * 2.1) * 1.3, up + 0.23, t.z + Math.sin(n * 2.1) * 1.3);
+    const rug = piece(g, new THREE.RingGeometry(2.2, 4.6, 32, 1), new THREE.MeshLambertMaterial({ color: 0x8a5ac8, side: THREE.DoubleSide }), 0, up + 0.03, 0);
+    rug.rotation.x = -Math.PI / 2;
+    rug.castShadow = false;
+    // The spiral staircase, from your deck all the way up
+    const st = GRAND.stairs;
+    post(g, darkWood, 0.18, 0.2, GRAND.up + 0.2, st.x, DECK + GRAND.up / 2, st.z);
+    for (let n = 0; n < 26; n++) {
+      const a = n * 0.55;
+      box(g, wood, 0.9, 0.1, 0.4, st.x + Math.cos(a) * 0.5, DECK + (n + 1) * GRAND.up / 27, st.z + Math.sin(a) * 0.5).rotation.y = -a;
+    }
+    // Tidier: a neat board of tools over your old workbench, too
+    const bx = Math.cos(-Math.PI / 4) * (R - 0.35), bz = Math.sin(-Math.PI / 4) * (R - 0.35);
+    const board = box(g, darkWood, 1.4, 0.9, 0.06, bx, DECK + 1.55, bz);
+    board.rotation.y = Math.PI / 4;
+    for (let n = 0; n < 4; n++) {
+      const tool = box(g, paint([0x9a9a9e, 0x8a6238, 0xd8442e, 0xffd23a][n]), 0.1, 0.55, 0.05, bx - 0.4 * Math.cos(Math.PI / 4) + n * 0.27 * Math.cos(Math.PI / 4), DECK + 1.55, bz - 0.4 * Math.sin(Math.PI / 4) * -1 - n * 0.27 * Math.sin(Math.PI / 4));
+      tool.rotation.y = Math.PI / 4;
+    }
+  }
+
+  // ----- Decorations you have made -----
+  if (built.pots) {
+    for (const a of [0.95, 2.35, -1.0, -2.35, 1.45]) {
+      const px = Math.cos(a) * (DECK_R - 0.45), pz = Math.sin(a) * (DECK_R - 0.45);
+      piece(g, new THREE.CylinderGeometry(0.22, 0.16, 0.32, 8), paint(0xc8743a), px, DECK + 0.16, pz);
+      ball(g, paint(0x3f9a3a), 0.2, 0.16, 0.2, px, DECK + 0.38, pz);
+      for (let n = 0; n < 3; n++) ball(g, paint([0xff5a8a, 0xffd23a, 0xc87aff][n]), 0.07, 0.07, 0.07, px + Math.cos(n * 2.1 + a) * 0.12, DECK + 0.5, pz + Math.sin(n * 2.1 + a) * 0.12);
+    }
+  }
+  if (built.rug) {
+    const rug = piece(g, new THREE.RingGeometry(2.05, 3.0, 24, 1), new THREE.MeshLambertMaterial({ color: 0xd8442e, side: THREE.DoubleSide }), 0, DECK + 0.02, 0);
+    rug.rotation.x = -Math.PI / 2;
+    rug.castShadow = false;
+    const stripe = piece(g, new THREE.RingGeometry(2.4, 2.6, 24, 1), new THREE.MeshLambertMaterial({ color: 0xffd23a, side: THREE.DoubleSide }), 0, DECK + 0.03, 0);
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.castShadow = false;
+  }
+  if (built.shelf) {
+    const shelf = new THREE.Group();
+    shelf.position.set(-R + 0.55, DECK, 0.3);
+    shelf.rotation.y = Math.PI / 2;
+    box(shelf, darkWood, 1.3, 1.8, 0.35, 0, 0.9, 0);
+    for (let row = 0; row < 3; row++) {
+      for (let n = 0; n < 6; n++) box(shelf, paint([0xd8442e, 0x4a8ad8, 0x4aa84a, 0xffd23a, 0x8a5ac8, 0xff8a3a][(n + row * 2) % 6]), 0.13, 0.36, 0.25, -0.45 + n * 0.18, 0.35 + row * 0.55, 0.04);
+    }
+    g.add(shelf);
+  }
+  if (built.chimes) {
+    moving.chimes = [];
+    const cx = Math.cos(Math.PI / 2 + 0.55) * (R + 0.4), cz = Math.sin(Math.PI / 2 + 0.55) * (R + 0.4);
+    piece(g, new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8), wood, cx, DECK + 2.35, cz);
+    for (let n = 0; n < 5; n++) {
+      const bar = new THREE.Group();
+      bar.position.set(cx + Math.cos(n * 1.26) * 0.11, DECK + 2.33, cz + Math.sin(n * 1.26) * 0.11);
+      piece(bar, new THREE.CylinderGeometry(0.02, 0.02, 0.35 + n * 0.08, 6), new THREE.MeshPhongMaterial({ color: 0xd8e0e8, shininess: 120 }), 0, -0.2 - n * 0.04, 0);
+      g.add(bar);
+      moving.chimes.push(bar);
+    }
+  }
+  if (built.lights) {
+    moving.bulbs = [];
+    const ring = shape === "square" ? R * 1.12 : R + 0.25;
+    for (let n = 0; n < 28; n++) {
+      const a = n / 28 * Math.PI * 2;
+      const bulb = ball(g, bright([0xff5a8a, 0xffd23a, 0x5ad8ff, 0x7aff7a][n % 4]), 0.07, 0.09, 0.07, Math.cos(a) * ring, DECK + high + 0.05 - (n % 2) * 0.08, Math.sin(a) * ring);
+      bulb.castShadow = false;
+      moving.bulbs.push(bulb);
+    }
+  }
+  if (built.icedino || built.obsdino || built.cactuspot) {
+    // Statues and a cactus on the deck, out of the way of the doorway and the ladders
+    const ice = new THREE.MeshPhongMaterial({ color: 0xbff0ff, emissive: 0x2a5a6a, transparent: true, opacity: 0.8, shininess: 140 });
+    const glassy = new THREE.MeshPhongMaterial({ color: 0x1a1a24, specular: 0x8a8aff, shininess: 160 });
+    const statue = function (material, x, z, turn) {
+      const s = new THREE.Group();
+      s.position.set(x, DECK, z);
+      s.rotation.y = turn;
+      box(s, paint(0x8a8a90), 0.7, 0.3, 0.7, 0, 0.15, 0);
+      ball(s, material, 0.25, 0.28, 0.42, 0, 0.75, 0.05);
+      ball(s, material, 0.16, 0.16, 0.25, 0, 1.08, -0.38);
+      piece(s, new THREE.ConeGeometry(0.12, 0.6, 6), material, 0, 0.7, 0.55).rotation.x = Math.PI / 2 + 0.3;
+      for (const side of [-1, 1]) piece(s, new THREE.CylinderGeometry(0.07, 0.05, 0.45, 6), material, side * 0.14, 0.45, 0.12);
+      g.add(s);
+    };
+    if (built.icedino) statue(ice, Math.cos(-0.65) * 4.5, Math.sin(-0.65) * 4.5, 0.8);
+    if (built.obsdino) statue(glassy, Math.cos(2.95) * 4.6, Math.sin(2.95) * 4.6, -1.2);
+    if (built.cactuspot) {
+      const cx = Math.cos(1.15) * 4.4, cz = Math.sin(1.15) * 4.4;
+      piece(g, new THREE.CylinderGeometry(0.28, 0.2, 0.4, 8), paint(0xc8743a), cx, DECK + 0.2, cz);
+      piece(g, new THREE.CylinderGeometry(0.12, 0.13, 0.9, 7), paint(0x4a9a4a), cx, DECK + 0.85, cz);
+      piece(g, new THREE.CylinderGeometry(0.06, 0.06, 0.35, 6), paint(0x4a9a4a), cx + 0.18, DECK + 0.95, cz);
+      ball(g, paint(0xff5a8a), 0.07, 0.07, 0.07, cx, DECK + 1.33, cz);
+    }
+  }
+  if (built.lavalamp) {
+    const lx = R - 0.75, lz = 0.5;
+    piece(g, new THREE.CylinderGeometry(0.16, 0.2, 0.18, 10), paint(0xd8a83a), lx, DECK + 0.09, lz);
+    piece(g, new THREE.CylinderGeometry(0.11, 0.17, 0.55, 10), new THREE.MeshPhongMaterial({ color: 0xff8a3a, emissive: 0x8a2a00, transparent: true, opacity: 0.6 }), lx, DECK + 0.46, lz);
+    piece(g, new THREE.ConeGeometry(0.12, 0.15, 10), paint(0xd8a83a), lx, DECK + 0.8, lz);
+    moving.blobs = [];
+    for (let n = 0; n < 3; n++) {
+      const blob = ball(g, bright(0xffd23a), 0.06, 0.08, 0.06, lx + (n - 1) * 0.03, DECK + 0.25, lz);
+      blob.userData.y0 = DECK + 0.25;
+      moving.blobs.push(blob);
+    }
+  }
+  if (built.pearllamp) {
+    const a = Math.PI / 2 - 0.55;
+    const lx = Math.cos(a) * (R + 0.4), lz = Math.sin(a) * (R + 0.4);
+    piece(g, new THREE.CylinderGeometry(0.01, 0.01, 0.4, 4), rope, lx, DECK + 2.4, lz);
+    piece(g, new THREE.CylinderGeometry(0.16, 0.22, 0.12, 8), paint(0xd8a83a), lx, DECK + 2.2, lz);
+    ball(g, bright(0xf4f8ff), 0.15, lx, DECK + 2.05, lz).castShadow = false;
+    moving.pearlGlow = glow(g, 0xd8e8ff, 1.2, lx, DECK + 2.05, lz);
+  }
+  if (built.idolstand) {
+    const ix = Math.cos(0.25) * 4.3, iz = Math.sin(0.25) * 4.3;
+    box(g, paint(0x9a9282), 0.6, 0.8, 0.6, ix, DECK + 0.4, iz);
+    piece(g, new THREE.ConeGeometry(0.22, 0.7, 6), new THREE.MeshPhongMaterial({ color: 0xffd23a, emissive: 0x4a3400, shininess: 120 }), ix, DECK + 1.15, iz);
+    ball(g, paint(0xffd23a), 0.12, 0.12, 0.12, ix, DECK + 1.55, iz);
+  }
+  if (built.wheel) {
+    const a = 1.9;
+    const wx = Math.cos(a) * (DECK_R - 0.2), wz = Math.sin(a) * (DECK_R - 0.2);
+    const wheel = new THREE.Group();
+    wheel.position.set(wx, DECK + 1.2, wz);
+    wheel.rotation.y = Math.PI / 2 - a;
+    piece(wheel, new THREE.TorusGeometry(0.5, 0.06, 6, 16), paint(0x6a4a2a), 0, 0, 0);
+    for (let n = 0; n < 8; n++) {
+      const spoke = box(wheel, paint(0x8a6238), 0.06, 1.3, 0.06, 0, 0, 0);
+      spoke.rotation.z = n * Math.PI / 8;
+    }
+    ball(wheel, paint(0xd8a83a), 0.12, 0.12, 0.12, 0, 0, 0);
+    g.add(wheel);
+  }
+  if (built.fossilwall) {
+    // A wooden plaque on the inside of the north-west wall, with a fossil skull on it
+    const z = shape === "square" ? -R + 0.12 : -Math.sqrt(R * R - 2.25) + 0.15;
+    const plaque = new THREE.Group();
+    plaque.position.set(-1.5, DECK + 1.6, z);
+    plaque.rotation.y = shape === "square" ? 0 : Math.atan2(1.5, -z) * 0.6;
+    box(plaque, darkWood, 0.8, 0.6, 0.06, 0, 0, 0);
+    ball(plaque, paint(0xe8dcc0), 0.24, 0.17, 0.14, 0, 0.02, 0.08);
+    for (const s of [-1, 1]) ball(plaque, paint(0x3a3020), 0.05, 0.05, 0.03, s * 0.09, 0.05, 0.2);
+    piece(plaque, new THREE.ConeGeometry(0.04, 0.12, 5), paint(0xf4ecd8), -0.12, -0.12, 0.12);
+    piece(plaque, new THREE.ConeGeometry(0.04, 0.12, 5), paint(0xf4ecd8), 0.12, -0.12, 0.12);
+    g.add(plaque);
+  }
+  return shade(g);
+}
+
+placeTempleStatues();
