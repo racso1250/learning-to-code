@@ -338,7 +338,18 @@ button b {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
+}
+
+/* The first and last things in a pop-up get "auto" margins. That keeps short pop-ups in the
+   middle, but lets tall ones (like the workbench) scroll all the way up to the top.
+   (Centring them with justify-content would cut off their top, where you can't scroll to it.) */
+.overlay > :first-child {
+  margin-top: auto;
+}
+
+.overlay > :last-child {
+  margin-bottom: auto;
 }
 
 .overlay[hidden] {

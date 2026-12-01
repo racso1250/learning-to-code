@@ -84,8 +84,12 @@
     toggle();
   });
 
-  // The F key works too (but not while typing in a box, like in Guess the Number)
+  // The F key works too (but not while typing in a box, like in Guess the Number).
+  // A game that needs F for something else sets window.NO_FULLSCREEN_KEY = true before loading this file.
+  const useF = !window.NO_FULLSCREEN_KEY;
+  if (!useF) button.title = "Full screen";
   document.addEventListener("keydown", function (event) {
+    if (!useF) return;
     const typing = event.target.tagName === "INPUT" || event.target.tagName === "TEXTAREA";
     if ((event.key === "f" || event.key === "F") && !typing && !event.ctrlKey && !event.metaKey) {
       toggle();
