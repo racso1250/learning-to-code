@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Nova Squadron</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>Nova Squadron</h1>
+    <p id="goal">Fly with Nova Squadron, and save the Halcyon system from the Iron Armada</p>
+    <div class="screen">
+      <canvas id="game"></canvas>
+      <div id="hud-panel" hidden>
+        <canvas id="hud"></canvas>
+      </div>
+      <p id="toast" hidden></p>
+
+      <div id="brief" class="overlay" hidden>
+        <h2 id="brief-title"></h2>
+        <p id="brief-text"></p>
+        <button id="brief-go" class="big">Launch! (Enter)</button>
+      </div>
+
+      <div id="result" class="overlay" hidden>
+        <h2 id="result-title" class="logo"></h2>
+        <p id="result-text"></p>
+        <p>
+          <button id="result-next" class="big">Next mission</button>
+          <button id="result-retry">Try again</button>
+          <button id="result-menu">Back to the hangar</button>
+        </p>
+      </div>
+
+      <div id="intro" class="overlay">
+        <h2 class="logo">Nova Squadron</h2>
+        <p>The peaceful Halcyon system is under attack by the Iron Armada! You are the newest pilot of Nova Squadron, flying from the carrier Bright Harbour with Captain Rhee and Tibs at your side.</p>
+        <p class="small">Paint your fighter:</p>
+        <div id="paints"></div>
+        <p class="small">Pick a mission (finish one to open the next):</p>
+        <div id="missions"></div>
+        <p class="keys">Arrow keys or mouse (click first): steer &nbsp; A, D: roll &nbsp; W, S: faster, slower<br>Space or hold the mouse button: lasers &nbsp; R: homing missile &nbsp; Shift: boost</p>
+      </div>
+    </div>
+    <p class="help">Fly through space with your two wingmen and battle the Iron Armada. Your shields soak up hits, and come back if you get away from danger for a few seconds. Red brackets are enemies, green are friends, and yellow are the things you need to do (an arrow at the edge of the screen points the way). For a missile, point your nose at an enemy until a red circle locks on, then press R. If the game runs slowly, make the window smaller.</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=1"></script>
+    <script src="scene.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>
