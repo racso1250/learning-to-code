@@ -55,6 +55,20 @@ function stepTo(d, x, z, speed, dt) {
 }
 
 // Wander about inside the herd's home
+// ----- Decorations that keep dinosaurs away from your treehouse -----
+const KEEP_FAR = 60;          // how far from your tree they keep away
+const BIG_HUNTERS = ["rex", "allo", "carno", "spino", "nanuq", "cerato"];
+// Does one of your decorations keep this dinosaur away from your tree?
+function keptAway(d) {
+  if (d.isPet) return false;
+  const built = state.built;
+  if (built.chimes && d.herd.act === "thief") return true;                       // Compsognathus hate the tinkling
+  if (built.lights && d.kind === "raptor" && isNight()) return true;             // raptors don't like the lights
+  if (built.cactuspot && d.kind === "dilo") return true;                         // Dilophosaurus keep clear of prickles
+  if (built.obsdino && BIG_HUNTERS.includes(d.kind)) return true;                // big hunters think the statue is a rival
+  return false;
+}
+
 function roam(d, dt) {
   if (d.wait > 0) {
     d.wait -= dt;
@@ -65,7 +79,7 @@ function roam(d, dt) {
     if (d.kind === "rex") home = { x: 0, z: 0, r: 215 };       // the T. rex walks the whole island
     do {
       d.goal = landSpot(home, Math.random);
-    } while (d.kind === "rex" && gap(d.goal, HOME) < (isNight() ? 30 : 55));
+    } while ((d.kind === "rex" && gap(d.goal, HOME) < (isNight() ? 30 : 55)) || (keptAway(d) && gap(d.goal, HOME) < KEEP_FAR + 5 && Math.random() < 0.97));
   }
   if (stepTo(d, d.goal.x, d.goal.z, d.herd.walk, dt) < 1.5 || (d.stuck = (d.moving ? 0 : (d.stuck || 0) + dt)) > 2) {
     d.goal = null;
@@ -120,6 +134,15 @@ function updateDinos(dt) {
       continue;
     }
     if (state.time < (d.sleepUntil || 0)) continue;             // fast asleep (hit by a sleepy dart)
+    if (gap(d, HOME) < KEEP_FAR && keptAway(d)) {
+      // Too close to your decorated treehouse: it turns round and goes away
+      const away = Math.atan2(d.x - HOME.x, d.z - HOME.z);
+      if (d.mood === "chase" && gap(d, me) < 30) say("The " + SPECIES[d.kind].name + " stops, stares at your treehouse... and turns back!", 3);
+      d.mood = "roam";
+      d.goal = null;
+      stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.walk * 1.5, dt);
+      continue;
+    }
     if (d.mood === "sleep") {
       d.mood = "roam";
       d.wait = 2;
@@ -472,6 +495,7 @@ function makeFlyers() {
 // Can the pterosaurs see you (and get at you)? Not under thick trees, and not close to a burning flare.
 // (In Treetop Island 2 they never come for you in your treehouse, or anywhere near a bird scarer)
 function inTheOpen() {
+  if (state.built.icedino && gap(me, HOME) < KEEP_FAR) return false;    // (they think the ice dinosaur is a monster)
   return !me.up && forestAt(me.x, me.z) < 0.3 && !flareNear(me, 18) && !petNear("ptero", me, 30) && !scarerNear(me);
 }
 

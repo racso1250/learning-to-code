@@ -634,6 +634,13 @@ function take(type, find) {
     if (state.built.museum) rebuildHome();
     return;
   }
+  if (type === "flamefeather") {
+    give("flamefeather", 1);
+    drawFinds(type, state.time);
+    sound(playJingle);
+    say("A Flame feather! It is warm, and flickers like fire. Take it to your workbench to make a Flaming spear.", 6);
+    return;
+  }
   if (type === "plans") {
     give("plans", 1);
     drawFinds(type, state.time);
@@ -1194,9 +1201,27 @@ function jab() {
 // What happens when your spear hits a dinosaur (jabbed, or thrown)
 function spearHit(hit) {
   const name = SPECIES[hit.kind].name;
-  if (hit.kind === "rex") return say("The spear just bounces off the T. rex!", 3);
+  const fire = !!state.tools.flamespear;
+  if (fire) sound(function () { playNoise(0, 0.4, 1800, 600, 0.18); });
+  if (hit.kind === "rex") {
+    if (!fire) return say("The spear just bounces off the T. rex!", 3);
+    scare(hit, me, 25);
+    soundRoar();
+    return say("The flames singe the T. rex's nose! It roars, and stomps away from the fire!", 4);
+  }
+  if (fire && hit.herd.act !== "hunter") {
+    scare(hit, me, 30);
+    return say("Sizzle! The " + name + " yelps at the flames and runs away!", 3);
+  }
   if (hit.herd.act === "hunter") {
-    hit.hp -= state.tools.obspear ? 2 : 1;          // (the obsidian spear counts double)
+    hit.hp -= (state.tools.obspear ? 2 : 1) + (fire ? 1 : 0);          // (the obsidian spear counts double, and fire burns too)
+    if (fire && hit.hp > 0) {
+      hit.hp = Math.max(0, hit.hp);
+      hit.stun = 0.9;
+      scare(hit, me, 12);
+      soundGrowl();
+      return say("Sizzle! The " + name + " leaps back from the flames! " + (hit.hp === 1 ? "One more hit should see it off." : hit.hp + " more hits should see it off."), 3);
+    }
     hit.hp = Math.max(0, hit.hp);
     hit.stun = 0.9;
     soundGrowl();
@@ -1224,6 +1249,11 @@ const flyingSpear = new THREE.Group();
 piece(flyingSpear, new THREE.CylinderGeometry(0.03, 0.035, 1.9, 6), paint(0x8a6238), 0, 0, 0).rotation.x = Math.PI / 2;
 piece(flyingSpear, new THREE.ConeGeometry(0.07, 0.3, 5), paint(0x9a9a9e), 0, 0, -1.05).rotation.x = -Math.PI / 2;
 flyingSpear.rotation.order = "YXZ";
+const flyingFire = new THREE.Group();
+flyingFire.position.z = -1.2;
+for (const [colour, n] of [[0xff5a1a, 0], [0xffa02a, 1], [0xffe14a, 2]]) piece(flyingFire, new THREE.ConeGeometry(0.1 - n * 0.02, 0.45 - n * 0.1, 6), bright(colour), 0, 0.12, 0).castShadow = false;
+flyingFire.rotation.x = -Math.PI / 2;
+flyingSpear.add(flyingFire);
 flyingSpear.visible = false;
 scene.add(flyingSpear);
 
@@ -1428,13 +1458,19 @@ function drawFlares() {
 // ===== 7. Making things at your workbench =====
 function drawMake() {
   let html = "";
+  let decorTitle = false;
   for (const id in MAKES) {
     const item = MAKES[id];
+    if (item.type === "deco" && !decorTitle) {
+      decorTitle = true;
+      html += '<h3 class="bench-title">Decorations for your treehouse</h3>';
+    }
     const have = item.type === "kit" ? false : item.type === "tool" ? state.tools[id] : state.built[id];
     const needs = Object.keys(item.needs).map(function (type) {
       return '<span class="' + (state.bag[type] >= item.needs[type] ? "got" : "need") + '">' + ITEMS[type].name + " " + item.needs[type] + "</span>";
     }).join(", ");
-    html += '<button data-make="' + id + '"' + (have || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + needs) + "</button>";
+    const noTool = item.tool && !state.tools[item.tool];        // (some things are made from a tool you already have)
+    html += '<button data-make="' + id + '"' + (have || noTool || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + (noTool ? '<span class="need">your ' + MAKES[item.tool].name + "</span>, " : "") + needs) + "</button>";
   }
   el("make-list").innerHTML = html;
 }
@@ -1453,7 +1489,7 @@ function closeMake() {
 
 function make(id) {
   const item = MAKES[id];
-  if (!item || !canPay(item.needs) || state.tools[id] || state.built[id]) return soundNo();
+  if (!item || !canPay(item.needs) || state.tools[id] || state.built[id] || (item.tool && !state.tools[item.tool])) return soundNo();
   for (const type in item.needs) state.bag[type] -= item.needs[type];
   if (item.type === "kit") {
     for (const type in item.gives) give(type, item.gives[type]);
@@ -1470,7 +1506,7 @@ function make(id) {
   rebuildHome();
   soundMake();
   drawMake();
-  say("You made the " + item.name + "! " + item.what + ".", 5);
+  say("You made the " + item.name + "! " + item.what + ".", item.type === "deco" ? 8 : 5);
   checkGoals();
   save();
 }
@@ -1506,6 +1542,7 @@ function goalDone(n) {
   if (n === 24) return state.scarers.length > 0;
   if (n === 25) return !!state.tools.tranq && (state.slept2 || 0) > 0;
   if (n === 26) return state.pets.length > 0;
+  if (n === 27) return Object.keys(DECOR).filter(function (id) { return state.built[id]; }).length >= 4;
   return state.nights >= 10;
 }
 
@@ -1652,6 +1689,18 @@ const flame = piece(torchModel, new THREE.ConeGeometry(0.07, 0.22, 6), bright(0x
 torchModel.scale.setScalar(0.5);
 torchModel.position.set(0, -0.02, -0.25);
 const torchLight = new THREE.PointLight(0xffb060, 0, 26);
+// The flames on the tip of a Flaming spear (hidden until you have one)
+const spearFire = new THREE.Group();
+spearFire.position.set(0, 0, -1.02);
+const spearFlames = [0xff5a1a, 0xffa02a, 0xffe14a].map(function (colour, n) {
+  const cone = piece(spearFire, new THREE.ConeGeometry(0.07 - n * 0.015, 0.3 - n * 0.06, 6), bright(colour), 0, 0.1, 0);
+  cone.castShadow = false;
+  return cone;
+});
+spearModel.add(spearFire);
+const spearLight = new THREE.PointLight(0xff8a3a, 0, 14);
+spearLight.position.set(0, 0.2, -1);
+spearModel.add(spearLight);
 hand.add(spearModel, torchModel, torchLight);
 camera.add(hand);
 scene.add(camera);
@@ -1847,6 +1896,13 @@ function draw(dt) {
   const parts = homeModel.userData;
   if (parts.flag) parts.flag.rotation.y = Math.sin(wall * 3) * 0.25;
   if (parts.scarer) parts.scarer.rotation.y += dt * 5;
+  // Decorations: wind chimes swing, the lava lamp bubbles, fairy lights twinkle
+  if (parts.chimes) {
+    parts.chimes.forEach(function (bar, n) { bar.rotation.z = Math.sin(wall * 2 + n) * 0.15; });
+    if (me.up && !me.high && Math.random() < dt * 0.25) sound(function () { playTone(0, 0.6, 1320 + Math.random() * 600, 1320, 0.04); });
+  }
+  if (parts.blobs) parts.blobs.forEach(function (blob, n) { blob.position.y = blob.userData.y0 + ((wall * 0.15 + n * 0.37) % 1) * 0.32; });
+  if (parts.bulbs) parts.bulbs.forEach(function (bulb, n) { bulb.visible = dark > 0.2 ? Math.sin(wall * 3 + n * 1.7) > -0.6 : true; });
   if (parts.crystals) {
     parts.crystals.forEach(function (c, n) { c.rotation.y += dt * (n ? -1.5 : 1.5); c.position.y = c.userData.y0 + Math.sin(wall * 2 + n * 3) * 0.15; });
     parts.halo.scale.setScalar(5 + Math.sin(wall * 3) * 0.8 + dark * 6);
@@ -1905,6 +1961,12 @@ function draw(dt) {
   spearModel.visible = playing && !state.lit && !!state.tools.spear && !thrown;
   drawThrown();
   torchLight.intensity = state.lit && playing ? 1.1 + Math.sin(wall * 13) * 0.12 : 0;
+  const burning = !!state.tools.flamespear;
+  spearFire.visible = burning;
+  spearLight.intensity = burning && spearModel.visible ? 0.7 + Math.sin(wall * 17) * 0.15 : 0;
+  spearFlames.forEach(function (cone, n) { cone.scale.y = 1 + Math.sin(wall * (14 + n * 5)) * 0.35; });
+  flyingFire.visible = burning;
+  flyingFire.children.forEach(function (cone, n) { cone.scale.y = 1 + Math.sin(wall * (14 + n * 5)) * 0.35; });
   flame.scale.y = 1 + Math.sin(wall * 15) * 0.3;
   const thrust = Math.max(0, 1 - (wall - jabAt) / 0.25);
   hand.position.set(0.34, -0.3 - (me.moving ? Math.sin(wall * 8) * 0.012 : 0), -0.6 - thrust * 0.45);

@@ -349,6 +349,7 @@ function wadeLine(angle) {
   scatterIn("ice", "tundra");
   scatterIn("frostberry", "tundra");
   scatterIn("sandstone", "desert");
+  scatterIn("flamefeather", "desert", function (x, z) { return gap({ x: x, z: z }, OASIS) > OASIS.r + 10 && Math.hypot(x, z) > 300; });
   scatterIn("cactus", "desert");
   scatterIn("dig", "desert", function (x, z) { return gap({ x: x, z: z }, OASIS) > OASIS.r + 8; });
   scatterIn("obsidian", "volcano", function (x, z) { return gap({ x: x, z: z }, VOLCANO) > 22 && !lavaAt(x, z); });
@@ -393,12 +394,21 @@ const FIND_LOOKS = {
   frostcrystal: { shape: new THREE.OctahedronGeometry(0.6, 0), colour: 0x7af0ff, each: 1, glow: 0x2a8aaa },
   battery: { shape: new THREE.BoxGeometry(0.45, 0.3, 0.3), colour: 0x2a2a30, each: 1, glow: 0x1a2a1a },
   plans: { shape: new THREE.BoxGeometry(0.5, 0.06, 0.36), colour: 0xe8dca0, each: 1, glow: 0x3a3420 },
+  flamefeather: { shape: new THREE.ConeGeometry(0.16, 0.9, 5), colour: 0xff6a1a, each: 1, glow: 0xcc3a00 },
   fuel: { shape: new THREE.BoxGeometry(0.4, 0.55, 0.2), colour: 0xd82e1e, each: 1, glow: 0x3a0a00 },
   tooth: { shape: new THREE.ConeGeometry(0.28, 1.1, 6), colour: 0xfffbe8, each: 1 },
   crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
   whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
 };
 const findMeshes = {};
+// Flame feathers glow like little fires, so you can spot them across the sand
+const featherGlows = finds.flamefeather.map(function (find) {
+  const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xff7a2a, depthWrite: false, transparent: true }));
+  glow.position.set(find.x, find.y + 0.8, find.z);
+  glow.scale.setScalar(3.2);
+  scene.add(glow);
+  return glow;
+});
 for (const type in FIND_LOOKS) {
   const look = FIND_LOOKS[type];
   const mesh = new THREE.InstancedMesh(look.shape, paint(look.colour, look.glow || (type === "tooth" || type === "whistle" ? 0x555540 : 0x000000)), finds[type].length * look.each);
@@ -438,12 +448,14 @@ function drawFinds(type, now) {
       else if (type === "dig") helper.rotation.set(0, m ? 0.785 : -0.785, 0), helper.position.y += 0.03;
       else if (type === "obsidian") helper.rotation.set(n, n * 2, 0), helper.position.y += 0.2;
       else if (type === "fuel") helper.rotation.set(0, n, 0), helper.position.y += 0.28;
+      else if (type === "flamefeather") helper.rotation.set(0.25, n, 0.15), helper.position.y += 0.6, helper.scale.set(here * 0.9, here, here * 0.25);
       else if (type === "firecrystal" || type === "frostcrystal") helper.rotation.set(0, n, 0), helper.scale.set(here * 0.8, here * 1.5, here * 0.8);
       helper.updateMatrix();
       mesh.setMatrixAt(n * each + m, helper.matrix);
     }
   });
   mesh.instanceMatrix.needsUpdate = true;
+  if (type === "flamefeather") finds[type].forEach(function (find, n) { featherGlows[n].visible = find.back <= now; });
 }
 
 // The berry bushes themselves, and the raptors' nests, never go away
@@ -1880,6 +1892,105 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     const cone = piece(horn, new THREE.ConeGeometry(0.75, 2.6, 12, 1, true), new THREE.MeshPhongMaterial({ color: 0xf4ecd8, flatShading: true, side: THREE.DoubleSide }), 0, 1.15, -0.1);
     cone.rotation.x = Math.PI / 2 + 0.3;
     g.add(horn);
+  }
+  // ----- Decorations you have made -----
+  if (built.pots) {
+    for (const a of [0.95, 2.35, -1.0, -2.35, 1.45]) {
+      const px = Math.cos(a) * (DECK_R - 0.45), pz = Math.sin(a) * (DECK_R - 0.45);
+      piece(g, new THREE.CylinderGeometry(0.22, 0.16, 0.32, 8), paint(0xc8743a), px, DECK + 0.16, pz);
+      ball(g, paint(0x3f9a3a), 0.2, 0.16, 0.2, px, DECK + 0.38, pz);
+      for (let n = 0; n < 3; n++) ball(g, paint([0xff5a8a, 0xffd23a, 0xc87aff][n]), 0.07, 0.07, 0.07, px + Math.cos(n * 2.1 + a) * 0.12, DECK + 0.5, pz + Math.sin(n * 2.1 + a) * 0.12);
+    }
+  }
+  if (built.rug) {
+    const rug = piece(g, new THREE.RingGeometry(2.05, 3.0, 24, 1), new THREE.MeshLambertMaterial({ color: 0xd8442e, side: THREE.DoubleSide }), 0, DECK + 0.02, 0);
+    rug.rotation.x = -Math.PI / 2;
+    rug.castShadow = false;
+    const stripe = piece(g, new THREE.RingGeometry(2.4, 2.6, 24, 1), new THREE.MeshLambertMaterial({ color: 0xffd23a, side: THREE.DoubleSide }), 0, DECK + 0.03, 0);
+    stripe.rotation.x = -Math.PI / 2;
+    stripe.castShadow = false;
+  }
+  if (built.shelf) {
+    const shelf = new THREE.Group();
+    shelf.position.set(-R + 0.55, DECK, 0.3);
+    shelf.rotation.y = Math.PI / 2;
+    box(shelf, darkWood, 1.3, 1.8, 0.35, 0, 0.9, 0);
+    for (let row = 0; row < 3; row++) {
+      for (let n = 0; n < 6; n++) box(shelf, paint([0xd8442e, 0x4a8ad8, 0x4aa84a, 0xffd23a, 0x8a5ac8, 0xff8a3a][(n + row * 2) % 6]), 0.13, 0.36, 0.25, -0.45 + n * 0.18, 0.35 + row * 0.55, 0.04);
+    }
+    g.add(shelf);
+  }
+  if (built.chimes) {
+    moving.chimes = [];
+    const cx = Math.cos(Math.PI / 2 + 0.55) * (R + 0.4), cz = Math.sin(Math.PI / 2 + 0.55) * (R + 0.4);
+    piece(g, new THREE.CylinderGeometry(0.15, 0.15, 0.04, 8), wood, cx, DECK + 2.35, cz);
+    for (let n = 0; n < 5; n++) {
+      const bar = new THREE.Group();
+      bar.position.set(cx + Math.cos(n * 1.26) * 0.11, DECK + 2.33, cz + Math.sin(n * 1.26) * 0.11);
+      piece(bar, new THREE.CylinderGeometry(0.02, 0.02, 0.35 + n * 0.08, 6), new THREE.MeshPhongMaterial({ color: 0xd8e0e8, shininess: 120 }), 0, -0.2 - n * 0.04, 0);
+      g.add(bar);
+      moving.chimes.push(bar);
+    }
+  }
+  if (built.lights) {
+    moving.bulbs = [];
+    const ring = shape === "square" ? R * 1.12 : R + 0.25;
+    for (let n = 0; n < 28; n++) {
+      const a = n / 28 * Math.PI * 2;
+      const bulb = ball(g, bright([0xff5a8a, 0xffd23a, 0x5ad8ff, 0x7aff7a][n % 4]), 0.07, 0.09, 0.07, Math.cos(a) * ring, DECK + high + 0.05 - (n % 2) * 0.08, Math.sin(a) * ring);
+      bulb.castShadow = false;
+      moving.bulbs.push(bulb);
+    }
+  }
+  if (built.icedino || built.obsdino || built.cactuspot) {
+    // Statues and a cactus on the deck, out of the way of the doorway and the ladders
+    const ice = new THREE.MeshPhongMaterial({ color: 0xbff0ff, emissive: 0x2a5a6a, transparent: true, opacity: 0.8, shininess: 140 });
+    const glassy = new THREE.MeshPhongMaterial({ color: 0x1a1a24, specular: 0x8a8aff, shininess: 160 });
+    const statue = function (material, x, z, turn) {
+      const s = new THREE.Group();
+      s.position.set(x, DECK, z);
+      s.rotation.y = turn;
+      box(s, paint(0x8a8a90), 0.7, 0.3, 0.7, 0, 0.15, 0);
+      ball(s, material, 0.25, 0.28, 0.42, 0, 0.75, 0.05);
+      ball(s, material, 0.16, 0.16, 0.25, 0, 1.08, -0.38);
+      piece(s, new THREE.ConeGeometry(0.12, 0.6, 6), material, 0, 0.7, 0.55).rotation.x = Math.PI / 2 + 0.3;
+      for (const side of [-1, 1]) piece(s, new THREE.CylinderGeometry(0.07, 0.05, 0.45, 6), material, side * 0.14, 0.45, 0.12);
+      g.add(s);
+    };
+    if (built.icedino) statue(ice, Math.cos(-0.65) * 4.5, Math.sin(-0.65) * 4.5, 0.8);
+    if (built.obsdino) statue(glassy, Math.cos(2.95) * 4.6, Math.sin(2.95) * 4.6, -1.2);
+    if (built.cactuspot) {
+      const cx = Math.cos(1.15) * 4.4, cz = Math.sin(1.15) * 4.4;
+      piece(g, new THREE.CylinderGeometry(0.28, 0.2, 0.4, 8), paint(0xc8743a), cx, DECK + 0.2, cz);
+      piece(g, new THREE.CylinderGeometry(0.12, 0.13, 0.9, 7), paint(0x4a9a4a), cx, DECK + 0.85, cz);
+      piece(g, new THREE.CylinderGeometry(0.06, 0.06, 0.35, 6), paint(0x4a9a4a), cx + 0.18, DECK + 0.95, cz);
+      ball(g, paint(0xff5a8a), 0.07, 0.07, 0.07, cx, DECK + 1.33, cz);
+    }
+  }
+  if (built.lavalamp) {
+    const lx = R - 0.75, lz = 0.5;
+    piece(g, new THREE.CylinderGeometry(0.16, 0.2, 0.18, 10), paint(0xd8a83a), lx, DECK + 0.09, lz);
+    piece(g, new THREE.CylinderGeometry(0.11, 0.17, 0.55, 10), new THREE.MeshPhongMaterial({ color: 0xff8a3a, emissive: 0x8a2a00, transparent: true, opacity: 0.6 }), lx, DECK + 0.46, lz);
+    piece(g, new THREE.ConeGeometry(0.12, 0.15, 10), paint(0xd8a83a), lx, DECK + 0.8, lz);
+    moving.blobs = [];
+    for (let n = 0; n < 3; n++) {
+      const blob = ball(g, bright(0xffd23a), 0.06, 0.08, 0.06, lx + (n - 1) * 0.03, DECK + 0.25, lz);
+      blob.userData.y0 = DECK + 0.25;
+      moving.blobs.push(blob);
+    }
+  }
+  if (built.fossilwall) {
+    // A wooden plaque on the inside of the north-west wall, with a fossil skull on it
+    const z = shape === "square" ? -R + 0.12 : -Math.sqrt(R * R - 2.25) + 0.15;
+    const plaque = new THREE.Group();
+    plaque.position.set(-1.5, DECK + 1.6, z);
+    plaque.rotation.y = shape === "square" ? 0 : Math.atan2(1.5, -z) * 0.6;
+    box(plaque, darkWood, 0.8, 0.6, 0.06, 0, 0, 0);
+    ball(plaque, paint(0xe8dcc0), 0.24, 0.17, 0.14, 0, 0.02, 0.08);
+    for (const s of [-1, 1]) ball(plaque, paint(0x3a3020), 0.05, 0.05, 0.03, s * 0.09, 0.05, 0.2);
+    piece(plaque, new THREE.ConeGeometry(0.04, 0.12, 5), paint(0xf4ecd8), -0.12, -0.12, 0.12);
+    piece(plaque, new THREE.ConeGeometry(0.04, 0.12, 5), paint(0xf4ecd8), 0.12, -0.12, 0.12);
+    g.add(plaque);
   }
   return shade(g);
 }

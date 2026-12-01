@@ -370,6 +370,7 @@ const ITEMS = {
   fuel: { name: "Fuel cans" },
   scarer: { name: "Bird scarers" },
   plans: { name: "Tranquilliser plans" },
+  flamefeather: { name: "Flame feather" },
   darts: { name: "Sleepy darts" },
 };
 
@@ -405,6 +406,7 @@ const FINDS = {
   battery: { count: 1, back: 99999, gives: 1, word: "Take the old jeep battery" },
   fuel: { count: 2, back: 99999, gives: 1, word: "Take the fuel can" },
   plans: { count: 1, back: 99999, gives: 1, word: "Open the filing cabinet" },
+  flamefeather: { count: 3, back: 900, gives: 1, word: "Pick up the glowing Flame feather" },
 };
 
 // ----- Things you can make at your workbench -----
@@ -422,6 +424,7 @@ const MAKES = {
   scarer:  { name: "Bird scarer", type: "kit", gives: { scarer: 1 }, needs: { wood: 3, vine: 2, scrap: 2 }, what: "A pole with shiny spinning blades. Press B to put it up anywhere on the ground: pterosaurs won't attack you anywhere near it" },
   tranq:   { name: "Tranquilliser gun", type: "tool", needs: { plans: 1, scrap: 3, wood: 2, rope: 1 }, what: "Built from the old plans. Press Z to fire a sleepy dart: any dinosaur it hits falls fast asleep for a while (big hunters need two darts)" },
   darts:   { name: "Sleepy darts (makes 4)", type: "kit", gives: { darts: 4 }, needs: { feather: 2, stick: 1, berry: 2 }, what: "Feathered darts dipped in sleepy berry juice, for your tranquilliser gun" },
+  flamespear: { name: "Flaming spear", type: "tool", tool: "spear", needs: { flamefeather: 1, vine: 1, stick: 1 }, what: "Tie the Flame feather to your spear, and its tip bursts into flames! Every hit burns: hunters get hurt more, and any dinosaur you hit runs away from the fire (even the T. rex!). It lights up the dark, too" },
   obspear: { name: "Obsidian spear", type: "tool", needs: { obsidian: 3, stick: 2, vine: 2 }, what: "A spear with a razor-sharp black glass tip. Every jab counts double" },
   torch:   { name: "Torch", type: "tool", needs: { stick: 1, vine: 1, wood: 1 }, what: "Press T to light it. Little dinosaurs are scared of fire" },
   fire:    { name: "Cooking fire", type: "part", needs: { stone: 4, wood: 3 }, what: "Cooks fish and eggs into big meals" },
@@ -464,12 +467,28 @@ function eggKind(egg) {
 }
 
 // What your raptors learn in the training yard, one trick at a time
+// ----- Decorations -----
+// Things to make your treehouse look nice. Each one has its own place in (or round) your treehouse.
+const DECOR = {
+  pots:      { name: "Flower pots", needs: { berry: 3, stone: 2, stick: 1 }, what: "Pots of bright flowers round the edge of your deck" },
+  rug:       { name: "Cosy rug", needs: { vine: 4, feather: 2 }, what: "A soft, stripy rug for the floor of your hut" },
+  shelf:     { name: "Bookshelf", needs: { wood: 4, stick: 2 }, what: "A bookshelf for your hut, full of books about dinosaurs" },
+  chimes:    { name: "Wind chimes", needs: { stick: 2, scrap: 1, vine: 1 }, what: "Wind chimes by your door. They tinkle in the breeze, and Compsognathus hate the sound: they keep away from your tree" },
+  lights:    { name: "Fairy lights", needs: { scrap: 2, vine: 3 }, what: "Little coloured lights round the top of your hut walls. They glow at night, and keep the night-time raptors away from your tree" },
+  icedino:   { name: "Ice dinosaur", needs: { ice: 3 }, what: "A sparkling dinosaur carved from Tundra ice. Pterosaurs think it's a monster, and won't swoop anywhere near your tree" },
+  cactuspot: { name: "Cactus in a pot", needs: { cactus: 2, stone: 1 }, what: "A prickly little Desert cactus, in a pot by your door. Dilophosaurus keep away from its prickles" },
+  obsdino:   { name: "Obsidian statue", needs: { obsidian: 3 }, what: "A shiny black statue of a T. rex. Big hunters (even the real T. rex) think it's a rival, and keep away from your tree" },
+  lavalamp:  { name: "Lava lamp", needs: { obsidian: 1, sandstone: 1, scrap: 1 }, what: "A glowing lamp with blobs of lava bubbling up and down inside" },
+  fossilwall: { name: "Fossil on the wall", needs: { fossil: 1, wood: 1 }, what: "One of your fossils, on a wooden plaque on the wall of your hut" },
+};
+
 // The fossil museum is a room too
 ROOMS_UP.push({ id: "museum", name: "Fossil museum", a: 2.75, wall: 0xe8e0d0, needs: { wood: 10, vine: 3, sandstone: 3 }, what: "A room for the fossils you dig up in the desert. Every fossil goes on show" });
 for (const room of ROOMS_UP) {
   room.x = Math.cos(room.a) * ROOM_FAR;
   room.z = Math.sin(room.a) * ROOM_FAR;
 }
+for (const id in DECOR) MAKES[id] = { name: DECOR[id].name, type: "deco", needs: DECOR[id].needs, what: DECOR[id].what };
 MAKES.lamp = { name: "Crystal lamp", type: "part", needs: { firecrystal: 1, frostcrystal: 1, scrap: 2 }, what: "The Fire crystal and the Frost crystal, together in a lamp on top of your treehouse. It glows for the whole island to see" };
 
 // The rooms can be made at your workbench too
@@ -534,5 +553,6 @@ const GOALS = [
   "Make a Bird scarer at your workbench, and put it up somewhere (press B)",
   "Find the plans in the Broken Ranger Outpost (north-east of your tree), make a Tranquilliser gun and some darts, and put a dinosaur to sleep",
   "Hatch a pet (any egg, in a nest box)",
+  "Decorate your treehouse: make 4 decorations at your workbench (look at the bottom of the list)",
   "Live on the island for 10 nights",
 ];
