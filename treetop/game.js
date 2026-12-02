@@ -40,7 +40,7 @@ function freshState() {
 let state = freshState();
 const homeY = groundAt(HOME.x, HOME.z);
 const me = { x: 0, z: 0, y: 0, yaw: 0, pitch: 0, up: true, high: false, riding: null, out: false, sneak: false, moving: false, running: false, still: 0, stamina: 1 };
-let mode = "intro";          // intro, design, play, make, card, name or won
+let mode = "intro";          // intro, design, play, make, card, name, won or paused
 let near = null;             // what E would do right now: { text, act }
 let locked = false;          // is the mouse steering the camera?
 let shake = 0;
@@ -1540,6 +1540,33 @@ function begin(saved) {
 }
 
 // ===== 12. Keys, mouse and buttons =====
+// ----- Pausing -----
+// Press P (or the Pause button) to stop the whole island: the clock, the dinosaurs,
+// your hunger, everything. Nothing moves until you press P again.
+function pauseGame() {
+  if (mode !== "play") return;
+  mode = "paused";
+  for (const code in keys) keys[code] = false;     // (so you don't keep walking when you come back)
+  if (document.exitPointerLock) document.exitPointerLock();
+  el("paused").hidden = false;
+  el("pause-btn").hidden = true;
+  soundPick();
+}
+
+function resumeGame() {
+  if (mode !== "paused") return;
+  mode = "play";
+  el("paused").hidden = true;
+  el("pause-btn").hidden = false;
+  if (document.activeElement) document.activeElement.blur();   // (so Space doesn't press a button by accident)
+  soundPick();
+}
+
+// If you switch to another tab or window, the game pauses by itself
+document.addEventListener("visibilitychange", function () {
+  if (document.hidden) pauseGame();
+});
+
 window.addEventListener("keydown", function (e) {
   if (e.target.tagName === "INPUT") {
     // Typing a name: Enter is the same as pressing the button
@@ -1557,6 +1584,10 @@ window.addEventListener("keydown", function (e) {
     if (e.code === "KeyE" || e.code === "Escape") closeMake();
     return;
   }
+  if (mode === "paused") {
+    if (e.code === "KeyP" || e.code === "Escape" || e.code === "Space") resumeGame();
+    return;
+  }
   if (mode !== "play") return;
   if (e.code === "KeyE" && near) near.act();
   else if (e.code === "Space") jab();
@@ -1565,6 +1596,7 @@ window.addEventListener("keydown", function (e) {
   else if (e.code === "KeyR") toggleStay();
   else if (e.code === "KeyX") throwFlare();
   else if (e.code === "KeyG") sendPack();
+  else if (e.code === "KeyP") pauseGame();
   else if (e.code === "KeyT") {
     if (!state.tools.torch) return say("You have no torch. Make one at your workbench.", 3);
     state.lit = !state.lit;
@@ -1620,6 +1652,8 @@ el("make-list").addEventListener("click", function (e) {
   if (button && !button.disabled) make(button.dataset.make);
 });
 el("make-close").addEventListener("click", closeMake);
+el("pause-btn").addEventListener("click", pauseGame);
+el("resume").addEventListener("click", resumeGame);
 el("make-design").addEventListener("click", function () {
   closeMake();
   openDesigner(true);

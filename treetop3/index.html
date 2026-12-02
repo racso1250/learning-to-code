@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Treetop Island 3</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-    <link rel="stylesheet" href="style.css?v=1">
+    <link rel="stylesheet" href="style.css?v=2">
   </head>
   <body>
     <h1>Treetop Island 3</h1>
@@ -26,6 +26,7 @@
         <div id="bag"></div>
         <p id="keys-line"></p>
         <canvas id="map" width="150" height="150"></canvas>
+        <button id="pause-btn" title="Pause the game (P)">II Pause</button>
         <div id="crosshair">+</div>
         <p id="hint" hidden></p>
       </div>
@@ -69,10 +70,16 @@
         <button id="won-close">Keep living here</button>
       </div>
 
+      <div id="paused" class="overlay" hidden>
+        <h2 class="logo">Paused</h2>
+        <p>The island is waiting for you. Nothing moves until you come back.</p>
+        <button id="resume" class="big">Keep playing (P)</button>
+      </div>
+
       <div id="intro" class="overlay">
         <h2 class="logo">Treetop Island 3</h2>
         <p>Something is blinking at the very top of Rex Ridge: an old radio tower! Fix its radio and call Builder Bea, and her crew will fly in to make your treehouse tidier and WAY bigger. Explore four new places too: a waterfall, a grove of glowing mushrooms, an ancient temple and a shipwreck. And the freezing Tundra, the baking Desert and the fiery Volcano Lands are still waiting...</p>
-        <p class="keys">W, A, S, D: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; C: sneak<br>E: pick up, climb, chop, use &nbsp; Q: eat &nbsp; J, Space or click: jab with your spear &nbsp; F: throw your spear (E calls it back)<br>T: torch &nbsp; X: throw a flare &nbsp; B: put up a bird scarer &nbsp; Z: fire a sleepy dart &nbsp; H: horn &nbsp; R, G: give your trained raptors orders (when you have them)</p>
+        <p class="keys">W, A, S, D: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; C: sneak<br>E: pick up, climb, chop, use &nbsp; Q: eat &nbsp; J, Space or click: jab with your spear &nbsp; F: throw your spear (E calls it back)<br>T: torch &nbsp; X: throw a flare &nbsp; B: put up a bird scarer &nbsp; Z: fire a sleepy dart &nbsp; H: horn &nbsp; R, G: give your trained raptors orders (when you have them) &nbsp; P: pause</p>
         <button id="continue" hidden>Continue</button>
         <button id="start">New game</button>
       </div>
@@ -86,7 +93,7 @@
     <script src="data.js?v=1"></script>
     <script src="scene.js?v=1"></script>
     <script src="dinos.js?v=1"></script>
-    <script src="game.js?v=1"></script>
+    <script src="game.js?v=2"></script>
     <!-- In this game F throws your spear, so the F key doesn't do full screen (the button still does) -->
     <script>window.NO_FULLSCREEN_KEY = true;</script>
     <script src="../fullscreen.js"></script>

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Treetop Island</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-    <link rel="stylesheet" href="style.css?v=2">
+    <link rel="stylesheet" href="style.css?v=3">
   </head>
   <body>
     <h1>Treetop Island</h1>
@@ -26,6 +26,7 @@
         <div id="bag"></div>
         <p id="keys-line"></p>
         <canvas id="map" width="150" height="150"></canvas>
+        <button id="pause-btn" title="Pause the game (P)">II Pause</button>
         <div id="crosshair">+</div>
         <p id="hint" hidden></p>
       </div>
@@ -69,10 +70,16 @@
         <button id="won-close">Keep living here</button>
       </div>
 
+      <div id="paused" class="overlay" hidden>
+        <h2 class="logo">Paused</h2>
+        <p>The island is waiting for you. Nothing moves until you come back.</p>
+        <button id="resume" class="big">Keep playing (P)</button>
+      </div>
+
       <div id="intro" class="overlay">
         <h2 class="logo">Treetop Island</h2>
         <p>You live in a giant tree, in a forest, on an island full of dinosaurs. First you design your treehouse. Then you climb down into the forest to find food, make tools, and build on new parts. Explore old ruined buildings, climb up to your lookout, raise a whole pack of raptors and train them. Watch out for raptors, the T. rex and swooping pterosaurs, and be back in your hammock before dark!</p>
-        <p class="keys">W, A, S, D: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; C: sneak<br>E: pick up, climb, chop, use &nbsp; Q: eat &nbsp; Space or click: jab with your spear<br>T: torch &nbsp; X: throw a flare &nbsp; H: horn &nbsp; R, G: give your trained raptors orders (when you have them)</p>
+        <p class="keys">W, A, S, D: walk &nbsp; Mouse or arrow keys: look &nbsp; Shift: run &nbsp; C: sneak<br>E: pick up, climb, chop, use &nbsp; Q: eat &nbsp; Space or click: jab with your spear<br>T: torch &nbsp; X: throw a flare &nbsp; H: horn &nbsp; R, G: give your trained raptors orders (when you have them) &nbsp; P: pause</p>
         <button id="continue" hidden>Continue</button>
         <button id="start">New game</button>
       </div>
@@ -86,7 +93,7 @@
     <script src="data.js?v=5"></script>
     <script src="scene.js?v=5"></script>
     <script src="dinos.js?v=5"></script>
-    <script src="game.js?v=5"></script>
+    <script src="game.js?v=6"></script>
     <script src="../fullscreen.js"></script>
   </body>
 </html>
