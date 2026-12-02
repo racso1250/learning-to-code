@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ore Rush</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>Ore Rush</h1>
+    <p id="goal">Dig for rocks, ores and gems, sell them in town, and buy better pickaxes and a bigger home</p>
+    <div class="screen">
+      <canvas id="game"></canvas>
+
+      <!-- Shops and other windows all use this one box -->
+      <div id="panel" class="overlay" hidden>
+        <h2 id="panel-title"></h2>
+        <p id="panel-coins" class="coins"></p>
+        <div id="panel-body"></div>
+        <button id="panel-close">Close (E)</button>
+      </div>
+
+      <div id="paused" class="overlay" hidden>
+        <h2 class="logo">Paused</h2>
+        <p>Your pickaxe is waiting. Nothing happens until you come back.</p>
+        <button id="resume" class="big">Keep playing (P)</button>
+      </div>
+
+      <div id="intro" class="overlay">
+        <h2 class="logo">Ore Rush</h2>
+        <p>Welcome to the little mining town of Pebbleton! Make your miner, then ride the train out to the mines. Dig down for coal, copper, gold and shining gems, carry them back to town and sell them at the Ore Shop. Spend your coins on better pickaxes (to dig harder rock), bigger bags, brighter lamps, train tickets to new mines with rarer treasure, and a bigger, comfier home.</p>
+        <h3>Your miner's name</h3>
+        <input id="miner-name" type="text" maxlength="14" placeholder="Dusty">
+        <h3>Shirt colour</h3>
+        <div id="shirts"></div>
+        <p class="keys">A, D or arrows: walk &nbsp; W or Space: jump &nbsp; Walk into a block to dig it<br>S: dig down &nbsp; W under a block: dig up &nbsp; E: go in, talk, use<br>L: ladder &nbsp; R: escape rope &nbsp; B: dynamite &nbsp; Q: health potion &nbsp; P: pause</p>
+        <button id="continue" hidden>Continue</button>
+        <button id="start" class="big">Start mining!</button>
+      </div>
+    </div>
+    <p class="help">Each pickaxe can dig rock up to its strength: you need a Stone pickaxe for deep stone, an Iron one for frozen rock, and so on. Buy ladders so you can climb back out of deep holes, or use an escape rope to zip straight up to the top. It gets dark deep down, so a brighter lamp helps you spot the gems. Falling a long way hurts, and so does lava! If you faint, a rescuer carries you back to town, but everything in your bag spills out. Sleep at home to get your health back. The mines change every time you visit.</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>

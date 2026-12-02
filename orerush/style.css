@@ -1,0 +1,285 @@
+/* Ore Rush: a sleek, modern look. Dark glass panels, soft glows and rounded corners. */
+
+:root {
+  --gold: #ffc940;
+  --gold-deep: #ff9a1f;
+  --teal: #3ee0c8;
+  --text: #eef2ff;
+  --soft: #9aa6c8;
+  --glass: rgba(18, 22, 40, 0.78);
+  --edge: rgba(255, 255, 255, 0.12);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  background:
+    radial-gradient(circle at 20% 0%, rgba(62, 224, 200, 0.12), transparent 40%),
+    radial-gradient(circle at 80% 10%, rgba(255, 201, 64, 0.1), transparent 40%),
+    linear-gradient(#141a2e, #080a14);
+  min-height: 100vh;
+  margin: 0;
+  padding: 24px 16px;
+  color: var(--text);
+  font-family: "Nunito", system-ui, sans-serif;
+  font-weight: 700;
+  text-align: center;
+}
+
+h1 {
+  font-family: "Fredoka", sans-serif;
+  font-size: 44px;
+  font-weight: 700;
+  margin: 0 0 6px;
+  letter-spacing: 1px;
+  background: linear-gradient(90deg, var(--gold), var(--gold-deep) 50%, var(--teal));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+h2 {
+  font-family: "Fredoka", sans-serif;
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--gold);
+  margin: 0 0 8px;
+}
+
+h3 {
+  font-family: "Fredoka", sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--teal);
+  margin: 14px 0 6px;
+}
+
+a {
+  color: var(--teal);
+  font-size: 15px;
+}
+
+#goal {
+  max-width: 960px;
+  margin: 0 auto 14px;
+  font-size: 15px;
+  color: var(--soft);
+}
+
+.help {
+  max-width: 900px;
+  margin: 16px auto;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--soft);
+}
+
+/* The game sits in a rounded frame with a soft glow, and the windows are laid on top of it */
+.screen {
+  position: relative;
+  max-width: 960px;
+  margin: 0 auto;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #000;
+  box-shadow: 0 0 0 1px var(--edge), 0 20px 60px rgba(0, 0, 0, 0.6), 0 0 80px rgba(62, 224, 200, 0.08);
+}
+
+#game {
+  display: block;
+  width: 100%;
+  aspect-ratio: 960 / 576;
+}
+
+/* ----- Buttons ----- */
+button {
+  font-family: "Nunito", sans-serif;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  padding: 10px 18px;
+  margin: 5px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  cursor: pointer;
+  transition: transform 0.12s, background 0.12s, box-shadow 0.12s;
+}
+
+button:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.big {
+  border: none;
+  background: linear-gradient(135deg, var(--gold), var(--gold-deep));
+  color: #2a1600;
+  font-size: 16px;
+  padding: 12px 26px;
+  box-shadow: 0 6px 24px rgba(255, 170, 40, 0.35);
+}
+
+button.big:hover:not(:disabled) {
+  background: linear-gradient(135deg, #ffd766, #ffae3a);
+}
+
+button b {
+  color: var(--gold);
+  font-weight: 800;
+}
+
+/* ----- Pop-ups: frosted glass over the game ----- */
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 10, 22, 0.72);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  padding: 24px;
+  overflow-y: auto;
+  font-size: 15px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+/* "auto" margins keep short pop-ups in the middle, but let tall ones scroll right to the top */
+.overlay > :first-child {
+  margin-top: auto;
+}
+
+.overlay > :last-child {
+  margin-bottom: auto;
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.overlay p {
+  max-width: 680px;
+  margin: 6px auto;
+}
+
+input {
+  font-family: "Nunito", sans-serif;
+  font-size: 18px;
+  font-weight: 800;
+  width: 280px;
+  padding: 10px 14px;
+  margin: 4px 0;
+  text-align: center;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  outline: none;
+}
+
+input:focus {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 3px rgba(62, 224, 200, 0.25);
+}
+
+.logo {
+  font-size: 48px;
+  font-weight: 700;
+  background: linear-gradient(90deg, var(--gold), var(--gold-deep) 50%, var(--teal));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.keys {
+  color: var(--soft);
+  font-size: 13px;
+}
+
+.coins {
+  display: inline-block;
+  padding: 4px 14px;
+  border-radius: 999px;
+  background: rgba(255, 201, 64, 0.14);
+  color: var(--gold);
+}
+
+/* The shirt colour buttons */
+#shirts button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  margin: 4px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.2);
+}
+
+#shirts button.on {
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.25);
+}
+
+/* The lists of things in the shops: neat cards */
+.list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  max-width: 860px;
+}
+
+.list h3 {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  text-align: left;
+}
+
+.list button,
+.list .row {
+  margin: 0;
+  text-align: left;
+  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--glass);
+  border: 1px solid var(--edge);
+}
+
+.list .dim {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border-radius: 4px;
+  transform: rotate(45deg);
+  vertical-align: middle;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.dim {
+  color: var(--soft);
+}
+
+.got {
+  color: #6dffb4;
+}
+
+.need {
+  color: #ff8a8a;
+}
