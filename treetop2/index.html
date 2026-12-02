@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Treetop Island 2</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
   </head>
   <body>
     <h1>Treetop Island 2</h1>
@@ -64,6 +64,13 @@
         <button id="name-done" class="big">That's its name</button>
       </div>
 
+      <!-- Choosing which egg to put in a nest box -->
+      <div id="eggs" class="overlay" hidden>
+        <h2>Which egg do you want to put in?</h2>
+        <div id="egg-list"></div>
+        <p><button id="egg-cancel">Never mind (E)</button></p>
+      </div>
+
       <div id="won" class="overlay" hidden>
         <h2 class="logo">Ruler of the island!</h2>
         <p id="won-text"></p>
@@ -84,7 +91,7 @@
         <button id="start">New game</button>
       </div>
     </div>
-    <p class="help">To go into the Tundra you need a Warm coat (made from feathers), to cross the Desert you need a Water flask (made from Tundra ice), and to walk in the Volcano Lands you need Lava boots (made from Desert sandstone). Nothing can reach you up in your treehouse. Out in the open, pterosaurs may swoop at you: make a Bird scarer and put it up (press B), and they won't attack anywhere near it. Fix the old jeep at the Ranger Station (the battery and fuel are in the old Science Lab) and drive it with W, A, S and D. Throw a flare (X) when a hunter is after you. You can have up to 12 pets: 4 raptors and 2 of every other kind. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
+    <p class="help">To go into the Tundra you need a Warm coat (made from feathers), to cross the Desert you need a Water flask (made from Tundra ice), and to walk in the Volcano Lands you need Lava boots (made from Desert sandstone). Nothing can reach you up in your treehouse. Out in the open, pterosaurs may swoop at you: make a Bird scarer and put it up (press B), and they won't attack anywhere near it. Fix the old jeep at the Ranger Station (the battery and fuel are in the old Science Lab) and drive it with W, A, S and D. Throw a flare (X) when a hunter is after you. You can have up to 12 pets: 4 raptors and 2 of every other kind. Each month on the island lasts 2 days. In January (New Year), February (Valentine's Day), April (Easter), July (Island Day), October (Halloween) and December (Christmas) there's a celebration: make decorations at your workbench to decorate your treehouse, and look out for presents! If you have more than one kind of egg, you choose which one goes in the nest box. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
     <p><a href="../index.html">Back to the arcade</a></p>
 
     <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
@@ -93,7 +100,8 @@
     <script src="data.js?v=9"></script>
     <script src="scene.js?v=9"></script>
     <script src="dinos.js?v=9"></script>
-    <script src="game.js?v=10"></script>
+    <script src="../treetop/extras.js?v=1"></script>
+    <script src="game.js?v=11"></script>
     <!-- In this game F throws your spear, so the F key doesn't do full screen (the button still does) -->
     <script>window.NO_FULLSCREEN_KEY = true;</script>
     <script src="../fullscreen.js"></script>

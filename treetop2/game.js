@@ -21,6 +21,7 @@ function freshState() {
     built: {},               // the parts you have built on to the treehouse
     lit: false,              // is your torch burning?
     nestEgg: false,          // the egg in the nest box ("egg", "triEgg" and so on), or false
+    festive: {},             // the celebration decorations you have made (they go up every year in their month)
     hatchEggs: [],           // the eggs in the hatchery's three nest boxes
     pets: [],                // your pets: { kind, name, grow, fedAt, skill, trainedAt, fetchAt }
     stay: false,             // have you told your raptors to stay?
@@ -127,6 +128,7 @@ function rebuildHome() {
   homeModel = makeTreehouse(state.design, state.built, state.nestEgg, state.hatchEggs.length, { jobs: state.goal, locked: state.locked, fossils: state.got.fossil || 0 });
   homeModel.position.set(HOME.x, homeY, HOME.z);
   scene.add(homeModel);
+  addFestive();                      // celebration decorations, if it's their month (see ../treetop/extras.js)
 }
 
 // Write all the buttons of the designer. The ones you have chosen are lit up.
@@ -1051,13 +1053,15 @@ function findNear() {
       for (let n = 0; n < 3; n++) {
         const spot = hatchSpot(n);
         const egg = eggInBag();
-        offer(gap(me, { x: HOME.x + spot.x, z: HOME.z + spot.z }), 1.5, n < state.hatchEggs.length ? "This egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The hatchery (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? "Put your " + eggWords(egg) + " in the hatchery" : "A hatchery nest box " + noEggWords(), function () {
+        offer(gap(me, { x: HOME.x + spot.x, z: HOME.z + spot.z }), 1.5, n < state.hatchEggs.length ? "This egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The hatchery (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? eggOfferWords("the hatchery") : "A hatchery nest box " + noEggWords(), function () {
           if (n < state.hatchEggs.length || raptorCount() >= MAX_PETS || !egg) return;
-          state.bag[egg]--;
-          state.hatchEggs.push(egg);
-          rebuildHome();
-          soundMake();
-          say("The egg is snug in the hatchery. It will hatch in the morning.", 4);
+          chooseEgg(function (egg) {           // (if you have more than one kind, you pick which)
+            state.bag[egg]--;
+            state.hatchEggs.push(egg);
+            rebuildHome();
+            soundMake();
+            say("The " + eggWords(egg) + " is snug in the hatchery. It will hatch in the morning.", 4);
+          });
         });
       }
     }
@@ -1087,13 +1091,15 @@ function findNear() {
     if (state.built.fire) offer(gap(me, homeSpot("fire")), 1.9, "Cook your fish and eggs", cook);
     if (state.built.nest) {
       const egg = eggInBag();
-      offer(gap(me, homeSpot("nest")), 1.9, state.nestEgg ? "The egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The nest box (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? "Put your " + eggWords(egg) + " in the nest box" : "The nest box " + noEggWords(), function () {
+      offer(gap(me, homeSpot("nest")), 1.9, state.nestEgg ? "The egg will hatch in the morning" : raptorCount() >= MAX_PETS ? "The nest box (you have " + MAX_PETS + " pets: that's plenty!)" : egg ? eggOfferWords("the nest box") : "The nest box " + noEggWords(), function () {
         if (state.nestEgg || !egg || raptorCount() >= MAX_PETS) return;
-        state.bag[egg]--;
-        state.nestEgg = egg;
-        rebuildHome();
-        soundMake();
-        say("The egg is snug in its nest. It will hatch in the morning.", 4);
+        chooseEgg(function (egg) {             // (if you have more than one kind, you pick which)
+          state.bag[egg]--;
+          state.nestEgg = egg;
+          rebuildHome();
+          soundMake();
+          say("The " + eggWords(egg) + " is snug in its nest. It will hatch in the morning.", 4);
+        });
       });
     }
     return best;
@@ -1457,7 +1463,7 @@ function drawFlares() {
 
 // ===== 7. Making things at your workbench =====
 function drawMake() {
-  let html = "";
+  let html = festiveBench();         // this month's celebration decorations come first (see extras.js)
   let decorTitle = false;
   for (const id in MAKES) {
     const item = MAKES[id];
@@ -1574,6 +1580,7 @@ function checkGoals() {
 function newDay(day) {
   state.day = day;
   state.nights++;
+  festiveMorning(day);               // a new month? celebration presents? (see extras.js)
   // Babies sleeping in the pet den or the barn grow a little every night
   if (state.built.den || state.locked) {
     for (const p of state.pets) p.grow = Math.min(1, p.grow + 0.2);
@@ -1800,7 +1807,7 @@ function drawHud() {
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + part + " · " + (me.high ? "The lookout" : me.up ? state.design.name : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.high ? "The lookout" : me.up ? state.design.name : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -1840,6 +1847,7 @@ const tintSky = new THREE.Color();
 
 function draw(dt) {
   wall += dt;
+  updateFestive(dt);
   shake = Math.max(0, shake - dt);
   const tod = timeOfDay();
 
@@ -2197,7 +2205,10 @@ el("design-left").addEventListener("click", function () { spin -= 0.8; });
 el("design-right").addEventListener("click", function () { spin += 0.8; });
 el("make-list").addEventListener("click", function (e) {
   const button = e.target.closest("button");
-  if (button && !button.disabled) make(button.dataset.make);
+  if (button && !button.disabled) {
+    if (button.dataset.festive) makeFestive();
+    else make(button.dataset.make);
+  }
 });
 el("make-close").addEventListener("click", closeMake);
 el("pause-btn").addEventListener("click", pauseGame);

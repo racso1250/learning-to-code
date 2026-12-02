@@ -115,6 +115,8 @@ function forestAt(x, z) {
     if (gap(here, spot) < spot.r + 4) return 0;
   }
   if (gap(here, RADIO) < 14) return 0;
+  if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
+  if (nearZipLine(x, z)) return 0;                  // (and so does its zip line, so you don't crash into the leaves!)
   if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3 || gap(here, BARN) < 8) return 0;
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r + 3) return 0;
@@ -2184,11 +2186,14 @@ function makeTreehouse(design, built, egg, hatch, extra) {
       beam.rotation.set(Math.sin(a) * 0.95, 0, -Math.cos(a) * 0.95);
     }
     // A railing all the way round the balcony
+    // (with a gap where the bridge to the Sky Lodge goes, once it's built)
+    const bridgeGap = extra.lodge >= 3 ? 0.09 : 0;
     for (let n = 0; n < 40; n++) {
       const a = n * Math.PI / 20;
+      if (bridgeGap && Math.abs(turnGap(a, LODGE.a)) < bridgeGap + 0.03) continue;
       box(g, darkWood, 0.12, 1.05, 0.12, Math.cos(a) * (GRAND.r - 0.15), up + 0.52, Math.sin(a) * (GRAND.r - 0.15));
     }
-    piece(g, new THREE.TorusGeometry(GRAND.r - 0.15, 0.07, 5, 48), wood, 0, up + 1.05, 0).rotation.x = Math.PI / 2;
+    railArc(g, wood, GRAND.r - 0.15, up + 1.05, bridgeGap ? [[LODGE.a, bridgeGap]] : []);
     // The big round house, with a doorway facing south, big windows, and a tall roof with a chimney
     const H = GRAND.house;
     const planks = 22;
@@ -2413,7 +2418,163 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     piece(plaque, new THREE.ConeGeometry(0.04, 0.12, 5), paint(0xf4ecd8), 0.12, -0.12, 0.12);
     g.add(plaque);
   }
+  makeSkyLodge(g, extra.lodge || 0, { bark: bark, wood: wood, darkWood: darkWood, leaf: leaf, top: top });
   return shade(g);
+}
+
+// A round rail at height y, with gaps in it. Each gap is [which way, how wide each side].
+function railArc(g, material, radius, y, gaps) {
+  if (!gaps.length) {
+    piece(g, new THREE.TorusGeometry(radius, 0.07, 5, 48), material, 0, y, 0).rotation.x = Math.PI / 2;
+    return;
+  }
+  const list = gaps.map(function (gp) { return [gp[0] - gp[1], gp[0] + gp[1]]; }).sort(function (p, q) { return p[0] - q[0]; });
+  for (let n = 0; n < list.length; n++) {
+    const from = list[n][1];
+    let to = n + 1 < list.length ? list[n + 1][0] : list[0][0] + Math.PI * 2;
+    const shape = new THREE.TorusGeometry(radius, 0.07, 5, 40, to - from);
+    shape.rotateZ(from);
+    piece(g, shape, material, 0, y, 0).rotation.x = Math.PI / 2;
+  }
+}
+
+// ----- The Sky Lodge -----
+function zipTop() {
+  const s = lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r + 0.6);
+  return { x: s.x, z: s.z, y: DECK + GRAND.up + 2.7 };
+}
+
+// stage: 0 = just the giant tree, 1 and 2 = Bea's crew is building it (day 1, day 2), 3 = finished!
+function makeSkyLodge(g, stage, m) {
+  const up = DECK + GRAND.up;
+  const L = LODGE;
+  const floorY = groundAt(HOME.x + L.x, HOME.z + L.z) - groundAt(HOME.x, HOME.z);     // (the ground there, measured from your tree's foot)
+  // The giant tree is always there, next door to yours
+  const trunkHigh = up + 9 - floorY;
+  piece(g, new THREE.CylinderGeometry(0.9, 1.5, trunkHigh, 10), m.bark, L.x, floorY + trunkHigh / 2, L.z);
+  for (let n = 0; n < 5; n++) {
+    const a = n * 1.26;
+    const root = piece(g, new THREE.ConeGeometry(0.6, 3.5, 6), m.bark, L.x + Math.cos(a) * 1.5, floorY + 0.8, L.z + Math.sin(a) * 1.5);
+    root.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+  }
+  for (let n = 0; n < 7; n++) {
+    const far = n ? 5 : 0;
+    const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), m.leaf[n % 3], L.x + Math.cos(n * 1.05) * far, up + (n ? 7 + (n % 2) * 1.5 : 10), L.z + Math.sin(n * 1.05) * far);
+    blob.scale.set(5.5, 3.2, 5.5);
+  }
+  if (!stage) return;
+
+  const at = function (name, far) { const sp = LODGE_SPOTS[name]; return lodgeSpot(sp[0], far === undefined ? sp[1] : far); };
+  if (stage < 3) {
+    // Scaffolding going up: more of it on day 2, with half the floor laid
+    const pole = paint(0x8a8a90), plank = paint(0xc8a060);
+    for (let n = 0; n < 8; n++) {
+      const s = lodgeSpot(n * Math.PI / 4, L.r + 0.4);
+      box(g, pole, 0.15, up + 2 - floorY, 0.15, s.x, floorY + (up + 2 - floorY) / 2, s.z);
+    }
+    for (let n = 0; n < 8; n++) {
+      const s = lodgeSpot(n * Math.PI / 4, 5);
+      box(g, m.wood, 7.5, 0.3, 0.4, s.x - Math.cos(s.a) * 2.5, up - 0.2, s.z - Math.sin(s.a) * 2.5).rotation.y = -s.a;
+    }
+    if (stage >= 2) {
+      piece(g, new THREE.CylinderGeometry(L.r, L.r - 0.4, 0.4, 32, 1, false, 0, Math.PI), m.wood, L.x, up - 0.2, L.z).rotation.y = -L.a;
+      for (let n = 0; n < 4; n++) box(g, plank, 1, 0.6, 1, L.x + Math.cos(n) * 3, up + 0.3, L.z + Math.sin(n) * 3);
+    }
+    return;
+  }
+
+  // ----- The finished Sky Lodge -----
+  const wood = m.wood, darkWood = m.darkWood;
+  piece(g, new THREE.CylinderGeometry(L.r, L.r - 0.5, 0.4, 32), wood, L.x, up - 0.2, L.z);
+  piece(g, new THREE.CylinderGeometry(L.r + 0.1, L.r + 0.1, 0.16, 32), darkWood, L.x, up - 0.45, L.z);
+  for (let n = 0; n < 6; n++) {
+    const s = lodgeSpot(n * 1.05 + 0.3, 3.2);
+    const beam = piece(g, new THREE.CylinderGeometry(0.2, 0.2, 7, 6), darkWood, s.x, up - 2.6, s.z);
+    beam.rotation.set(Math.sin(s.a) * 0.9, 0, -Math.cos(s.a) * 0.9);
+  }
+  // A railing, with gaps for the bridge and the zip line
+  const lodgeGroup = new THREE.Group();
+  lodgeGroup.position.set(L.x, 0, L.z);
+  g.add(lodgeGroup);
+  const bridgeWay = L.a + Math.PI, zipWay = L.a + LODGE_SPOTS.zip[0];
+  for (let n = 0; n < 36; n++) {
+    const a = n * Math.PI / 18;
+    if (Math.abs(turnGap(a, bridgeWay)) < 0.12 || Math.abs(turnGap(a, zipWay)) < 0.14) continue;
+    box(lodgeGroup, darkWood, 0.12, 1.05, 0.12, Math.cos(a) * (L.r - 0.15), up + 0.52, Math.sin(a) * (L.r - 0.15));
+  }
+  railArc(lodgeGroup, wood, L.r - 0.15, up + 1.05, [[bridgeWay, 0.1], [zipWay, 0.12]]);
+
+  // The long rope bridge from the Grand Treehouse's balcony
+  const from = GRAND.r - 0.3, to = L.far - L.r + 0.3, cos = Math.cos(L.a), sin = Math.sin(L.a);
+  const rope = paint(0xc8a878);
+  for (let d = from; d <= to; d += 0.45) {
+    const sag = Math.sin((d - from) / (to - from) * Math.PI) * 0.35;
+    box(g, wood, 0.32, 0.08, 1.1, cos * d, up - 0.05 - sag, sin * d).rotation.y = -L.a;
+  }
+  for (const side of [-0.6, 0.6]) {
+    const sx = -sin * side, sz = cos * side;
+    const length = to - from;
+    const line = box(g, rope, length, 0.05, 0.05, cos * (from + length / 2) + sx, up + 0.85, sin * (from + length / 2) + sz);
+    line.rotation.y = -L.a;
+    for (let d = from; d <= to; d += 1.5) box(g, rope, 0.04, 0.9, 0.04, cos * d + sx, up + 0.4, sin * d + sz);
+  }
+
+  // A round swimming pool
+  const pool = at("pool");
+  post(g, paint(0xf0ece4), 1.9, 1.9, 0.5, pool.x, up + 0.25, pool.z);
+  piece(g, new THREE.CylinderGeometry(1.65, 1.65, 0.06, 24), new THREE.MeshPhongMaterial({ color: 0x3ab8f0, emissive: 0x0a3a5a, shininess: 120, transparent: true, opacity: 0.85 }), pool.x, up + 0.48, pool.z);
+  const ring = piece(g, new THREE.TorusGeometry(0.4, 0.12, 6, 12), paint(0xff5a5a), pool.x + 0.6, up + 0.55, pool.z - 0.3);
+  ring.rotation.x = Math.PI / 2;
+  // The smoothie bar: a counter with fruit, and stools
+  const bar = at("bar");
+  const counter = new THREE.Group();
+  counter.position.set(bar.x, up, bar.z);
+  counter.rotation.y = Math.atan2(L.x - bar.x, L.z - bar.z);
+  box(counter, paint(0xffd23a), 2.4, 1, 0.7, 0, 0.5, 0);
+  box(counter, wood, 2.6, 0.08, 0.9, 0, 1.04, 0);
+  for (let n = 0; n < 3; n++) {
+    ball(counter, paint([0xff5a3a, 0xffd23a, 0x7ad84a][n]), 0.14, 0.14, 0.14, -0.6 + n * 0.5, 1.2, 0);
+    post(counter, darkWood, 0.22, 0.12, 0.7, -0.8 + n * 0.8, 0.35, 0.9);
+  }
+  box(counter, paint(0xff7ab8), 2.6, 0.5, 0.06, 0, 2.2, -0.3);      // a little pink roof sign
+  for (const s of [-1.2, 1.2]) post(counter, darkWood, 0.05, 0.05, 1.2, s, 1.6, -0.3);
+  g.add(counter);
+  // Two hammocks between posts
+  const ham = at("hammocks");
+  for (let n = 0; n < 2; n++) {
+    const s = lodgeSpot(LODGE_SPOTS.hammocks[0] + (n - 0.5) * 0.55, 4.7);
+    const hold = new THREE.Group();
+    hold.position.set(s.x, up, s.z);
+    hold.rotation.y = -s.a;
+    for (const e of [-1.1, 1.1]) post(hold, darkWood, 0.07, 0.07, 1.4, 0, 0.7, e);
+    const net = ball(hold, paint([0x4ab8a8, 0xff8a5a][n]), 0.35, 0.12, 1, 0, 0.6, 0);
+    net.material.side = THREE.DoubleSide;
+    g.add(hold);
+  }
+  // The zip line: a little platform sticking out, and a cable all the way down to the ground
+  const zip = at("zip", L.r + 0.4);
+  box(g, wood, 1.3, 0.2, 1.3, zip.x, up - 0.1, zip.z).rotation.y = -zip.a;
+  const topPost = zipTop();
+  post(g, darkWood, 0.1, 0.1, 3, zip.x, up + 1.5, zip.z);
+  const landY = groundAt(HOME.x + ZIP_LAND.x, HOME.z + ZIP_LAND.z) - groundAt(HOME.x, HOME.z);
+  post(g, darkWood, 0.15, 0.2, 3.2, ZIP_LAND.x, landY + 1.6, ZIP_LAND.z);
+  const a = new THREE.Vector3(topPost.x, topPost.y, topPost.z), b = new THREE.Vector3(ZIP_LAND.x, landY + 3, ZIP_LAND.z);
+  const cable = piece(g, new THREE.CylinderGeometry(0.03, 0.03, a.distanceTo(b), 4), paint(0x3a3a3a), (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+  cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+  // A sign by the bridge, and lanterns round the edge
+  const sign = at("sign");
+  const board = new THREE.Group();
+  board.position.set(sign.x, up, sign.z);
+  board.rotation.y = Math.atan2(sign.x - L.x, sign.z - L.z) + Math.PI;
+  post(board, darkWood, 0.06, 0.06, 1.6, 0, 0.8, 0);
+  box(board, paint(0x3a8a5a), 1.6, 0.6, 0.08, 0, 1.6, 0);
+  box(board, paint(0xffd23a), 1.3, 0.12, 0.1, 0, 1.6, 0);
+  g.add(board);
+  for (let n = 0; n < 8; n++) {
+    const s = lodgeSpot(n * Math.PI / 4 + 0.2, L.r - 0.15);
+    glow(g, 0xffd890, 0.9, s.x, up + 1.4, s.z);
+    ball(g, paint(0xffe0a0, 0x8a6a20), 0.12, 0.16, 0.12, s.x, up + 1.25, s.z);
+  }
 }
 
 placeTempleStatues();

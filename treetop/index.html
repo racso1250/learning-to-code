@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Treetop Island</title>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap">
-    <link rel="stylesheet" href="style.css?v=3">
+    <link rel="stylesheet" href="style.css?v=4">
   </head>
   <body>
     <h1>Treetop Island</h1>
@@ -64,6 +64,13 @@
         <button id="name-done" class="big">That's its name</button>
       </div>
 
+      <!-- Choosing which egg to put in a nest box -->
+      <div id="eggs" class="overlay" hidden>
+        <h2>Which egg do you want to put in?</h2>
+        <div id="egg-list"></div>
+        <p><button id="egg-cancel">Never mind (E)</button></p>
+      </div>
+
       <div id="won" class="overlay" hidden>
         <h2 class="logo">Ruler of the island!</h2>
         <p id="won-text"></p>
@@ -84,7 +91,7 @@
         <button id="start">New game</button>
       </div>
     </div>
-    <p class="help">Nothing on the ground can reach you up in your treehouse, but pterosaurs can swoop down on you there (and out in the open) until you build a Bird scarer. Under thick trees they can't see you, and a jab with your spear sends them off. Raptors aren't the only pets: find the nests of other dinosaurs and hatch a Compsognathus (finds berries), a Gallimimus (you can ride it!), a Parasaurolophus (warns you of hunters) or a Triceratops (your bodyguard). Later you can find eggs of a T. rex, a Pteranodon, a Brachiosaurus, a Stegosaurus and a Dilophosaurus too. You can have 6 raptors and 2 of every other kind. Build rooms in the trees next to yours (a Kitchen, a Storeroom, a Pet den, a Trophy room), and a Dino barn to lock your dinosaurs in at night. Watch out for the Allosaurus, the Carnotaurus and the Baryonyx by the lake! Throw a flare (X) when you are in trouble: hunters, even the T. rex, go and stare at its bright red light instead of chasing you. Raptors hate deep water, small dinosaurs are scared of fire, and the T. rex can't see you if you stand perfectly still. Triceratops and Stegosaurus only want to be left alone: a "?" over their head means back away. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
+    <p class="help">Nothing on the ground can reach you up in your treehouse, but pterosaurs can swoop down on you there (and out in the open) until you build a Bird scarer. Under thick trees they can't see you, and a jab with your spear sends them off. Raptors aren't the only pets: find the nests of other dinosaurs and hatch a Compsognathus (finds berries), a Gallimimus (you can ride it!), a Parasaurolophus (warns you of hunters) or a Triceratops (your bodyguard). Later you can find eggs of a T. rex, a Pteranodon, a Brachiosaurus, a Stegosaurus and a Dilophosaurus too. You can have 6 raptors and 2 of every other kind. Build rooms in the trees next to yours (a Kitchen, a Storeroom, a Pet den, a Trophy room), and a Dino barn to lock your dinosaurs in at night. Watch out for the Allosaurus, the Carnotaurus and the Baryonyx by the lake! Throw a flare (X) when you are in trouble: hunters, even the T. rex, go and stare at its bright red light instead of chasing you. Raptors hate deep water, small dinosaurs are scared of fire, and the T. rex can't see you if you stand perfectly still. Triceratops and Stegosaurus only want to be left alone: a "?" over their head means back away. Each month on the island lasts 2 days. In January (New Year), February (Valentine's Day), April (Easter), July (Island Day), October (Halloween) and December (Christmas) there's a celebration: make decorations at your workbench to decorate your treehouse, and look out for presents! If you have more than one kind of egg, you choose which one goes in the nest box. If the game runs slowly, add ?plain to the end of the address to switch the shadows off.</p>
     <p><a href="../index.html">Back to the arcade</a></p>
 
     <!-- Three.js: a library for 3D graphics (needs the internet to load) -->
@@ -93,7 +100,8 @@
     <script src="data.js?v=5"></script>
     <script src="scene.js?v=5"></script>
     <script src="dinos.js?v=5"></script>
-    <script src="game.js?v=6"></script>
+    <script src="extras.js?v=1"></script>
+    <script src="game.js?v=7"></script>
     <script src="../fullscreen.js"></script>
   </body>
 </html>

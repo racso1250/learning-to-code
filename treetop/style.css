@@ -410,3 +410,24 @@ button b {
   padding: 4px 8px;
   font-size: 8px;
 }
+
+/* The headings in your workbench list */
+.bench-title {
+  grid-column: 1 / -1;
+  margin: 10px 0 2px;
+  text-align: center;
+}
+
+/* The list of eggs to choose from */
+#egg-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  max-width: 760px;
+}
+
+#egg-list button {
+  margin: 0;
+  text-align: left;
+  font-size: 8px;
+}

@@ -168,6 +168,25 @@ const GRAND_SPOTS = {
 // What Builder Bea needs to build it
 const BEA_NEEDS = { wood: 20, vine: 8, stone: 6 };
 
+// ----- The Sky Lodge: Builder Bea's second build. It is so big it takes her crew 3 days! -----
+// A huge platform up in the giant tree next door, at the same height as the Grand Treehouse,
+// joined to its balcony by a long rope bridge. "a" is which way it is from your tree.
+const LODGE = { a: 0.75, far: 22, r: 7, needs: { wood: 30, vine: 12, stone: 10, rope: 2 }, days: 3 };
+LODGE.x = Math.cos(LODGE.a) * LODGE.far;
+LODGE.z = Math.sin(LODGE.a) * LODGE.far;
+// A spot on the Sky Lodge: "turn" is measured round from the far side (0) to the bridge (half a turn)
+function lodgeSpot(turn, far) {
+  const a = LODGE.a + turn;
+  return { x: LODGE.x + Math.cos(a) * far, z: LODGE.z + Math.sin(a) * far, a: a };
+}
+const LODGE_SPOTS = {
+  pool: [0, 3.6],          // a round swimming pool
+  bar: [-1.6, 4.7],        // the smoothie bar
+  zip: [1.5, 6.3],         // the top of the zip line
+  hammocks: [2.35, 4.7],   // two hammocks to sleep in
+  sign: [Math.PI - 0.55, 6.2],
+};
+
 // The radio tower at the very top of Rex Ridge
 const RADIO = { x: -55, z: -174 };
 
@@ -607,3 +626,21 @@ const GOALS = [
   "Move into your Grand Treehouse: climb the new spiral stairs on your deck",
   "Live on the island for 10 nights",
 ];
+
+// Where the zip line comes down: a spot on dry land about 40 metres out from the lodge
+const ZIP_LAND = (function () {
+  for (const extra of [0, 0.35, -0.35, 0.7, -0.7, 1.1, -1.1]) {
+    const a = LODGE.a + LODGE_SPOTS.zip[0] + extra;
+    const x = LODGE.x + Math.cos(a) * 40, z = LODGE.z + Math.sin(a) * 40;
+    if (groundAt(HOME.x + x, HOME.z + z) > 1.2 && !biomeAt(HOME.x + x, HOME.z + z)) return { x: x, z: z };
+  }
+  return { x: LODGE.x + Math.cos(LODGE.a) * 30, z: LODGE.z + Math.sin(LODGE.a) * 30 };
+})();
+// Is a spot under the zip line? (No trees grow there, so you can whizz down without hitting leaves.)
+function nearZipLine(x, z) {
+  const top = lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r);
+  const ax = HOME.x + top.x, az = HOME.z + top.z, bx = HOME.x + ZIP_LAND.x, bz = HOME.z + ZIP_LAND.z;
+  const dx = bx - ax, dz = bz - az;
+  const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
+  return Math.hypot(x - ax - dx * t, z - az - dz * t) < 5;
+}
