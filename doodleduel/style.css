@@ -1,0 +1,546 @@
+/* Doodle Duel: everything looks like it's drawn in a school notebook. */
+
+:root {
+  --paper: #fdfaf0;
+  --line: #c9dcf2;
+  --margin: #f2a3a3;
+  --ink: #2b2b3a;
+  --soft: #6b6f85;
+  --red: #ef4444;
+  --blue: #3b82f6;
+  --green: #22c55e;
+  --yellow: #e8a800;
+  --purple: #a855f7;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Lined notebook paper, with the red margin line down the side */
+body {
+  margin: 0;
+  padding: 20px 16px;
+  min-height: 100vh;
+  color: var(--ink);
+  font-family: "Patrick Hand", "Comic Sans MS", sans-serif;
+  font-size: 18px;
+  text-align: center;
+  background:
+    linear-gradient(90deg, transparent 58px, var(--margin) 58px, var(--margin) 60px, transparent 60px),
+    repeating-linear-gradient(transparent 0 31px, var(--line) 31px 32px),
+    var(--paper);
+}
+
+h1,
+h2,
+.logo {
+  font-family: "Gochi Hand", cursive;
+  font-weight: 400;
+}
+
+h1 {
+  font-size: 56px;
+  margin: 0;
+  transform: rotate(-1.5deg);
+}
+
+h1::after {
+  content: "";
+  display: block;
+  width: 260px;
+  height: 6px;
+  margin: 0 auto;
+  border-radius: 6px;
+  background: var(--red);
+  transform: rotate(1deg);
+}
+
+h2 {
+  font-size: 36px;
+  margin: 6px 0 4px;
+}
+
+#goal {
+  color: var(--soft);
+  margin: 8px 0 14px;
+}
+
+a {
+  color: var(--blue);
+}
+
+.help {
+  max-width: 900px;
+  margin: 16px auto;
+  color: var(--soft);
+  line-height: 1.5;
+}
+
+/* ----- Buttons that look like stickers ----- */
+button {
+  font-family: "Patrick Hand", sans-serif;
+  font-size: 18px;
+  padding: 7px 16px;
+  margin: 4px;
+  color: var(--ink);
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px 10px 16px 9px;
+  box-shadow: 3px 3px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+button:hover:not(:disabled) {
+  transform: translate(-1px, -1px) rotate(-1deg);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+
+button:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0 var(--ink);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.big {
+  font-family: "Gochi Hand", cursive;
+  font-size: 26px;
+  padding: 6px 26px;
+  background: #ffe066;
+}
+
+/* ----- The drawing page ----- */
+#draw-sub {
+  margin: 0 0 6px;
+  color: var(--soft);
+}
+
+#ladder {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 12px;
+}
+
+#ladder .rung {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  background: #fff;
+  border: 2px solid #d5d0bd;
+  border-radius: 12px;
+  padding: 3px;
+}
+
+#ladder .rung img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+#ladder .rung.next {
+  border-color: var(--red);
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.25);
+  transform: scale(1.1);
+}
+
+#ladder .rung.beaten img {
+  opacity: 0.35;
+}
+
+#ladder .rung.beaten::after {
+  content: "✔";
+  position: absolute;
+  inset: 0;
+  font-size: 34px;
+  line-height: 52px;
+  color: var(--green);
+}
+
+.draw-layout {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 18px;
+}
+
+.tools {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 130px;
+}
+
+.tool-label {
+  margin: 4px 0 2px;
+  color: var(--soft);
+}
+
+#colours,
+#pens {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+#colours button {
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 20px;
+}
+
+#colours button.on,
+#pens button.on {
+  outline: 4px solid var(--ink);
+  outline-offset: 2px;
+}
+
+#pens button {
+  width: 48px;
+  height: 48px;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#pens button i {
+  display: block;
+  background: var(--ink);
+  border-radius: 50%;
+}
+
+.tools > button {
+  width: 110px;
+}
+
+.pad-wrap {
+  width: min(500px, 92vw);
+}
+
+#pad {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  background: #fff;
+  border: 3px solid var(--ink);
+  border-radius: 18px 12px 20px 14px;
+  box-shadow: 5px 5px 0 rgba(43, 43, 58, 0.25);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.ink {
+  height: 16px;
+  margin-top: 10px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+#ink-bar {
+  height: 100%;
+  width: 0;
+  background: repeating-linear-gradient(45deg, #3b82f6 0 8px, #60a5fa 8px 16px);
+  transition: width 0.1s;
+}
+
+#ink-text {
+  margin: 4px 0 0;
+  color: var(--soft);
+}
+
+.card {
+  width: 290px;
+  padding: 14px 16px;
+  text-align: left;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px 12px 18px 10px;
+  box-shadow: 5px 5px 0 rgba(43, 43, 58, 0.25);
+  transform: rotate(0.6deg);
+}
+
+.card input {
+  width: 100%;
+  font-family: "Gochi Hand", cursive;
+  font-size: 24px;
+  padding: 4px 8px;
+  margin-bottom: 8px;
+  text-align: center;
+  border: none;
+  border-bottom: 3px dashed var(--ink);
+  background: transparent;
+  outline: none;
+}
+
+.stat {
+  display: grid;
+  grid-template-columns: 92px 1fr 36px;
+  align-items: center;
+  gap: 6px;
+  margin: 3px 0;
+}
+
+.stat .bar {
+  height: 12px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.stat .bar i {
+  display: block;
+  height: 100%;
+  transition: width 0.2s;
+}
+
+.stat b {
+  text-align: right;
+  font-weight: 400;
+}
+
+#powers {
+  margin-top: 10px;
+  line-height: 1.35;
+  font-size: 16px;
+}
+
+#powers .main {
+  padding: 6px 8px;
+  margin-bottom: 6px;
+  border-radius: 10px;
+  background: #fff6d6;
+}
+
+#draw-warn {
+  min-height: 22px;
+  margin: 6px 0 0;
+  color: var(--red);
+  text-align: center;
+}
+
+.card .big {
+  display: block;
+  width: 100%;
+  margin: 4px 0 0;
+}
+
+/* ----- The battle screen ----- */
+.screen {
+  position: relative;
+  max-width: 960px;
+  margin: 0 auto;
+  border: 3px solid var(--ink);
+  border-radius: 20px 14px 22px 16px;
+  overflow: hidden;
+  background: var(--paper);
+  box-shadow: 6px 6px 0 rgba(43, 43, 58, 0.25);
+}
+
+#battle {
+  display: block;
+  width: 100%;
+  aspect-ratio: 960 / 540;
+  cursor: crosshair;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 20px 40px;
+  overflow-y: auto;
+  background: rgba(253, 250, 240, 0.82);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+}
+
+.overlay[hidden] {
+  display: none;
+}
+
+.overlay p {
+  max-width: 700px;
+  margin: 5px auto;
+  line-height: 1.4;
+}
+
+.logo {
+  font-size: 64px;
+  margin: 0;
+  transform: rotate(-2deg);
+}
+
+.keys {
+  color: var(--soft);
+  font-size: 16px;
+}
+
+.c-red { color: var(--red); }
+.c-blue { color: var(--blue); }
+.c-green { color: var(--green); }
+.c-yellow { color: var(--yellow); }
+.c-purple { color: var(--purple); }
+.c-black { color: var(--ink); font-weight: bold; }
+
+.result-pic {
+  max-width: 220px;
+  max-height: 150px;
+}
+
+/* ----- The team picking page ----- */
+.team-sub {
+  margin: 0 0 12px;
+  color: var(--soft);
+}
+
+.team-layout {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  max-width: 1000px;
+  margin: 0 auto 14px;
+}
+
+.panel {
+  flex: 1 1 300px;
+  max-width: 480px;
+  padding: 10px 14px 14px;
+  background: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 16px 12px 18px 10px;
+  box-shadow: 5px 5px 0 rgba(43, 43, 58, 0.2);
+}
+
+.panel.wide {
+  flex-basis: 100%;
+  max-width: 1000px;
+}
+
+.panel h3 {
+  font-family: "Gochi Hand", cursive;
+  font-weight: 400;
+  font-size: 26px;
+  margin: 4px 0 8px;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.choices.small {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.choice {
+  margin: 0;
+  padding: 6px 6px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  line-height: 1.15;
+}
+
+.choice small {
+  font-size: 14px;
+  color: var(--soft);
+}
+
+.choice.on {
+  background: #ffe066;
+  outline: 3px solid var(--ink);
+}
+
+.big-icon {
+  font-size: 30px;
+}
+
+.weapon-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.weapon-row img {
+  max-width: 80px;
+  max-height: 80px;
+}
+
+.team-row {
+  display: grid;
+  grid-template-columns: 150px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  text-align: left;
+  border-bottom: 1.5px dashed #ddd6c0;
+}
+
+.team-row.off {
+  opacity: 0.4;
+}
+
+.row-name {
+  font-size: 20px;
+}
+
+.row-tip {
+  color: var(--soft);
+  font-size: 16px;
+}
+
+.row-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.row-buttons button {
+  margin: 0;
+  padding: 2px 10px;
+  font-size: 16px;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+
+.row-buttons b {
+  display: inline-block;
+  width: 38px;
+  font-size: 24px;
+  text-align: center;
+}
+
+#team-total {
+  font-size: 22px;
+  margin: 8px 0 4px;
+}
+
+#team-total.good {
+  color: var(--green);
+}
+
+#team-total.bad {
+  color: var(--red);
+}

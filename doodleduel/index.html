@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Doodle Duel</title>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Patrick+Hand&display=swap">
+    <link rel="stylesheet" href="style.css?v=1">
+  </head>
+  <body>
+    <h1>Doodle Duel</h1>
+    <p id="goal">Draw your weapon, watch it come to life, and battle the doodle monsters!</p>
+
+    <!-- ===== The drawing page ===== -->
+    <section id="draw-screen" hidden>
+      <h2 id="draw-title">Draw your weapon</h2>
+      <p id="draw-sub"></p>
+      <div id="ladder"></div>
+      <div class="draw-layout">
+        <div class="tools">
+          <p class="tool-label">Colours</p>
+          <div id="colours"></div>
+          <p class="tool-label">Pen</p>
+          <div id="pens"></div>
+          <button id="undo">↶ Undo</button>
+          <button id="clear">✖ Clear</button>
+        </div>
+        <div class="pad-wrap">
+          <canvas id="pad"></canvas>
+          <div class="ink"><div id="ink-bar"></div></div>
+          <p id="ink-text"></p>
+        </div>
+        <div class="card">
+          <input id="fighter-name" maxlength="16" placeholder="Name your weapon">
+          <div id="stats"></div>
+          <div id="powers"></div>
+          <p id="draw-warn"></p>
+          <button id="fight" class="big">⚔ Fight!</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Picking your team for the big battle ===== -->
+    <section id="team-screen" hidden>
+      <h2>Team Battle: 50 vs 50!</h2>
+      <p class="team-sub">You and 49 computer teammates against 50 doodle monsters. You're still in first person, right in the middle of it!</p>
+      <div class="team-layout">
+        <div class="panel">
+          <h3>1. Where's the battle?</h3>
+          <div id="settings" class="choices"></div>
+          <h3>4. How tough are the monsters?</h3>
+          <div id="diffs" class="choices small"></div>
+        </div>
+        <div class="panel">
+          <h3>2. What are you?</h3>
+          <div id="my-roles" class="choices"></div>
+          <div class="weapon-row"><img id="weapon-pic" alt="Your weapon"><button id="redraw-weapon">✏ Change my weapon</button></div>
+        </div>
+        <div class="panel wide">
+          <h3>3. What are your 49 teammates?</h3>
+          <div id="team-rows"></div>
+          <p id="team-total"></p>
+          <button id="mix-even">Even mix</button><button id="mix-random">🎲 Random</button>
+        </div>
+      </div>
+      <button id="team-go" class="big">⚔ Start the battle!</button>
+      <button id="team-back">Back</button>
+    </section>
+
+    <!-- ===== The battle (and the title screen on top of it) ===== -->
+    <div class="screen" id="battle-screen">
+      <canvas id="battle"></canvas>
+
+      <div id="title" class="overlay">
+        <h2 class="logo">Doodle Duel</h2>
+        <p>Grab your pencils! Draw a weapon (a sword, a magic wand, a giant hammer, a fish... anything you like) and it comes to life in your hand. Then fight eight doodle monsters, one after another, all the way to the Scribble King, or lead a team of 49 teammates into a giant 50 against 50 battle with jets and submarines!</p>
+        <p>The colours you draw with give your weapon powers: <span class="c-red">red</span> throws fireballs, <span class="c-blue">blue</span> makes a shield, <span class="c-green">green</span> heals, <span class="c-yellow">yellow</span> calls lightning, <span class="c-purple">purple</span> fires magic stars, and <span class="c-black">black</span> makes it tough. Spiky drawings hit harder, and bigger drawings reach further.</p>
+        <p class="keys">Monster Duel: A / D or ← →: dodge &nbsp; S or ↓: block &nbsp; Space or click: swing<br>E: colour power &nbsp; Q: super move &nbsp; P: pause<br>Team Battle: W A S D: move &nbsp; mouse or ← →: turn &nbsp; Space or click: attack &nbsp; E: special</p>
+        <div>
+          <button id="continue" class="big" hidden>Continue</button>
+          <button id="start" class="big">⚔ Monster Duel</button>
+          <button id="team-start" class="big">👥 Team Battle: 50 vs 50</button>
+        </div>
+      </div>
+
+      <div id="result" class="overlay" hidden></div>
+    </div>
+
+    <p class="help">You see the battle through your own eyes. Monsters hop towards you, and when one gets ready to attack, a red "!" appears and its side of the floor glows red: step out of the way with A or D, or hold S to block. If it misses, it gets dizzy, so hit it then for extra damage! Swing at fireballs and magic stars to knock them back. Every win gives you more ink, so you can add to your drawing and make it even stronger.</p>
+    <p class="help">In Team Battle, click the battle picture so your mouse can turn you around (press Esc to get the mouse back). Healers keep your team going, tanks are great at the front, blasters and jets can hit enemy jets, and on the ocean, enemy submarines can only be hit when they come up to fire. Watch the radar in the corner to see where everyone is!</p>
+    <p><a href="../index.html">Back to the arcade</a></p>
+
+    <script src="../sounds.js"></script>
+    <script src="opponents.js?v=1"></script>
+    <script src="game.js?v=1"></script>
+    <script src="team.js?v=1"></script>
+    <script src="../fullscreen.js"></script>
+  </body>
+</html>
