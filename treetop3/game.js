@@ -37,6 +37,7 @@ function freshState() {
     castleDays: 0,           // how many days the whole crew has been building the castle (it takes 2)
     feastDay: 0,             // the last day you had a royal feast
     monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
+    zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
     storm: null,             // today's thunderstorm, if there is one: { start, end, strikeAt, willStrike, struck }
     damage: null,            // which of Bea's buildings the lightning broke (grand, lodge or castle)
     repairAt: 0,             // when Bea's crew will have it fixed
@@ -143,6 +144,8 @@ function rebuildHome() {
   homeModel.position.set(HOME.x, homeY, HOME.z);
   scene.add(homeModel);
   addFestive();                      // celebration decorations, if it's their month (see ../treetop/extras.js)
+  drawZipStations(state.zips || {}, state.lodge === "done");
+  clearZipTrees();
 }
 
 // Write all the buttons of the designer. The ones you have chosen are lit up.
@@ -1369,37 +1372,155 @@ function lodgeActions(offer, tod) {
     if (timeOfDay() > DUSK) sleep();
     else say("You swing gently in the hammock for a bit. Come back when it is getting dark to sleep here.", 4);
   });
-  offer(gap(me, at("zip", LODGE.r - 0.6)), 1.5, "Ride the zip line down to the forest!", startZip);
+  const stations = ZIP_STATIONS.filter(function (st) { return state.zips[st.id]; }).length;
+  offer(gap(me, at("zip", LODGE.r - 0.6)), 1.5, stations ? "Ride a zip line! (" + (stations + 1) + " places to go)" : "Ride the zip line down to the forest!", chooseZip);
 }
 
-// The zip line: you whizz down the cable from the Sky Lodge to the ground
+// The zip lines: from the Sky Lodge down to the forest, and to (and from) any zip line stations you build.
+// "land" says where you end up: on the ground, or back on the Sky Lodge's deck.
 function startZip() {
   const top = zipTop();
   const landY = groundAt(HOME.x + ZIP_LAND.x, HOME.z + ZIP_LAND.z);
-  me.zip = { t: 0, x0: HOME.x + top.x, z0: HOME.z + top.z, y0: homeY + top.y, x1: HOME.x + ZIP_LAND.x, z1: HOME.z + ZIP_LAND.z, y1: landY + 3 };
-  me.yaw = Math.atan2(-(me.zip.x1 - me.zip.x0), -(me.zip.z1 - me.zip.z0));
-  me.pitch = -0.25;
-  zoom = false;
-  sound(function () { playTone(0, 3, 500, 1400, 0.06); playNoise(0, 3, 4000, 2000, 0.04); });
+  zipFromTo({ x: HOME.x + top.x, y: homeY + top.y, z: HOME.z + top.z }, { x: HOME.x + ZIP_LAND.x, y: landY + 3, z: HOME.z + ZIP_LAND.z }, "ground", null);
   say("WHEEEEEEEE!", 3);
+}
+function zipFromTo(a, b, land, after) {
+  const long = Math.hypot(b.x - a.x, b.z - a.z);
+  const uphill = b.y > a.y;
+  me.zip = { t: 0, x0: a.x, z0: a.z, y0: a.y, x1: b.x, z1: b.z, y1: b.y, long: Math.max(uphill ? 4 : 3.2, long / (uphill ? 11 : 16)), land: land, after: after };
+  me.yaw = Math.atan2(-(b.x - a.x), -(b.z - a.z));
+  me.pitch = uphill ? 0.1 : -0.25;
+  zoom = false;
+  const secs = me.zip.long;
+  if (uphill) sound(function () { playTone(0, secs, 90, 110, 0.04); playNoise(0, secs, 900, 700, 0.03); });       // the motor hums
+  else sound(function () { playTone(0, secs, 500, 1400, 0.06); playNoise(0, secs, 4000, 2000, 0.04); });
 }
 function updateZip(dt) {
   const z = me.zip;
-  z.t = Math.min(1, z.t + dt / 3.2);
+  z.t = Math.min(1, z.t + dt / (z.long || 3.2));
   const ease = z.t * z.t * (3 - 2 * z.t);
   me.x = z.x0 + (z.x1 - z.x0) * ease;
   me.z = z.z0 + (z.z1 - z.z0) * ease;
   me.y = z.y0 + (z.y1 - z.y0) * ease - 0.7;          // (you hang just below the cable)
   if (z.t >= 1) {
     me.zip = null;
-    me.up = false;
-    me.grand = false;
     me.tower = false;
     me.high = false;
+    if (z.land === "lodge") {
+      // Back on the Sky Lodge's deck
+      const s = lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6);
+      me.up = true;
+      me.grand = true;
+      me.x = HOME.x + s.x;
+      me.z = HOME.z + s.z;
+    } else {
+      me.up = false;
+      me.grand = false;
+    }
     sound(function () { playNoise(0, 0.2, 600, 200, 0.12); });
-    say("You land on the soft forest floor. What a ride!", 3);
+    if (z.after) z.after();
+    else say("You land on the soft forest floor. What a ride!", 3);
   }
 }
+
+// ----- Zip line stations -----
+function zipCostWords(cost) {
+  return Object.keys(cost).map(function (type) {
+    const name = type === "wire" ? "electrical wire" : type === "stone" ? "stones" : type === "rope" ? (cost[type] > 1 ? "ropes" : "rope") : ITEMS[type].name.toLowerCase();
+    return cost[type] + " " + name;
+  }).join(", ");
+}
+function buildZipStation(st) {
+  const cost = zipCost(st);
+  if (!canPay(cost)) {
+    const short = Object.keys(cost).filter(function (type) { return state.bag[type] < cost[type]; });
+    return say("To build the " + st.name + " zip line station you need " + zipCostWords(cost) + ". You're short of " + short.map(function (type) { return type === "wire" ? "electrical wire (look in the old monorail stations)" : ITEMS[type].name.toLowerCase(); }).join(", ") + ".", 7);
+  }
+  for (const type in cost) state.bag[type] -= cost[type];
+  state.zips[st.id] = true;
+  rebuildHome();
+  soundChop();
+  sound(function () { playNoise(0.2, 0.1, 900, 300, 0.25); playNoise(0.45, 0.1, 900, 300, 0.25); playJingle(); });
+  say("You hammer, saw and tie knots... and up goes the " + st.name + " zip line station, on tall stilts, with a cable all the way to the Sky Lodge! Climb up to zip back.", 7);
+  save();
+}
+function zipToStation(st) {
+  const a = lodgeZipTop(), top = zipStationTop(st);
+  const turn = Math.atan2(HOME.x + LODGE.x - st.x, HOME.z + LODGE.z - st.z);
+  zipFromTo(a, top, "ground", function () {
+    // Down the ladder, to the ground behind the station
+    me.x = st.x - Math.sin(turn) * 3.4;
+    me.z = st.z - Math.cos(turn) * 3.4;
+    me.yaw = turn;
+    say("You whizz into the " + st.name + " station and climb down the ladder.", 4);
+  });
+  say("WHEEEEEE! Off to " + st.name + "!", 3);
+}
+function zipBackToLodge(st) {
+  zipFromTo(zipStationTop(st), lodgeZipTop(), "lodge", function () {
+    say("The motor pulls you all the way back up to the Sky Lodge!", 4);
+  });
+  say("You climb the ladder, clip on, and the motor starts to whirr...", 3);
+}
+// Trees right under a zip line cable are cleared away, so you don't crash into the leaves
+function zipCleared(tree) {
+  if (!state.zips) return false;
+  const b = lodgeZipTop();
+  for (const st of ZIP_STATIONS) {
+    if (!state.zips[st.id]) continue;
+    const a = zipStationTop(st);
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const t = clamp(((tree.x - a.x) * dx + (tree.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+    if (Math.hypot(tree.x - a.x - dx * t, tree.z - a.z - dz * t) < tree.wide + 2.5) return true;
+  }
+  return false;
+}
+function clearZipTrees() {
+  for (const tree of trees) {
+    const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
+    if (tree.gone !== gone) {
+      tree.gone = gone;
+      drawTree(tree);
+    }
+  }
+}
+// On the Sky Lodge: if you have stations, a window asks where you want to go
+function chooseZip() {
+  const built = ZIP_STATIONS.filter(function (st) { return state.zips[st.id]; });
+  if (!built.length) return startZip();
+  mode = "zips";
+  for (const code in keys) keys[code] = false;
+  const list = [{ id: "forest", name: "Down to the forest", words: "The zip line you've always had" }].concat(built.map(function (st) {
+    return { id: st.id, name: st.name, words: Math.round(Math.hypot(st.x - me.x, st.z - me.z)) + " metres away" };
+  }));
+  el("zip-list").innerHTML = list.map(function (one, n) {
+    return '<button data-zip="' + one.id + '"><b>' + (n + 1) + ". " + one.name + "</b><br>" + one.words + "</button>";
+  }).join("");
+  el("zips").hidden = false;
+  if (document.exitPointerLock) document.exitPointerLock();
+}
+function pickZip(id) {
+  el("zips").hidden = true;
+  mode = "play";
+  if (document.activeElement) document.activeElement.blur();
+  if (id === null || id === undefined) return;
+  if (id === "forest") return startZip();
+  zipToStation(ZIP_STATIONS[Number(id)]);
+}
+el("zip-list").addEventListener("click", function (e) {
+  const button = e.target.closest("button");
+  if (button) pickZip(button.dataset.zip);
+});
+el("zip-cancel").addEventListener("click", function () { pickZip(null); });
+window.addEventListener("keydown", function (e) {
+  if (mode !== "zips") return;
+  e.stopImmediatePropagation();
+  if (e.code === "Escape" || e.code === "KeyE") return pickZip(null);
+  const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+  const n = digit ? Number(digit[2]) - 1 : -1;
+  const buttons = document.querySelectorAll("#zip-list button");
+  if (n >= 0 && n < buttons.length) pickZip(buttons[n].dataset.zip);
+});
 
 // ----- The rooms -----
 // What E does in each room, when you stand at the oven, the chest, a board and so on
@@ -1688,6 +1809,13 @@ function findNear() {
   // The radio tower, and Builder Bea
   offer(gap(me, RADIO_SET), 1.8, state.radio === "broken" ? "The old radio (it's broken)" : state.radio === "fixed" ? "Use the radio" : "The radio (you called Builder Bea)", useRadio);
   if (beaModels) offer(gap(me, beaSpot()), 2.2, "Talk to Builder Bea", talkToBea);
+  // Zip line stations: build one, or climb up and zip back to the Sky Lodge
+  for (const st of ZIP_STATIONS) {
+    const far = gap(me, st);
+    if (far > 6) continue;
+    if (state.zips[st.id]) offer(far, 3.6, "Climb up and zip back to the Sky Lodge", function () { zipBackToLodge(st); });
+    else if (state.lodge === "done") offer(far, 2.6, "Build a zip line station here (" + zipCostWords(zipCost(st)) + ")", function () { buildZipStation(st); });
+  }
   // The old jeep, and your bird scarers
   offer(gap(me, state.jeep) - 1.6, 1.6, state.jeep.fixed ? "Drive the jeep" : "The old jeep (it's broken down)", state.jeep.fixed ? getInJeep : fixJeep);
   state.scarers.forEach(function (spot, n) {
@@ -2676,6 +2804,26 @@ mapBase.width = mapBase.height = 150;
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 72, MONKEY_WOOD.z / MAP_SCALE + 70);
   pen.fillStyle = "#ffd8a0";
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 71, MONKEY_WOOD.z / MAP_SCALE + 69);
+  // The old monorail track and its stations, and your zip line stations
+  pen.strokeStyle = "rgba(60, 60, 60, 0.8)";
+  pen.lineWidth = 1.5;
+  pen.beginPath();
+  MONORAIL.forEach(function (st, n) { const x = st.x / MAP_SCALE + 75.5, y = st.z / MAP_SCALE + 75.5; if (n) pen.lineTo(x, y); else pen.moveTo(x, y); });
+  pen.stroke();
+  for (const st of MONORAIL) {
+    pen.fillStyle = "#000";
+    pen.fillRect(st.x / MAP_SCALE + 73, st.z / MAP_SCALE + 73, 5, 5);
+    pen.fillStyle = "#b8b4aa";
+    pen.fillRect(st.x / MAP_SCALE + 74, st.z / MAP_SCALE + 74, 3, 3);
+  }
+  if (state.lodge === "done") {
+    for (const st of ZIP_STATIONS) {
+      pen.fillStyle = "#000";
+      pen.fillRect(st.x / MAP_SCALE + 73.5, st.z / MAP_SCALE + 73.5, 4, 4);
+      pen.fillStyle = state.zips[st.id] ? "#4ae86a" : "#ff8a1a";
+      pen.fillRect(st.x / MAP_SCALE + 74.5, st.z / MAP_SCALE + 74.5, 2, 2);
+    }
+  }
   // The Oviraptor Pen
   pen.fillStyle = "#000";
   pen.fillRect(OVI_PEN.x / MAP_SCALE + 73, OVI_PEN.z / MAP_SCALE + 73, 5, 5);
@@ -2842,6 +2990,7 @@ function draw(dt) {
   clouds.rotation.y += dt * 0.003;
   scene.fog.far = (420 - dark * 250) * (1 - storm * 0.4);
   skyLight.intensity = (0.62 - dark * 0.42) * (1 - storm * 0.35) + stormFlash * 1.2;
+  sunLight.color.setHex(0xfff0d0).lerp(tintSky.setHex(0xffa860), glow * 0.75);            // golden light at sunrise and sunset
   sunLight.intensity = 0.75 * (1 - dark) * (0.4 + 0.6 * Math.sin(Math.min(Math.PI, sunTurn))) * (1 - storm * 0.8);
   const focus = camera.position;
   sunLight.target.position.set(focus.x, 0, focus.z);
@@ -2861,6 +3010,11 @@ function draw(dt) {
   if (parts.scarer) parts.scarer.rotation.y += dt * 5;
   // Treetop Island 3: the radio light blinks, the waterfall flows, mushrooms glow at night, the fire crackles
   radioLight.visible = Math.sin(wall * 3) > 0;
+  // The ripples on the water drift, sparks fizz on the old monorail, and the butterflies and fireflies flutter
+  rippleTexture.offset.x += dt * 0.004;
+  rippleTexture.offset.y += dt * 0.0025;
+  for (const spark of monoSparks) spark.visible = Math.sin(wall * 23 + spark.id) > 0.55;
+  updateCritters(dt, wall, dark, storm);
   fallWater.offset.y += dt * 1.2;
   for (const cap of glowcaps) cap.material.emissiveIntensity = 0.1 + dark * 0.7;
   if (parts.hearth) parts.hearth.scale.setScalar(1.5 + Math.sin(wall * 9) * 0.25);
@@ -2964,7 +3118,7 @@ function draw(dt) {
 // ===== 11. Saving =====
 function save() {
   lastSave = state.time;
-  state.at = me.zip ? { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false } : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
+  state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
     localStorage.setItem(SAVE, JSON.stringify(state));
@@ -3012,7 +3166,7 @@ function begin(saved) {
   }
   // Put the island back the way the save says: trees that were cut down, and things that were picked
   for (const tree of trees) {
-    const gone = state.chopped.includes(tree.slot);
+    const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
     if (tree.gone !== gone) {
       tree.gone = gone;
       drawTree(tree);
@@ -3247,7 +3401,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

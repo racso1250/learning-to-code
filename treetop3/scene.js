@@ -116,6 +116,8 @@ function forestAt(x, z) {
   }
   if (gap(here, RADIO) < 14) return 0;
   if (gap(here, OVI_PEN) < OVI_PEN.r + 6) return 0;      // (a clearing for the Oviraptor Pen)
+  if (MONORAIL.some(function (st) { return gap(here, st) < MONO_R + 5; }) || nearMonorail(x, z, 4)) return 0;      // (the old monorail)
+  if (ZIP_STATIONS.some(function (st) { return gap(here, st) < 6; })) return 0;      // (room for zip line stations)
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
   if (gap(here, { x: HOME.x + CASTLE.x, z: HOME.z + CASTLE.z }) < CASTLE.r + 4) return 0;      // (the Treetop Castle is HUGE)                  // (and so does its zip line, so you don't crash into the leaves!)
@@ -132,6 +134,7 @@ function forestAt(x, z) {
   return 0.5 + 0.2 * Math.sin(x * 0.04) * Math.cos(z * 0.05);
 }
 
+let landMesh = null;
 (function () {
   const shape = new THREE.PlaneGeometry(1000, 1000, 200, 200);
   shape.rotateX(-Math.PI / 2);
@@ -158,7 +161,7 @@ function forestAt(x, z) {
       if (sand > 0.05) colour.lerp(other.setHex(0xe8c878), smooth(sand * 1.6));
       if (ash > 0.05) colour.lerp(other.setHex(gap({ x: x, z: z }, VOLCANO) < 30 ? 0x2a2224 : 0x4a3a36), smooth(ash * 1.6));
     }
-    colour.multiplyScalar(0.92 + 0.16 * dice());
+    colour.multiplyScalar(1.0 + 0.16 * dice());             // (a little brighter, because the grass texture darkens it a bit)
     colours[i * 3] = colour.r;
     colours[i * 3 + 1] = colour.g;
     colours[i * 3 + 2] = colour.b;
@@ -166,10 +169,13 @@ function forestAt(x, z) {
   shape.setAttribute("color", new THREE.BufferAttribute(colours, 3));
   shape.computeVertexNormals();
   const land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  land.userData.isLand = true;
+  landMesh = land;
   land.receiveShadow = true;
   scene.add(land);
 })();
 
+const monoSparks = [];       // sparks fizzing on the old monorail's broken wires
 const sea = piece(scene, new THREE.PlaneGeometry(5000, 5000), new THREE.MeshPhongMaterial({ color: 0x2f9ac8, transparent: true, opacity: 0.8, shininess: 120, specular: 0xfff4d8 }), 0, 0, 0);
 sea.rotation.x = -Math.PI / 2;
 
@@ -351,6 +357,14 @@ function wadeLine(angle) {
   for (let n = 0; n < FINDS.fish.count; n++) finds.fish.push({ x: 0, z: 0, y: -0.35, back: 0, angle: n * 0.7, speed: (n % 2 ? 1 : -1) * (0.05 + dice() * 0.05) });
   finds.egg = NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   for (const nest of PET_NESTS) finds[nest.egg] = [{ x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }];
+  // Coils of electrical wire in the old monorail stations
+  finds.wire = [];
+  for (const st of MONORAIL) {
+    for (const [ax, az] of [[-4, 1.5], [3, -1.8], [6.5, 2.2]]) {
+      const x = st.x + Math.cos(st.turn) * ax - Math.sin(st.turn) * az, z = st.z + Math.sin(st.turn) * ax + Math.cos(st.turn) * az;
+      finds.wire.push({ x: x, z: z, y: groundAt(st.x, st.z) + 0.6, back: 0 });
+    }
+  }
   finds.oviEgg = OVI_NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
   // Old crates in the ruins, and the training whistle on the ranger's desk
@@ -427,6 +441,7 @@ const FIND_LOOKS = {
   stegEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8d8a0, each: 1, size: 1.3 },
   diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
   oviEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ad0e8, each: 1, size: 0.8 },
+  wire: { shape: new THREE.TorusGeometry(0.22, 0.07, 6, 12), colour: 0xff6a2a, each: 1, glow: 0x3a1000 },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
   ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
   frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
@@ -555,6 +570,135 @@ function drawFinds(type, now) {
     piece(g, new THREE.CylinderGeometry(0.95, 0.95, 0.1, 10), paint(0xc8b070), 0, 0.06, 0);
     scene.add(g);
   }
+  // The broken-down monorail: concrete pillars, a track with gaps in it, and three crumbling stations
+  (function () {
+    const roll = seeded(777);
+    const concrete = paint(0xc0bcb2), dark = paint(0x8a867c), white = paint(0xf2f2ee), red = paint(0xd8442e);
+    const glass = paint(0x2a3a4a), roofPaint = paint(0x5a7a8a), stripe = paint(0xffd23a);
+    // The route: through all three stations, with a stub of track past each end
+    const first = MONORAIL[0], last = MONORAIL[MONORAIL.length - 1];
+    const route = [{ x: first.x - Math.cos(first.turn) * 28, z: first.z - Math.sin(first.turn) * 28 }].concat(MONORAIL, [{ x: last.x + Math.cos(last.turn) * 28, z: last.z + Math.sin(last.turn) * 28 }]);
+    const spots = [];
+    for (let n = 0; n < route.length - 1; n++) {
+      const a = route[n], b = route[n + 1];
+      const count = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 14);
+      for (let k = 0; k < count; k++) spots.push({ x: a.x + (b.x - a.x) * k / count, z: a.z + (b.z - a.z) * k / count });
+    }
+    spots.push(route[route.length - 1]);
+    const tops = spots.map(function (p) { return new THREE.Vector3(p.x, groundAt(p.x, p.z) + MONO_UP, p.z); });
+    spots.forEach(function (p, n) {
+      const y0 = groundAt(p.x, p.z);
+      if (n % 7 === 4) {
+        // A pillar that has fallen over
+        const fallen = piece(scene, new THREE.CylinderGeometry(0.55, 0.6, MONO_UP, 8), concrete, p.x + 3, y0 + 0.5, p.z + 1);
+        fallen.rotation.set(Math.PI / 2, 0, n);
+        tops[n] = null;
+        return;
+      }
+      const pillar = piece(scene, new THREE.CylinderGeometry(0.55, 0.65, MONO_UP + 0.6, 8), n % 3 ? concrete : dark, p.x, y0 + MONO_UP / 2 - 0.3, p.z);
+      if (roll() < 0.2) pillar.rotation.z = (roll() - 0.5) * 0.15;      // (leaning a bit)
+      box(scene, concrete, 1.6, 0.5, 1.6, p.x, y0 + MONO_UP - 0.2, p.z);
+      BLOCKS.push({ x0: p.x - 0.7, z0: p.z - 0.7, x1: p.x + 0.7, z1: p.z + 0.7 });
+    });
+    // The track beams between the pillars. Some have broken and hang down; some are missing.
+    for (let n = 0; n < tops.length - 1; n++) {
+      const a = tops[n], b = tops[n + 1];
+      if (!a || !b) continue;
+      const luck = roll();
+      if (luck < 0.12) continue;                                 // gone completely
+      const beam = new THREE.Group();
+      beam.position.copy(a);
+      beam.lookAt(b);
+      const long = a.distanceTo(b);
+      if (luck < 0.3) {
+        // snapped in the middle: half of it hangs down
+        const half = box(beam, concrete, 1.3, 0.7, long * 0.5, 0, 0, long * 0.25);
+        half.position.set(0, -long * 0.12, long * 0.22);
+        half.rotation.x = 0.5;
+      } else {
+        box(beam, concrete, 1.3, 0.7, long, 0, 0.15, long / 2);
+        box(beam, dark, 0.5, 0.25, long, 0, 0.6, long / 2);      // the rail on top
+      }
+      scene.add(beam);
+    }
+    // The stations
+    for (const st of MONORAIL) {
+      const g = new THREE.Group();
+      const y0 = groundAt(st.x, st.z);
+      g.position.set(st.x, y0, st.z);
+      g.rotation.y = -st.turn;                                    // (so "x" runs along the track)
+      box(g, concrete, 18, 0.35, 7, 0, 0.17, 0);
+      box(g, stripe, 18, 0.05, 0.3, 0, 0.37, 3.3);
+      box(g, stripe, 18, 0.05, 0.3, 0, 0.37, -3.3);
+      const columns = [[-7, -2.8], [7, -2.8], [-7, 2.8], [7, 2.8], [0, -2.8]];
+      columns.forEach(function (c, n) {
+        const high = n === 1 ? MONO_UP * 0.55 : MONO_UP - 1.2;   // (one has crumbled)
+        box(g, n % 2 ? dark : concrete, 0.6, high, 0.6, c[0], high / 2, c[1]);
+        const wx = st.x + Math.cos(st.turn) * c[0] - Math.sin(st.turn) * c[1], wz = st.z + Math.sin(st.turn) * c[0] + Math.cos(st.turn) * c[1];
+        BLOCKS.push({ x0: wx - 0.45, z0: wz - 0.45, x1: wx + 0.45, z1: wz + 0.45 });
+      });
+      // The roof: one half still up (tilted), the other half has fallen down on to the platform
+      const roofA = box(g, roofPaint, 9, 0.3, 7.6, -3.5, MONO_UP - 1.3, 0);
+      roofA.rotation.z = 0.05;
+      const roofB = box(g, roofPaint, 8, 0.3, 7.2, 4.6, MONO_UP * 0.42, 0.4);
+      roofB.rotation.set(0.12, 0, -0.75);
+      // Benches, a ticket machine, a rubbish bin and lumps of rubble
+      for (const bx of [-5, -1.5]) {
+        box(g, paint(0x7a5a3a), 2.2, 0.12, 0.6, bx, 0.85, -2.2);
+        box(g, dark, 0.15, 0.5, 0.5, bx - 0.9, 0.6, -2.2);
+        box(g, dark, 0.15, 0.5, 0.5, bx + 0.9, 0.6, -2.2);
+      }
+      box(g, red, 0.9, 1.7, 0.6, 2.5, 1.2, -2.6);
+      box(g, glass, 0.6, 0.4, 0.05, 2.5, 1.55, -2.28);
+      for (let n = 0; n < 7; n++) {
+        const lump = box(g, n % 2 ? concrete : dark, 0.5 + roll() * 0.8, 0.3 + roll() * 0.5, 0.5 + roll() * 0.8, (roll() - 0.5) * 16, 0.45, (roll() - 0.5) * 6);
+        lump.rotation.set(roll(), roll() * 3, roll());
+      }
+      // Wires dangling from the roof, with sparks fizzing at their ends (game.js makes them flicker)
+      for (let n = 0; n < 4; n++) {
+        const wx = -7 + n * 1.6, long = 2 + roll() * 2.5;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, long, 4), n % 2 ? paint(0xff6a2a) : paint(0x2a2a2a), wx, MONO_UP - 1.4 - long / 2, (roll() - 0.5) * 4);
+        const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xfff0a0, transparent: true, depthWrite: false }));
+        spark.position.set(wx, MONO_UP - 1.4 - long, 0);
+        spark.scale.setScalar(0.8);
+        g.add(spark);
+        monoSparks.push(spark);
+      }
+      // The station sign
+      const c = document.createElement("canvas");
+      c.width = 512; c.height = 128;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#2a4a6a"; pen.fillRect(0, 0, 512, 128);
+      pen.fillStyle = "#ffffff"; pen.font = "bold 52px sans-serif"; pen.textAlign = "center";
+      pen.fillText("MONORAIL", 256, 58);
+      pen.font = "bold 34px sans-serif"; pen.fillStyle = "#ffd23a";
+      pen.fillText(st.name.split(": ")[1].toUpperCase(), 256, 106);
+      pen.fillStyle = "rgba(90, 60, 30, 0.45)";            // rusty streaks
+      for (let n = 0; n < 9; n++) pen.fillRect(30 + n * 55, 0, 6, 40 + (n * 37) % 80);
+      const sign = new THREE.Mesh(new THREE.BoxGeometry(4, 1, 0.12), [dark, dark, dark, dark, new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) }), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) })]);
+      sign.position.set(-3, 3.2, 3.6);
+      sign.rotation.z = 0.06;
+      g.add(sign);
+      box(g, dark, 0.15, 3.2, 0.15, -4.6, 1.6, 3.6);
+      box(g, dark, 0.15, 3.2, 0.15, -1.4, 1.6, 3.6);
+      if (st.id === "middle") {
+        // An old monorail car, fallen off the track and lying on its side
+        const car = new THREE.Group();
+        car.position.set(1, 1.4, 7.2);
+        car.rotation.x = 1.35;
+        box(car, white, 9, 2.6, 2.8, 0, 0, 0);
+        ball(car, white, 1.6, 1.3, 1.4, 4.5, 0, 0);
+        ball(car, white, 1.6, 1.3, 1.4, -4.5, 0, 0);
+        box(car, red, 9.2, 0.35, 2.9, 0, -0.4, 0);
+        for (let n = 0; n < 5; n++) box(car, glass, 1.1, 0.8, 2.9, -3.6 + n * 1.8, 0.5, 0);
+        g.add(car);
+        const cx = st.x + Math.cos(st.turn) * 1 - Math.sin(st.turn) * 7.2, cz = st.z + Math.sin(st.turn) * 1 + Math.cos(st.turn) * 7.2;
+        BLOCKS.push({ x0: cx - 4, z0: cz - 2, x1: cx + 4, z1: cz + 2 });
+      }
+      shade(g);
+      scene.add(g);
+    }
+  })();
   // The Oviraptor Pen: a wooden fence with a gate, a straw floor, a water trough and a sign
   (function () {
     const P = OVI_PEN, h = P.half;
@@ -2523,6 +2667,195 @@ function railArc(g, material, radius, y, gaps) {
     const shape = new THREE.TorusGeometry(radius, 0.07, 5, 40, to - from);
     shape.rotateZ(from);
     piece(g, shape, material, 0, y, 0).rotation.x = Math.PI / 2;
+  }
+}
+
+
+// ----- Zip line stations (game.js says which ones you have built) -----
+const zipGroup = new THREE.Group();
+scene.add(zipGroup);
+// The top of the post at the front of a station, where the cable starts
+function zipStationTop(st) {
+  const turn = Math.atan2(HOME.x + LODGE.x - st.x, HOME.z + LODGE.z - st.z);
+  return { x: st.x + Math.sin(turn) * 1.9, y: groundAt(st.x, st.z) + ZIP_HIGH + 2.6, z: st.z + Math.cos(turn) * 1.9 };
+}
+// The top of the zip line post on the Sky Lodge
+function lodgeZipTop() {
+  const t = zipTop();
+  return { x: HOME.x + t.x, y: groundAt(HOME.x, HOME.z) + t.y, z: HOME.z + t.z };
+}
+function drawZipStations(built, lodgeDone) {
+  while (zipGroup.children.length) zipGroup.remove(zipGroup.children[0]);
+  const wood = paint(0x9a6a3a), dark = paint(0x6a4a2a), roofPaint = paint(0x3a8a5a), metal = paint(0x8a9098);
+  for (const st of ZIP_STATIONS) {
+    const g = new THREE.Group();
+    g.position.set(st.x, groundAt(st.x, st.z), st.z);
+    g.rotation.y = Math.atan2(HOME.x + LODGE.x - st.x, HOME.z + LODGE.z - st.z);     // (the front faces the Sky Lodge)
+    if (!built[st.id]) {
+      if (!lodgeDone) continue;
+      // A wooden stake with an orange flag, and a pile of planks: a station could go here!
+      post(g, dark, 0.05, 0.07, 2.4, 0, 1.2, 0);
+      box(g, paint(0xff8a1a), 0.7, 0.45, 0.03, 0.36, 2.1, 0);
+      for (let n = 0; n < 4; n++) box(g, wood, 2.4, 0.15, 0.3, 1.4, 0.08 + n * 0.15, -0.8 + (n % 2) * 0.35).rotation.y = n * 0.1;
+    } else {
+      const H = ZIP_HIGH;
+      // Four tall stilts with cross braces
+      for (const [x, z] of [[-1.8, -1.8], [1.8, -1.8], [-1.8, 1.8], [1.8, 1.8]]) post(g, dark, 0.16, 0.2, H, x, H / 2, z);
+      for (const z of [-1.8, 1.8]) {
+        const brace = box(g, wood, 0.12, Math.hypot(3.6, H * 0.6), 0.12, 0, H * 0.45, z);
+        brace.rotation.z = Math.atan2(3.6, H * 0.6);
+      }
+      // The platform, a railing round three sides, and a pointy roof
+      box(g, wood, 4.4, 0.25, 4.4, 0, H, 0);
+      for (const [x, z, w, d] of [[0, -2.15, 4.4, 0.1], [-2.15, 0, 0.1, 4.4], [2.15, 0, 0.1, 4.4]]) box(g, wood, w, 0.1, d, x, H + 0.95, z);
+      for (const [x, z] of [[-2.1, -2.1], [2.1, -2.1], [-2.1, 2.1], [2.1, 2.1]]) post(g, dark, 0.07, 0.07, 3, x, H + 1.5, z);
+      const roof = piece(g, new THREE.ConeGeometry(3.6, 1.8, 4), roofPaint, 0, H + 3.9, 0);
+      roof.rotation.y = Math.PI / 4;
+      // A ladder up the back
+      post(g, dark, 0.05, 0.05, H + 1, -0.45, (H + 1) / 2, -2.3);
+      post(g, dark, 0.05, 0.05, H + 1, 0.45, (H + 1) / 2, -2.3);
+      for (let y = 0.4; y < H + 0.8; y += 0.45) box(g, wood, 0.9, 0.06, 0.06, 0, y, -2.3);
+      // The zip line post at the front, with its pulley wheel and the motor that pulls you back up
+      post(g, dark, 0.1, 0.12, 2.8, 0, H + 1.4, 1.9);
+      const wheel = piece(g, new THREE.TorusGeometry(0.3, 0.06, 6, 12), metal, 0, H + 2.6, 2.05);
+      wheel.rotation.y = Math.PI / 2;
+      box(g, paint(0x3a5a7a), 0.6, 0.5, 0.5, 0.6, H + 0.45, 1.6);
+      piece(g, new THREE.TorusGeometry(0.18, 0.05, 6, 10), paint(0xff6a2a), 0.6, H + 0.8, 1.6).rotation.x = Math.PI / 2;
+      // A name board at the bottom of the ladder
+      const c = document.createElement("canvas");
+      c.width = 256; c.height = 96;
+      const pen = c.getContext("2d");
+      pen.fillStyle = "#3a8a5a"; pen.fillRect(0, 0, 256, 96);
+      pen.fillStyle = "#ffffff"; pen.font = "bold 22px sans-serif"; pen.textAlign = "center";
+      pen.fillText("ZIP LINE", 128, 34);
+      pen.font = "bold 20px sans-serif"; pen.fillStyle = "#ffd23a";
+      pen.fillText(st.name.toUpperCase(), 128, 70);
+      const face = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) });
+      const board = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.7, 0.06), [wood, wood, wood, wood, face, face]);
+      board.position.set(1.4, 1.7, -2.6);
+      g.add(board);
+      post(g, dark, 0.05, 0.05, 1.6, 1.4, 0.8, -2.6);
+      // The cable, all the way to the Sky Lodge
+      const a = zipStationTop(st), b = lodgeZipTop();
+      const va = new THREE.Vector3(a.x, a.y, a.z), vb = new THREE.Vector3(b.x, b.y, b.z);
+      const cable = piece(zipGroup, new THREE.CylinderGeometry(0.035, 0.035, va.distanceTo(vb), 4), paint(0x3a3a3a), (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), vb.clone().sub(va).normalize());
+      cable.castShadow = false;
+    }
+    shade(g);
+    zipGroup.add(g);
+  }
+}
+
+// ===== Making the island look nicer =====
+// A fine speckly texture on the ground, so the grass looks grassy close up
+const grassTexture = (function () {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#f0f0f0";
+  pen.fillRect(0, 0, 256, 256);
+  for (let n = 0; n < 2600; n++) {
+    const x = Math.random() * 256, y = Math.random() * 256, v = 190 + Math.floor(Math.random() * 65);
+    pen.strokeStyle = "rgb(" + v + "," + v + "," + v + ")";
+    pen.lineWidth = 1 + Math.random();
+    pen.beginPath();
+    pen.moveTo(x, y);
+    pen.lineTo(x + (Math.random() - 0.5) * 3, y - 2 - Math.random() * 4);
+    pen.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(170, 170);
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return t;
+})();
+// Shining ripples on the water, which slowly drift (game.js moves them)
+const rippleTexture = (function () {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#000";
+  pen.fillRect(0, 0, 256, 256);
+  pen.strokeStyle = "rgba(255, 255, 255, 0.55)";
+  for (let n = 0; n < 70; n++) {
+    const x = Math.random() * 256, y = Math.random() * 256, w = 8 + Math.random() * 22;
+    pen.lineWidth = 1 + Math.random() * 1.5;
+    pen.beginPath();
+    pen.arc(x, y, w, Math.PI * 1.15, Math.PI * 1.85);
+    pen.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(420, 420);
+  return t;
+})();
+landMesh.material.map = grassTexture;
+landMesh.material.needsUpdate = true;
+sea.material.emissive = new THREE.Color(0x6ac8f0);
+sea.material.emissiveMap = rippleTexture;
+sea.material.needsUpdate = true;
+
+// Butterflies flutter about in the daytime, and fireflies glow at night, round wherever you are
+const critterDot = (function () {
+  const c = document.createElement("canvas");
+  c.width = c.height = 32;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#fff";
+  for (const s of [-1, 1]) {
+    pen.beginPath(); pen.ellipse(16 + s * 7, 12, 7, 8, s * 0.4, 0, Math.PI * 2); pen.fill();
+    pen.beginPath(); pen.ellipse(16 + s * 5, 22, 4.5, 5, -s * 0.3, 0, Math.PI * 2); pen.fill();
+  }
+  pen.fillStyle = "#222";
+  pen.fillRect(15, 8, 2, 18);
+  return new THREE.CanvasTexture(c);
+})();
+function makeCritters(many, material) {
+  const spots = new Float32Array(many * 3);
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+  const colours = new Float32Array(many * 3);
+  const palette = [0xffd23a, 0xff8ac8, 0x6ac8ff, 0xffffff, 0xff8a3a];
+  const tint = new THREE.Color();
+  for (let n = 0; n < many; n++) {
+    tint.setHex(palette[n % palette.length]);
+    colours.set([tint.r, tint.g, tint.b], n * 3);
+  }
+  shape.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  const points = new THREE.Points(shape, material);
+  points.frustumCulled = false;
+  points.userData.bugs = Array.from({ length: many }, function () { return { x: 0, z: 0, h: 0, ph: Math.random() * 6, set: false }; });
+  scene.add(points);
+  return points;
+}
+const butterflies = makeCritters(50, new THREE.PointsMaterial({ map: critterDot, size: 0.55, vertexColors: true, transparent: true, alphaTest: 0.4 }));
+const fireflies = makeCritters(90, new THREE.PointsMaterial({ map: glowDot, size: 0.6, color: 0xfff27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+function moveCritters(points, dt, wall, far, high) {
+  const spots = points.geometry.attributes.position;
+  const cx = camera.position.x, cz = camera.position.z;
+  points.userData.bugs.forEach(function (b, n) {
+    // Ones that drift too far away come back on the other side of you
+    if (!b.set || Math.abs(b.x - cx) > far || Math.abs(b.z - cz) > far) {
+      b.x = cx + (Math.random() - 0.5) * far * 2;
+      b.z = cz + (Math.random() - 0.5) * far * 2;
+      b.h = 0.5 + Math.random() * high;
+      b.set = true;
+    }
+    b.x += Math.sin(wall * 0.7 + b.ph) * dt * 1.2;
+    b.z += Math.cos(wall * 0.5 + b.ph * 1.3) * dt * 1.2;
+    const ground = groundAt(b.x, b.z);
+    const away = ground < 0.5 || biomeAt(b.x, b.z);            // (none over the water, the snow, the sand or the lava)
+    spots.setXYZ(n, b.x, away ? -50 : ground + b.h + Math.abs(Math.sin(wall * 6 + b.ph)) * 0.25, b.z);
+  });
+  spots.needsUpdate = true;
+}
+function updateCritters(dt, wall, dark, storm) {
+  butterflies.visible = dark < 0.5 && storm < 0.3;
+  fireflies.visible = dark > 0.3;
+  if (butterflies.visible) moveCritters(butterflies, dt, wall, 30, 2.5);
+  if (fireflies.visible) {
+    fireflies.material.opacity = (dark - 0.3) / 0.7 * (0.6 + 0.4 * Math.sin(wall * 3));
+    moveCritters(fireflies, dt * 0.6, wall, 35, 4);
   }
 }
 

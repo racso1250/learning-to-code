@@ -333,6 +333,9 @@ function placeAt(x, z) {
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r) return ruin.name;
   }
+  for (const st of MONORAIL) {
+    if (gap(here, st) < MONO_R + 2) return st.name;
+  }
   for (const place of [OVI_PEN, MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
     if (gap(here, place) < place.r) return place.name;
   }
@@ -455,6 +458,7 @@ const ITEMS = {
   pteroEgg: { name: "Pteranodon egg" },
   brachEgg: { name: "Brachiosaurus egg" },
   oviEgg: { name: "Oviraptor egg" },
+  wire: { name: "Electrical wire" },
   stegEgg: { name: "Stegosaurus egg" },
   diloEgg: { name: "Dilophosaurus egg" },
   // Things from the new lands
@@ -500,6 +504,7 @@ const FINDS = {
   brachEgg: { count: 1, back: 500, gives: 1, word: "Take the Brachiosaurus egg" },
   stegEgg: { count: 1, back: 500, gives: 1, word: "Take the Stegosaurus egg" },
   diloEgg: { count: 1, back: 500, gives: 1, word: "Take the Dilophosaurus egg" },
+  wire: { count: 9, back: 400, gives: 1, word: "Pull out some electrical wire" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
   feather: { count: 30, back: 300, gives: 1, word: "Pick up the feather" },
   ice: { count: 18, back: 400, gives: 1, word: "Chip off an ice crystal" },
@@ -678,6 +683,68 @@ const GOALS = [
   "Move into your Grand Treehouse: climb the new spiral stairs on your deck",
   "Live on the island for 10 nights",
 ];
+
+
+// ----- The broken-down monorail -----
+// Long ago a monorail ran across the north of the island, on a track high up on concrete pillars.
+// Now its three stations are falling apart... but there is electrical wire to be found in them.
+const MONORAIL = [
+  { id: "west", name: "Old Monorail: West Station", x: -110, z: -62 },
+  { id: "middle", name: "Old Monorail: Middle Station", x: -32, z: -74 },
+  { id: "east", name: "Old Monorail: East Station", x: 36, z: -82 },
+];
+const MONO_R = 11;           // how big each station is
+const MONO_UP = 8;           // how high the track is above the ground
+// The way each station faces (along the track)
+MONORAIL.forEach(function (st, n) {
+  const a = MONORAIL[Math.max(0, n - 1)], b = MONORAIL[Math.min(MONORAIL.length - 1, n + 1)];
+  st.turn = Math.atan2(b.z - a.z, b.x - a.x);
+});
+// Is a spot close to the monorail track? (No trees grow under it.)
+function nearMonorail(x, z, wide) {
+  for (let n = 0; n < MONORAIL.length - 1; n++) {
+    const a = MONORAIL[n], b = MONORAIL[n + 1];
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const t = clampN(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), -0.15, 1.15);
+    if (Math.hypot(x - a.x - dx * t, z - a.z - dz * t) < wide) return true;
+  }
+  return false;
+}
+
+// ----- Zip line stations -----
+// Once you have the Sky Lodge, you can build zip line stations out round the island. Each one is
+// a platform high on stilts, with a cable all the way to the Sky Lodge. The further away it is,
+// the more it costs, and far ones need electrical wire for the motor that pulls you back up.
+const ZIP_HIGH = 9;          // how high a station's platform is
+const ZIP_STATIONS = [
+  ["Monkey Woods", 60, 4], ["Mirror Lake", 106, 46], ["Oviraptor Pen", -30, 46], ["Sunny Meadow", -96, 26],
+  ["Glowcap Grove", -40, -50], ["Whispering Waterfall", 0, -94], ["Spitter Marsh", 38, 92], ["Raptor Woods", 82, -100],
+].map(function (row, n) {
+  // Find a dry, flat spot near where we'd like it, away from walls, old buildings and the monorail
+  const ok = function (x, z) {
+    if (groundAt(x, z) < 1.8 || biomeAt(x, z) || blockedAt(x, z, 3)) return false;
+    if (RUINS.some(function (r) { return gap({ x: x, z: z }, r) < r.r + 4; })) return false;
+    if (MONORAIL.some(function (m) { return gap({ x: x, z: z }, m) < MONO_R + 6; }) || nearMonorail(x, z, 6)) return false;
+    return gap({ x: x, z: z }, OVI_PEN) > OVI_PEN.r + 4;
+  };
+  let spot = { x: row[1], z: row[2] };
+  search:
+  for (let far = 0; far < 30; far += 3) {
+    for (let a = 0; a < 6.28; a += far ? 0.5 : 7) {
+      const x = row[1] + Math.cos(a) * far, z = row[2] + Math.sin(a) * far;
+      if (ok(x, z)) { spot = { x: x, z: z }; break search; }
+    }
+  }
+  return { id: n, name: row[0], x: spot.x, z: spot.z };
+});
+// What a station costs: more for ones further from the Sky Lodge
+function zipCost(st) {
+  const far = Math.hypot(st.x - (HOME.x + LODGE.x), st.z - (HOME.z + LODGE.z));
+  const cost = { wood: Math.round(6 + far / 8), stone: Math.round(3 + far / 25), rope: 1 + Math.floor(far / 45) };
+  const wire = Math.max(0, Math.round((far - 40) / 25));      // (for the motor that pulls you back up)
+  if (wire) cost.wire = wire;
+  return cost;
+}
 
 // Where the zip line comes down: a spot on dry land about 40 metres out from the lodge
 const ZIP_LAND = (function () {
