@@ -149,6 +149,11 @@ const GROVE = { x: -60, z: -30, r: 16, name: "Glowcap Grove" };
 const TEMPLE = { x: -160, z: 140, r: 16, name: "The Old Stone Temple" };
 const WRECK = { x: -74, z: 214, r: 16, name: "Shipwreck Cove" };
 const NEW_PLACES = [FALLS, GROVE, TEMPLE, WRECK];
+// Monkey Woods: banana plants grow here, and a troop of monkeys lives in the trees.
+// Give a monkey 3 bananas and it becomes your friend.
+const MONKEY_WOOD = { x: 78, z: -12, r: 24, name: "Monkey Woods" };
+const MONKEY_NAMES = ["Coco", "Bongo", "Kiki", "Mango", "Zuzu", "Peanut"];
+const MONKEY_TRUST = 3;      // how many bananas it takes to make a friend
 // The temple is a stepped pyramid you can climb: 4 steps, each 2 metres high (and stairs up the south side)
 function templeLift(x, z) {
   const dx = Math.abs(x - TEMPLE.x), dz = z - TEMPLE.z;
@@ -185,6 +190,30 @@ const LODGE_SPOTS = {
   zip: [1.5, 6.3],         // the top of the zip line
   hammocks: [2.35, 4.7],   // two hammocks to sleep in
   sign: [Math.PI - 0.55, 6.2],
+};
+
+// ----- The Treetop Castle: Bea's third build, and the biggest of all -----
+// It stands on a giant platform held up by four huge trees, on the other side of the Grand
+// Treehouse from the Sky Lodge, joined to its balcony by a bridge. Bea brings her WHOLE crew,
+// so even though it's massive it only takes 2 days.
+const CASTLE = { a: LODGE.a + Math.PI, far: 31, r: 15, wall: 12, hall: 5.5, tower: 20, needs: { wood: 40, stone: 40, vine: 15, scrap: 6, banana: 10 }, days: 2 };
+CASTLE.x = Math.cos(CASTLE.a) * CASTLE.far;
+CASTLE.z = Math.sin(CASTLE.a) * CASTLE.far;
+CASTLE.gate = CASTLE.a + Math.PI;            // the gate faces your tree
+// A spot in the castle: "turn" is measured round from the gate (0) to the back (half a turn)
+function castleSpot(turn, far) {
+  const a = CASTLE.gate + turn;
+  return { x: CASTLE.x + Math.cos(a) * far, z: CASTLE.z + Math.sin(a) * far, a: a };
+}
+const CASTLE_TURRETS = [Math.PI / 4, Math.PI * 3 / 4, -Math.PI * 3 / 4, -Math.PI / 4];
+const CASTLE_SPOTS = {
+  throne: [Math.PI, 4.3],          // in the Great Hall, at the back
+  bed: [2.25, 3.7],                // the royal four-poster bed
+  fire: [-1.5, 4.7],               // a huge fireplace
+  stairs: [-2.35, 3.6],            // the stairs up the tall tower
+  table: [0, 1.2],                 // the long banquet table, in the middle
+  fountain: [Math.PI / 2, 8.6],    // in the courtyard
+  statue: [-Math.PI / 2, 8.6],     // a golden T. rex, in the courtyard
 };
 
 // The radio tower at the very top of Rex Ridge
@@ -290,7 +319,7 @@ function placeAt(x, z) {
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r) return ruin.name;
   }
-  for (const place of [LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
+  for (const place of [MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
     if (gap(here, place) < place.r) return place.name;
   }
   return groundAt(x, z) < 1.2 ? "The shore" : "The deep forest";
@@ -423,6 +452,7 @@ const ITEMS = {
   battery: { name: "Jeep battery" },
   pearl: { name: "Waterfall pearl" },
   glowcap: { name: "Glowcap mushrooms", food: 16 },
+  banana: { name: "Bananas", food: 12 },
   idol: { name: "Golden idol" },
   shipwheel: { name: "Ship's wheel" },
   fuel: { name: "Fuel cans" },
@@ -464,6 +494,7 @@ const FINDS = {
   battery: { count: 1, back: 99999, gives: 1, word: "Take the old jeep battery" },
   pearl: { count: 1, back: 99999, gives: 1, word: "Pick up the shining pearl" },
   glowcap: { count: 8, back: 300, gives: 2, word: "Pick the glowing mushrooms" },
+  banana: { count: 16, back: 240, gives: 3, word: "Pick the bananas" },
   idol: { count: 1, back: 99999, gives: 1, word: "Take the golden idol" },
   treasure: { count: 1, back: 99999, gives: 1, word: "Open the old treasure chest" },
   fuel: { count: 2, back: 99999, gives: 1, word: "Take the fuel can" },

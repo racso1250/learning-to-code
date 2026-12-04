@@ -33,6 +33,10 @@ function freshState() {
     bea: "none",             // Builder Bea: none, coming, here, building, or done
     lodge: "none",           // the Sky Lodge, Bea's second build: none, coming, here, building, or done
     lodgeDays: 0,            // how many days Bea's crew has been building the Sky Lodge (it takes 3)
+    castle: "none",          // the Treetop Castle, Bea's third build: none, coming, here, building, or done
+    castleDays: 0,           // how many days the whole crew has been building the castle (it takes 2)
+    feastDay: 0,             // the last day you had a royal feast
+    monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
     sawRadio: false,
     jeep: { fixed: false, x: JEEP_START.x, z: JEEP_START.z, yaw: JEEP_START.yaw },   // the old jeep: where it is parked
     drove: false,            // have you been for a drive?
@@ -131,7 +135,7 @@ function closeCard() {
 let homeModel = null;
 function rebuildHome() {
   if (homeModel) scene.remove(homeModel);
-  homeModel = makeTreehouse(state.design, state.built, state.nestEgg, state.hatchEggs.length, { jobs: state.goal, locked: state.locked, fossils: state.got.fossil || 0, scaffold: state.bea === "building", lodge: lodgeStage() });
+  homeModel = makeTreehouse(state.design, state.built, state.nestEgg, state.hatchEggs.length, { jobs: state.goal, locked: state.locked, fossils: state.got.fossil || 0, scaffold: state.bea === "building", lodge: lodgeStage(), castle: castleStage() });
   homeModel.position.set(HOME.x, homeY, HOME.z);
   scene.add(homeModel);
   addFestive();                      // celebration decorations, if it's their month (see ../treetop/extras.js)
@@ -241,6 +245,37 @@ function lodgeFree(x, z) {
 function onLodge() {
   return me.up && me.grand && Math.hypot(me.x - HOME.x - LODGE.x, me.z - HOME.z - LODGE.z) < LODGE.r + 0.5;
 }
+// The Treetop Castle: its bridge, and where you can walk (round the outside, through the gate,
+// round the courtyard, and in through the door of the Great Hall)
+function castleBridgeFree(x, z) {
+  const along = x * Math.cos(CASTLE.a) + z * Math.sin(CASTLE.a);
+  const side = -x * Math.sin(CASTLE.a) + z * Math.cos(CASTLE.a);
+  return along > GRAND.r - 0.9 && along < CASTLE.far - CASTLE.r + 0.9 && Math.abs(side) < 0.65;
+}
+function castleFree(x, z) {
+  const dx = x - CASTLE.x, dz = z - CASTLE.z, far = Math.hypot(dx, dz);
+  if (far > CASTLE.r - 0.45) return false;
+  const turn = turnGap(Math.atan2(dz, dx), CASTLE.gate);
+  if (Math.abs(far - CASTLE.wall) < 0.75 && Math.abs(turn) > 0.13) return false;     // the castle wall (except the gate)
+  if (Math.abs(far - CASTLE.hall) < 0.55 && Math.abs(turn) > 0.17) return false;     // the Great Hall's wall (except its door)
+  for (const t of CASTLE_TURRETS) {
+    const s = castleSpot(t, CASTLE.wall);
+    if (Math.hypot(x - s.x, z - s.z) < 2.75) return false;
+  }
+  const near = function (name, r) { const sp = CASTLE_SPOTS[name]; const s = castleSpot(sp[0], sp[1]); return Math.hypot(x - s.x, z - s.z) < r; };
+  return !near("fountain", 2.1) && !near("statue", 1.9) && !near("throne", 1.0);
+}
+// The top of the castle's tall tower: a round floor with battlements
+function towerFree(x, z) {
+  return Math.hypot(x - CASTLE.x, z - CASTLE.z) < 3.1;
+}
+function inCastle() {
+  return me.up && me.grand && Math.hypot(me.x - HOME.x - CASTLE.x, me.z - HOME.z - CASTLE.z) < CASTLE.r + 0.5;
+}
+function castleStage() {
+  return state.castle === "done" ? 3 : state.castle === "building" ? Math.min(2, 1 + state.castleDays) : 0;
+}
+
 // How far the Sky Lodge has got: 0 = not started, 1 and 2 = being built, 3 = finished
 function lodgeStage() {
   return state.lodge === "done" ? 3 : state.lodge === "building" ? Math.min(2, 1 + state.lodgeDays) : 0;
@@ -250,6 +285,7 @@ function lodgeStage() {
 // Up in the Grand Treehouse: a big round floor, with the house's wall in a ring (you go in at its door)
 function grandFree(x, z) {
   if (state.lodge === "done" && (lodgeBridgeFree(x, z) || lodgeFree(x, z))) return true;
+  if (state.castle === "done" && (castleBridgeFree(x, z) || castleFree(x, z))) return true;
   const far = Math.hypot(x, z);
   if (far < 2.0 || far > GRAND.r - 0.45) return false;
   if (Math.abs(far - GRAND.house) < 0.3 && Math.abs(turnGap(Math.atan2(z, x), Math.PI / 2)) > 0.15) return false;
@@ -327,7 +363,7 @@ function moveMe(dt) {
     const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed * dt;
     const z = me.z + (-Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side) / long * speed * dt;
     if (me.up) {
-      const free = me.high ? lookoutFree : me.grand ? grandFree : function (dx, dz) { return deckFree(dx, dz) || bridgeFree(dx, dz) || roomFree(dx, dz); };
+      const free = me.high ? lookoutFree : me.tower ? towerFree : me.grand ? grandFree : function (dx, dz) { return deckFree(dx, dz) || bridgeFree(dx, dz) || roomFree(dx, dz); };
       if (free(x - HOME.x, me.z - HOME.z)) me.x = x;
       if (free(me.x - HOME.x, z - HOME.z)) me.z = z;
     } else {
@@ -356,7 +392,7 @@ function moveMe(dt) {
       }
     }
   }
-  me.y = (me.up ? homeY + DECK + (me.high ? LOOK_UP : me.grand ? GRAND.up : 0) : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
+  me.y = (me.up ? homeY + DECK + (me.high ? LOOK_UP : me.tower ? GRAND.up + CASTLE.tower : me.grand ? GRAND.up : 0) : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
 }
 
 // ----- The jeep -----
@@ -569,7 +605,7 @@ function give(type, count) {
 }
 
 function foodCount() {
-  return state.bag.berry + state.bag.fish + state.bag.egg + state.bag.meal + state.bag.frostberry + state.bag.cactus + state.bag.glowcap;
+  return state.bag.berry + state.bag.fish + state.bag.egg + state.bag.meal + state.bag.frostberry + state.bag.cactus + state.bag.glowcap + state.bag.banana;
 }
 
 // Do you have everything this costs? ({ stick: 2, vine: 1 } and so on)
@@ -583,7 +619,7 @@ function canPay(needs) {
 function eat() {
   if (state.food > 95) return say("You are not hungry.", 2);
   // A cooked meal when you are really hungry. Otherwise berries first.
-  const order = state.food < 60 ? ["meal", "glowcap", "berry", "frostberry", "cactus", "fish", "egg"] : ["berry", "frostberry", "cactus", "glowcap", "meal", "fish", "egg"];
+  const order = state.food < 60 ? ["meal", "glowcap", "banana", "berry", "frostberry", "cactus", "fish", "egg"] : ["berry", "banana", "frostberry", "cactus", "glowcap", "meal", "fish", "egg"];
   const type = order.find(function (one) { return state.bag[one] > 0; });
   if (!type) return say("You have nothing to eat. Look for bushes with red berries.", 3);
   state.bag[type]--;
@@ -591,7 +627,7 @@ function eat() {
   if (type === "glowcap") state.health = Math.min(100, state.health + 10);
   if (type === "meal") state.health = Math.min(100, state.health + 15);
   soundEat();
-  say(type === "meal" ? "Delicious! A hot cooked meal." : type === "berry" ? "Yum, berries." : type === "frostberry" ? "Crunchy, icy frost berries!" : type === "cactus" ? "Juicy cactus fruit. Sweet!" : type === "glowcap" ? "Glowcap mushrooms! You feel tingly and strong (+10 health)." : "You eat it raw. It would be much better cooked.", 2);
+  say(type === "meal" ? "Delicious! A hot cooked meal." : type === "berry" ? "Yum, berries." : type === "frostberry" ? "Crunchy, icy frost berries!" : type === "cactus" ? "Juicy cactus fruit. Sweet!" : type === "glowcap" ? "Glowcap mushrooms! You feel tingly and strong (+10 health)." : type === "banana" ? "Mmm, a sweet banana!" : "You eat it raw. It would be much better cooked.", 2);
 }
 
 function stealFood(d) {
@@ -644,6 +680,7 @@ function faint(from) {
 // Put you in the treehouse, standing in the doorway
 function goHome() {
   me.grand = false;
+  me.tower = false;
   thrown = null;                 // (you find your spear again)
   me.riding = null;
   me.driving = false;
@@ -909,6 +946,15 @@ function useRadio() {
       showCard("Bzzzt... \"Bea's Big Builds! Oh, hello again! How's the Grand Treehouse?\"\n\nYou tell her you love it... but you've had an idea for something even BIGGER.\n\n\"The giant tree next door? A SKY LODGE, with a swimming pool, a smoothie bar, hammocks and a zip line all the way down to the forest? Ooh, that's my biggest job yet. It'll take my crew THREE whole days! We'll fly over tomorrow. Bring 30 wood, 12 vines, 10 stones and 2 old ropes.\"", save);
       return;
     }
+    if (state.lodge === "done" && state.castle === "none") {
+      // The biggest build of all
+      state.castle = "coming";
+      sound(function () { playNoise(0, 0.6, 3000, 1500, 0.1); playTone(0.7, 0.3, 880, 880, 0.08); });
+      showCard("Bzzzt... \"Bea's Big Builds! You again! Don't tell me... you want something even BIGGER?\"\n\nYou tell her your idea: a CASTLE in the treetops, on the other side of your Grand Treehouse. Walls with battlements, four turrets, a courtyard with a fountain, a Great Hall with a throne, and a tower taller than any tree on the island.\n\n\"A TREETOP CASTLE?! That's the most massive thing I've ever built! For this one I'm bringing my WHOLE crew, so we'll do it in just TWO days. We'll fly over tomorrow. Bring 40 wood, 40 stones, 15 vines, 6 scrap metal... and 10 bananas, because my crew gets VERY hungry.\"", save);
+      return;
+    }
+    if (state.castle === "done") return say("Bzzt... \"Bea's Big Builds! Ooh, hello, Your Majesty! How's the castle?\"", 5);
+    if (state.castle !== "none") return say("Bzzt... \"Bea here! The whole crew is on the castle job!\"", 4);
     if (state.lodge === "done") return say("Bzzt... \"Hello again from Bea's Big Builds! Enjoy your Sky Lodge, and have a splash in the pool for me!\"", 5);
     if (state.lodge !== "none") return say("Bzzt... \"Bea here! We're on the Sky Lodge job. See you at the big tree!\"", 4);
     return say(state.bea === "done" ? "Bzzt... \"Hello again from Bea's Big Builds! Enjoy your Grand Treehouse!\"" : "Bzzt... \"Bea here! We're on our way!\"", 4);
@@ -953,6 +999,23 @@ function hideBea() {
 }
 
 function talkToBea() {
+  if (state.castle === "building") {
+    return say("Bea: \"Day " + (state.castleDays + 1) + " of " + CASTLE.days + "! The whole crew is hammering away. " + (CASTLE.days - state.castleDays > 1 ? "Two more mornings!" : "It'll be finished tomorrow morning!") + "\"", 6);
+  }
+  if (state.castle === "here") {
+    const missing = Object.keys(CASTLE.needs).filter(function (type) { return state.bag[type] < CASTLE.needs[type]; });
+    if (missing.length) {
+      return say("Bea: \"For the Treetop Castle I need 40 wood, 40 stones, 15 vines, 6 scrap metal and 10 bananas. You have " + state.bag.wood + " wood, " + state.bag.stone + " stones, " + state.bag.vine + " vines, " + state.bag.scrap + " scrap and " + state.bag.banana + " bananas.\"", 9);
+    }
+    for (const type in CASTLE.needs) state.bag[type] -= CASTLE.needs[type];
+    state.castle = "building";
+    state.castleDays = 0;
+    rebuildHome();
+    sound(function () { for (let n = 0; n < 6; n++) playNoise(n * 0.25, 0.15, 900, 300, 0.2); });
+    say("Bea: \"YES! Everybody, this is the big one! Trees first, then the platform, then walls, turrets and the tower! Two days, crew! GO GO GO!\"", 8);
+    save();
+    return;
+  }
   if (state.lodge === "building") {
     const left = LODGE.days - state.lodgeDays;
     return say("Bea: \"Day " + (state.lodgeDays + 1) + " of " + LODGE.days + "! It's a big job, but it's coming along nicely. " + (left > 1 ? left + " more mornings" : "It'll be finished tomorrow morning") + ". Go and have an adventure!\"", 6);
@@ -1003,6 +1066,8 @@ function useStairs(goingUp) {
 
 // What E does up in the Grand Treehouse
 function grandActions(offer, tod) {
+  if (me.tower) return castleTopActions(offer);
+  if (state.castle === "done") castleActions(offer, tod);
   const spot = function (name, push) {
     const s = GRAND_SPOTS[name];
     const far = Math.hypot(s.x, s.z);
@@ -1062,6 +1127,199 @@ function grandActions(offer, tod) {
   });
 }
 
+// ----- Monkeys -----
+// Six monkeys live in Monkey Woods. Give one 3 bananas and it becomes your friend: it follows
+// you everywhere, sits on your treehouse when you're up there, warns you about hunters, and
+// brings you fruit every morning.
+const monkeys = [];
+function makeMonkeys() {
+  const furs = [0x7a4a2a, 0x9a6a3a, 0x5a3a22, 0xa8783a, 0x6a4a3a, 0x8a5a32];
+  MONKEY_NAMES.forEach(function (name, id) {
+    const model = makeMonkey(furs[id]);
+    scene.add(model);
+    const a = id * 1.05;
+    const x = MONKEY_WOOD.x + Math.cos(a) * 8, z = MONKEY_WOOD.z + Math.sin(a) * 8;
+    monkeys.push({ id: id, name: name, model: model, x: x, z: z, y: groundAt(x, z), tx: x, tz: z, wait: 0, climb: 0, up: false, tree: null, flip: 0, t: id, face: 0 });
+  });
+}
+function monkeyFriend(m) {
+  return (state.monkeys[m.id] || 0) >= MONKEY_TRUST;
+}
+function feedMonkey(m) {
+  if (monkeyFriend(m)) {
+    m.flip = 1;
+    sound(function () { playTone(0, 0.12, 900, 1400, 0.06); playTone(0.15, 0.12, 1100, 1600, 0.06); });
+    return say(m.name + " does a big backflip! " + ["Ooh ooh aah aah!", "It looks very pleased with itself.", "Then it gives you a hug."][Math.floor(Math.random() * 3)], 3);
+  }
+  if (!state.bag.banana) return say(m.name + " looks at your empty hands and chatters. It wants a banana! (Banana plants grow in Monkey Woods.)", 4);
+  state.bag.banana--;
+  state.monkeys[m.id] = (state.monkeys[m.id] || 0) + 1;
+  m.flip = 1;
+  sound(function () { playTone(0, 0.1, 800, 1200, 0.06); playTone(0.12, 0.1, 1000, 1500, 0.06); });
+  if (monkeyFriend(m)) say(m.name + " jumps into your arms and hugs you! " + m.name + " is your friend now, and will follow you everywhere. Monkey friends bring you fruit every morning and screech when a hunter is coming.", 9);
+  else say(m.name + " grabs the banana, peels it and gobbles it up. It likes you a bit more! (" + state.monkeys[m.id] + " of " + MONKEY_TRUST + ")", 4);
+  save();
+}
+let monkeyWarnAt = 0;
+function updateMonkeys(dt) {
+  const friends = monkeys.filter(monkeyFriend);
+  monkeys.forEach(function (m) {
+    m.t += dt;
+    const friend = monkeyFriend(m);
+    let goal = null, speed = 3;
+    m.up = false;
+    if (friend && me.up && !me.zip) {
+      // Up in the treehouse with you: sit on the railing round your deck, or close by you
+      const slot = friends.indexOf(m);
+      const a = 0.9 + slot * 0.45;
+      const away = me.grand && (inCastle() || onLodge() || me.tower);
+      if (away || me.high) {
+        m.x = me.x + Math.cos(a + me.yaw) * 1.6;
+        m.z = me.z + Math.sin(a + me.yaw) * 1.6;
+      } else {
+        const r = me.grand ? GRAND.r - 0.2 : DECK_R - 0.15;
+        m.x = HOME.x + Math.cos(a) * r;
+        m.z = HOME.z + Math.sin(a) * r;
+      }
+      m.y = homeY + DECK + (me.high ? LOOK_UP : me.grand ? GRAND.up : 0) + (me.tower ? CASTLE.tower : 0) + (away || me.high ? 0 : 1.05);
+      m.up = true;
+      m.face = Math.atan2(me.x - m.x, me.z - m.z);
+      m.climb = 0;
+    } else if (friend) {
+      // Follow you around on the ground
+      const slot = friends.indexOf(m);
+      const a = me.yaw + (slot - (friends.length - 1) / 2) * 0.7;
+      goal = { x: me.x + Math.sin(a) * 2.6, z: me.z + Math.cos(a) * 2.6 };
+      speed = Math.min(14, 2 + gap(m, goal) * 1.5);
+      if (gap(m, me) > 50) { m.x = goal.x; m.z = goal.z; }       // (catch up if you go a long way, like in the jeep)
+      m.climb = 0;
+    } else if (state.bag.banana > 0 && !me.up && gap(m, me) < 14) {
+      // A wild monkey can smell your bananas! It comes closer, but not too close
+      const far = gap(m, me);
+      goal = far > 2 ? { x: me.x + (m.x - me.x) / far * 2, z: me.z + (m.z - me.z) / far * 2 } : null;
+      m.climb = Math.max(0, m.climb - dt * 4);
+    } else {
+      // Wild: wander round Monkey Woods, and sometimes climb up a tree for a rest
+      m.wait -= dt;
+      if (m.wait <= 0) {
+        m.wait = 3 + Math.random() * 6;
+        m.tree = null;
+        if (Math.random() < 0.35) {
+          const trees = treesNear(m.x, m.z).filter(function (t) { return gap(t, MONKEY_WOOD) < MONKEY_WOOD.r; });
+          if (trees.length) m.tree = trees[Math.floor(Math.random() * trees.length)];
+        }
+        const a = Math.random() * Math.PI * 2, far = Math.random() * MONKEY_WOOD.r * 0.8;
+        m.tx = m.tree ? m.tree.x + m.tree.r + 0.25 : MONKEY_WOOD.x + Math.cos(a) * far;
+        m.tz = m.tree ? m.tree.z : MONKEY_WOOD.z + Math.sin(a) * far;
+      }
+      goal = { x: m.tx, z: m.tz };
+      const atTree = m.tree && gap(m, goal) < 0.4;
+      m.climb = atTree ? Math.min(m.tree.high * 0.75, m.climb + dt * 3) : Math.max(0, m.climb - dt * 4);
+      if (m.climb > 0.1 && !atTree) goal = { x: m.x, z: m.z };          // (climb down before walking off)
+    }
+    // Move (with a bouncy, hoppy walk)
+    let moving = false;
+    if (!m.up) {
+      if (goal) {
+        const far = gap(m, goal);
+        if (far > 0.3) {
+          const step = Math.min(far, speed * dt);
+          m.x += (goal.x - m.x) / far * step;
+          m.z += (goal.z - m.z) / far * step;
+          m.face = Math.atan2(goal.x - m.x, goal.z - m.z);
+          moving = true;
+        }
+      }
+      if (!moving && (friend || state.bag.banana) && m.climb < 0.1) m.face = Math.atan2(me.x - m.x, me.z - m.z);
+      m.y = Math.max(groundAt(m.x, m.z), -0.4) + m.climb;
+    }
+    // Pose the model
+    const parts = m.model.userData;
+    m.model.position.set(m.x, m.y + (moving ? Math.abs(Math.sin(m.t * 9)) * 0.18 : 0), m.z);
+    m.model.rotation.y = m.face;
+    const swing = moving ? Math.sin(m.t * 9) * 0.9 : m.climb > 0.1 ? -2.6 : Math.sin(m.t * 1.5) * 0.15;
+    parts.arms[0].rotation.x = swing;
+    parts.arms[1].rotation.x = m.climb > 0.1 ? -2.6 : -swing;
+    parts.legs[0].rotation.x = moving ? -swing * 0.6 : m.up ? -1.4 : 0;
+    parts.legs[1].rotation.x = moving ? swing * 0.6 : m.up ? -1.4 : 0;
+    parts.tail.rotation.z = Math.sin(m.t * 2) * 0.3;
+    parts.head.rotation.y = Math.sin(m.t * 0.7) * 0.4;
+    if (m.flip > 0) {
+      m.flip = Math.max(0, m.flip - dt * 1.4);
+      parts.body.rotation.x = -(1 - m.flip) * Math.PI * 2;
+      parts.body.position.y = 0.55 + Math.sin((1 - m.flip) * Math.PI) * 0.9;
+    } else {
+      parts.body.rotation.x = 0;
+      parts.body.position.y = 0.55;
+    }
+  });
+  // Monkey friends screech when a hunter is chasing you
+  if (friends.length && !me.up && wall > monkeyWarnAt) {
+    const danger = dinos.find(function (d) { return !d.isPet && d.herd && d.herd.act === "hunter" && d.mood === "chase" && gap(d, me) < 40; });
+    if (danger) {
+      monkeyWarnAt = wall + 25;
+      sound(function () { for (let n = 0; n < 4; n++) playTone(n * 0.12, 0.1, 1400, 2000, 0.07); });
+      say("Your monkeys screech and point: " + (danger.kind === "rex" ? "the T. rex" : "a " + SPECIES[danger.kind].name) + " is coming! Run!", 4);
+    }
+  }
+}
+
+// What E does in the Treetop Castle
+function castleActions(offer, tod) {
+  const at = function (name, far) { const sp = CASTLE_SPOTS[name]; const s = castleSpot(sp[0], far === undefined ? sp[1] : far); return { x: HOME.x + s.x, z: HOME.z + s.z }; };
+  offer(gap(me, at("throne", 3.2)), 1.4, "Sit on your throne", function () {
+    sound(function () { [523, 659, 784, 1047].forEach(function (f, n) { playTone(n * 0.15, n === 3 ? 0.6 : 0.15, f, f, 0.08); }); });
+    say("You sit on your golden throne. Ta-daaa! All hail the ruler of Treetop Island!", 5);
+  });
+  offer(gap(me, at("table")) - 1.2, 1.3, state.feastDay === state.day ? "The banquet table (you already had a feast today)" : "Have a royal feast", function () {
+    if (state.feastDay === state.day) return say("You're still full from your feast! Come back tomorrow.", 3);
+    state.feastDay = state.day;
+    state.food = 100;
+    state.health = Math.min(100, state.health + 30);
+    soundEat();
+    say("A royal feast! Roast fish, berry pies, banana splits and fizzy coconut juice. You eat until you're completely full! (Food full, +30 health)", 6);
+  });
+  offer(gap(me, at("bed", 2.3)), 1.5, tod > DUSK ? "Sleep in the royal four-poster bed" : "The royal four-poster bed (come back when it is getting dark)", function () {
+    if (timeOfDay() > DUSK) sleep();
+    else say("You bounce on the enormous bed. Boing! Come back when it is getting dark to sleep here.", 4);
+  });
+  offer(gap(me, at("fire", 3.6)), 1.4, "Warm your hands by the fire", function () {
+    state.health = Math.min(100, state.health + 20);
+    say("The huge fire crackles and roars. Toasty! (+20 health)", 4);
+  });
+  offer(gap(me, at("stairs")), 1.6, "Climb the stairs to the top of the tower", function () {
+    const top = castleSpot(CASTLE_SPOTS.stairs[0], 2.2);
+    me.tower = true;
+    me.x = HOME.x + top.x;
+    me.z = HOME.z + top.z;
+    sound(function () { for (let n = 0; n < 8; n++) playNoise(n * 0.1, 0.05, 500, 300, 0.06); });
+    say("Puff, puff... 200 steps later, you're at the top of the tallest tower on the island! You can see EVERYTHING.", 6);
+  });
+  offer(gap(me, at("fountain")) - 1.7, 1.2, "Throw a stone in the fountain and make a wish", function () {
+    if (!state.bag.stone) return say("You need a stone to throw in the fountain.", 3);
+    state.bag.stone--;
+    const wishes = [["berry", 4, "You wish for something tasty... and find 4 berries on the fountain's edge!"], ["banana", 3, "You wish for a snack... and 3 bananas fall out of nowhere! (A monkey, maybe?)"], ["feather", 2, "You wish to fly... and 2 feathers float down from the sky."], ["meal", 1, "You wish for dinner... and smell a hot meal waiting for you!"]];
+    const wish = wishes[Math.floor(Math.random() * wishes.length)];
+    give(wish[0], wish[1]);
+    sound(function () { playNoise(0, 0.3, 2500, 800, 0.1); playTone(0.3, 0.4, 1320, 1760, 0.05); });
+    say("Plop! " + wish[2], 5);
+  });
+}
+function castleTopActions(offer) {
+  const hatch = castleSpot(CASTLE_SPOTS.stairs[0], 2.2), scope = castleSpot(Math.PI * 0.75, 2.4);
+  offer(gap(me, { x: HOME.x + hatch.x, z: HOME.z + hatch.z }), 1.3, "Go back down the stairs", function () {
+    const st = castleSpot(CASTLE_SPOTS.stairs[0], CASTLE_SPOTS.stairs[1] - 1);
+    me.tower = false;
+    zoom = false;
+    me.x = HOME.x + st.x;
+    me.z = HOME.z + st.z;
+  });
+  offer(gap(me, { x: HOME.x + scope.x, z: HOME.z + scope.z }), 1.3, zoom ? "Stop looking through the telescope" : "Look through the telescope", function () {
+    zoom = !zoom;
+    if (zoom) say("You can see right across the island! Move the mouse to look around.", 4);
+  });
+}
+
 // What E does on the Sky Lodge
 function lodgeActions(offer, tod) {
   const at = function (name, far) { const sp = LODGE_SPOTS[name]; const s = lodgeSpot(sp[0], far === undefined ? sp[1] : far); return { x: HOME.x + s.x, z: HOME.z + s.z }; };
@@ -1107,6 +1365,7 @@ function updateZip(dt) {
     me.zip = null;
     me.up = false;
     me.grand = false;
+    me.tower = false;
     me.high = false;
     sound(function () { playNoise(0, 0.2, 600, 200, 0.12); });
     say("You land on the soft forest floor. What a ride!", 3);
@@ -1390,6 +1649,12 @@ function findNear() {
       });
     }
     return best;
+  }
+  // Monkeys: give a wild one bananas to make friends, or play with a friend
+  const monkey = monkeys.reduce(function (best, m) { return !best || gap(m, me) < gap(best, me) ? m : best; }, null);
+  if (monkey && !monkey.up) {
+    const trust = state.monkeys[monkey.id] || 0;
+    offer(gap(me, monkey), 2.4, monkeyFriend(monkey) ? "Play with " + monkey.name : state.bag.banana ? "Give " + monkey.name + " a banana (" + trust + " of " + MONKEY_TRUST + " to be friends)" : monkey.name + " the monkey wants a banana", function () { feedMonkey(monkey); });
   }
   // The radio tower, and Builder Bea
   offer(gap(me, RADIO_SET), 1.8, state.radio === "broken" ? "The old radio (it's broken)" : state.radio === "fixed" ? "Use the radio" : "The radio (you called Builder Bea)", useRadio);
@@ -1907,6 +2172,31 @@ function newDay(day) {
       say("Day " + state.lodgeDays + " of building is done! Bea's crew has " + (state.lodgeDays === 1 ? "put up scaffolding round the giant tree and laid the first floor beams." : "laid half the Sky Lodge's floor. Just one more day to go!"), 8);
     }
   }
+  // The Treetop Castle: the whole crew builds it in 2 days
+  if (state.castle === "coming") {
+    state.castle = "here";
+    showBea();
+    sound(function () { playNoise(0, 2.5, 200, 120, 0.25); });
+    say("You hear LOTS of helicopters! Builder Bea and her whole crew are here for the castle. Go and talk to her in your glade.", 8);
+  } else if (state.castle === "building") {
+    state.castleDays++;
+    if (state.castleDays >= CASTLE.days) {
+      state.castle = "done";
+      rebuildHome();
+      hideBea();
+      showCard("You wake up and look out... and your mouth falls open.\n\nOn the other side of your Grand Treehouse, held up by four giant trees, is the TREETOP CASTLE! Stone walls with battlements, four turrets with flags, a gate, a courtyard with a fountain and a golden T. rex, and a Great Hall with a throne, a banquet table, a royal bed and a huge fireplace. And in the middle, a tower taller than any tree on the island!\n\nGo up to your Grand Treehouse and cross the bridge on its west side. Climb the stairs in the Great Hall to reach the top of the tower.", save);
+    } else {
+      rebuildHome();
+      say("Day 1 of the castle is done! The crew has the four giant trees ready, the floor laid and the walls going up. One more day!", 8);
+    }
+  }
+  // Your monkey friends bring you fruit in the morning
+  const pals = monkeys.filter(monkeyFriend).length;
+  if (pals) {
+    give("banana", pals * 2);
+    give("berry", pals);
+    say("Your " + (pals > 1 ? pals + " monkey friends bring" : "monkey friend brings") + " you " + pals * 2 + " bananas and " + pals + " berr" + (pals > 1 ? "ies" : "y") + " for breakfast!", 6);
+  }
   // Babies sleeping in the pet den or the barn grow a little every night
   if (state.built.den || state.locked) {
     for (const p of state.pets) p.grow = Math.min(1, p.grow + 0.2);
@@ -1961,6 +2251,7 @@ function tick(dt) {
 
   if (me.zip) updateZip(dt);
   else moveMe(dt);
+  updateMonkeys(dt);
   me.out = state.time < state.safeUntil;
   updateDinos(dt);
   updateFlyers(dt);
@@ -2098,6 +2389,15 @@ mapBase.width = mapBase.height = 150;
   }
   pen.fillStyle = "#ff3a2a";
   pen.fillRect(RADIO.x / MAP_SCALE + 74, RADIO.z / MAP_SCALE + 72, 2, 6);
+  // Monkey Woods
+  pen.fillStyle = "#000";
+  pen.fillRect(MONKEY_WOOD.x / MAP_SCALE + 73, MONKEY_WOOD.z / MAP_SCALE + 73, 5, 5);
+  pen.fillStyle = "#c8843a";
+  pen.fillRect(MONKEY_WOOD.x / MAP_SCALE + 74, MONKEY_WOOD.z / MAP_SCALE + 74, 3, 3);
+  pen.fillStyle = "#000";
+  pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 72, MONKEY_WOOD.z / MAP_SCALE + 70);
+  pen.fillStyle = "#ffd8a0";
+  pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 71, MONKEY_WOOD.z / MAP_SCALE + 69);
   // The names of the three new lands
   for (const id in BIOMES) {
     const word = BIOMES[id].name.split(" ").pop();
@@ -2145,6 +2445,8 @@ function drawMap() {
       else dot(d, d.herd.act === "hunter" ? "#ff2a1a" : d.herd.act === "spitter" ? "#ff9a2a" : "#d8f0c0", d.kind === "rex" ? 5 : d.herd.act === "hunter" ? 3 : 2);
     }
   }
+  // Your monkey friends: little brown dots
+  for (const m of monkeys) if (monkeyFriend(m)) dot(m, "#c8843a", 3);
   // You: a white dot, with a line showing which way you are facing
   dot(me, "#000", 5);
   dot(me, "#fff", 3);
@@ -2161,7 +2463,7 @@ function drawHud() {
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.high ? "The lookout" : me.grand ? (onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -2196,6 +2498,9 @@ function drawHud() {
 }
 
 const SKIES = { day: new THREE.Color(0x9fd8f4), dusk: new THREE.Color(0xf0a868), night: new THREE.Color(0x0c1830) };
+// The colour high up in the sky (the sky fades from the horizon colour up to this)
+const SKY_TOP = { day: new THREE.Color(0x3d7fd8), night: new THREE.Color(0x02060f) };
+const cloudColour = new THREE.Color();
 const nowSky = new THREE.Color();
 const tintSky = new THREE.Color();
 
@@ -2239,6 +2544,13 @@ function draw(dt) {
   nowSky.lerp(SKIES.night, dark);
   scene.fog.color.copy(nowSky);
   renderer.setClearColor(nowSky);
+  skyDome.position.copy(camera.position);
+  skyDome.material.uniforms.bottom.value.copy(nowSky);
+  skyDome.material.uniforms.top.value.copy(SKY_TOP.day).lerp(SKIES.dusk, glow * 0.3).lerp(SKY_TOP.night, dark);
+  cloudColour.setHex(0xffffff).lerp(SKIES.dusk, glow * 0.6).multiplyScalar(1 - dark * 0.85);
+  clouds.userData.white.color.copy(cloudColour);
+  clouds.userData.white.emissive.copy(cloudColour).multiplyScalar(0.55);
+  clouds.rotation.y += dt * 0.003;
   scene.fog.far = 420 - dark * 250;
   skyLight.intensity = 0.62 - dark * 0.42;
   sunLight.intensity = 0.75 * (1 - dark) * (0.4 + 0.6 * Math.sin(Math.min(Math.PI, sunTurn)));
@@ -2263,10 +2575,13 @@ function draw(dt) {
   fallWater.offset.y += dt * 1.2;
   for (const cap of glowcaps) cap.material.emissiveIntensity = 0.1 + dark * 0.7;
   if (parts.hearth) parts.hearth.scale.setScalar(1.5 + Math.sin(wall * 9) * 0.25);
+  if (parts.castleFire) parts.castleFire.scale.setScalar(2 + Math.sin(wall * 8) * 0.35);
+  if (parts.castleFlag) parts.castleFlag.rotation.y = Math.sin(wall * 2.5) * 0.3;
+  if (parts.fountain) parts.fountain.scale.setScalar(1.3 + Math.sin(wall * 4) * 0.2);
   if (parts.pearlGlow) parts.pearlGlow.scale.setScalar(0.8 + dark * 1.4);
   if (beaModels) {
-    beaModels.heli.userData.rotor.rotation.y += dt * (state.bea === "here" || state.lodge === "here" ? 2 : 0.4);
-    beaModels.crew.forEach(function (person, n) { person.userData.arm.rotation.x = state.bea === "building" || state.lodge === "building" ? Math.sin(wall * 8 + n) * 0.8 - 0.6 : Math.sin(wall * 1.5 + n) * 0.1; });
+    beaModels.heli.userData.rotor.rotation.y += dt * (state.bea === "here" || state.lodge === "here" || state.castle === "here" ? 2 : 0.4);
+    beaModels.crew.forEach(function (person, n) { person.userData.arm.rotation.x = state.bea === "building" || state.lodge === "building" || state.castle === "building" ? Math.sin(wall * 8 + n) * 0.8 - 0.6 : Math.sin(wall * 1.5 + n) * 0.1; });
   }
   // Decorations: wind chimes swing, the lava lamp bubbles, fairy lights twinkle
   if (parts.chimes) {
@@ -2360,7 +2675,7 @@ function draw(dt) {
 // ===== 11. Saving =====
 function save() {
   lastSave = state.time;
-  state.at = me.zip ? { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false } : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand };
+  state.at = me.zip ? { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false } : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
     localStorage.setItem(SAVE, JSON.stringify(state));
@@ -2439,13 +2754,14 @@ function begin(saved) {
     me.up = state.at.up;
     me.high = !!state.at.high && !!state.built.lookout;
     me.grand = !!state.at.grand && !!state.built.grand;
+    me.tower = !!state.at.tower && me.grand && state.castle === "done";
   }
   packReady = 0;
   me.riding = null;
   me.driving = false;
   makeJeepModel();
   drawScarers();
-  if (state.bea === "here" || state.bea === "building" || state.lodge === "here" || state.lodge === "building") showBea();
+  if (state.bea === "here" || state.bea === "building" || state.lodge === "here" || state.lodge === "building" || state.castle === "here" || state.castle === "building") showBea();
   else hideBea();
   me.stamina = 1;
   lastSave = lastCheck = state.time;
@@ -2615,6 +2931,7 @@ el("won-close").addEventListener("click", function () {
 
 // ===== 13. Go! =====
 makeDinos();
+makeMonkeys();
 makeFlyers();
 rebuildHome();
 for (const type in finds) drawFinds(type, 0);
@@ -2641,7 +2958,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

@@ -116,7 +116,8 @@ function forestAt(x, z) {
   }
   if (gap(here, RADIO) < 14) return 0;
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
-  if (nearZipLine(x, z)) return 0;                  // (and so does its zip line, so you don't crash into the leaves!)
+  if (nearZipLine(x, z)) return 0;
+  if (gap(here, { x: HOME.x + CASTLE.x, z: HOME.z + CASTLE.z }) < CASTLE.r + 4) return 0;      // (the Treetop Castle is HUGE)                  // (and so does its zip line, so you don't crash into the leaves!)
   if (groundAt(x, z) < 1.3 || gap(here, HOME) < 17 || gap(here, YARD) < YARD.r + 3 || gap(here, BARN) < 8) return 0;
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r + 3) return 0;
@@ -236,7 +237,7 @@ for (let x = -300; x < 300; x += 6.5) {
 const trunkShape = new THREE.CylinderGeometry(0.7, 1, 1, 7);
 trunkShape.translate(0, 0.5, 0);
 const trunkMesh = new THREE.InstancedMesh(trunkShape, paint(0x5a4030), trees.length);
-const leafMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length * 2);
+const leafMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), trees.length * 3);
 for (const mesh of [trunkMesh, leafMesh]) {
   mesh.frustumCulled = false;
   mesh.castShadow = true;
@@ -251,13 +252,16 @@ function drawTree(tree) {
   helper.scale.set(tree.r * big, tree.high * big, tree.r * big);
   helper.updateMatrix();
   trunkMesh.setMatrixAt(tree.slot, helper.matrix);
-  for (let n = 0; n < 2; n++) {
-    helper.position.set(tree.x + (n ? tree.wide * 0.35 : 0), tree.y + tree.high * (n ? 0.82 : 1), tree.z + (n ? tree.wide * 0.2 : 0));
-    helper.scale.set(tree.wide * (n ? 0.75 : 1) * big, tree.wide * (n ? 0.6 : 0.8) * big, tree.wide * (n ? 0.75 : 1) * big);
+  // Three leafy blobs: a big one on top, and two smaller ones lower down. (The top one catches the sun, so it's a little lighter.)
+  const blobs = [[0, 1, 0, 1, 0.8, 1.08], [0.35, 0.82, 0.2, 0.75, 0.6, 0.86], [-0.32, 0.88, -0.25, 0.7, 0.55, 0.95]];
+  blobs.forEach(function (b, n) {
+    helper.rotation.set(0, tree.x + n, 0);
+    helper.position.set(tree.x + tree.wide * b[0], tree.y + tree.high * b[1], tree.z + tree.wide * b[2]);
+    helper.scale.set(tree.wide * b[3] * big, tree.wide * b[4] * big, tree.wide * b[3] * big);
     helper.updateMatrix();
-    leafMesh.setMatrixAt(tree.slot * 2 + n, helper.matrix);
-    leafMesh.setColorAt(tree.slot * 2 + n, treeTint.setHex(tree.tint).multiplyScalar(n ? 0.85 : 1));
-  }
+    leafMesh.setMatrixAt(tree.slot * 3 + n, helper.matrix);
+    leafMesh.setColorAt(tree.slot * 3 + n, treeTint.setHex(tree.tint).multiplyScalar(b[5]));
+  });
   trunkMesh.instanceMatrix.needsUpdate = leafMesh.instanceMatrix.needsUpdate = true;
   if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
 }
@@ -391,6 +395,14 @@ function wadeLine(angle) {
     finds.glowcap.push({ x: x, z: z, y: groundAt(x, z), back: 0 });
   }
   finds.idol = [{ x: TEMPLE.x, z: TEMPLE.z - 1, y: groundAt(TEMPLE.x, TEMPLE.z - 1) + 0.9, back: 0 }];
+  // Banana plants: most of them in Monkey Woods, and a few round the edge of your glade
+  finds.banana = [];
+  for (let n = 0; n < FINDS.banana.count; n++) {
+    const home = n >= 12;
+    const a = n * 2.4 + 0.5, far = home ? 20 + (n % 2) * 2 : 5 + (n % 4) * 4.5;
+    const x = (home ? HOME.x : MONKEY_WOOD.x) + Math.cos(a) * far, z = (home ? HOME.z : MONKEY_WOOD.z) + Math.sin(a) * far;
+    finds.banana.push({ x: x, z: z, y: groundAt(x, z), back: 0 });
+  }
   finds.treasure = [{ x: WRECK.x + 7, z: WRECK.z - 5, y: groundAt(WRECK.x + 7, WRECK.z - 5), back: 0 }];
   finds.whistle = [{ x: desk.x + desk.whistle[0], z: desk.z + desk.whistle[1], y: groundAt(desk.x + desk.whistle[0], desk.z + desk.whistle[1]) + 0.86, back: 0 }];
 })();
@@ -424,6 +436,7 @@ const FIND_LOOKS = {
   battery: { shape: new THREE.BoxGeometry(0.45, 0.3, 0.3), colour: 0x2a2a30, each: 1, glow: 0x1a2a1a },
   pearl: { shape: new THREE.SphereGeometry(0.22, 12, 9), colour: 0xf4f8ff, each: 1, glow: 0x5a6a7a },
   glowcap: { shape: new THREE.SphereGeometry(0.2, 8, 5, 0, Math.PI * 2, 0, Math.PI / 2), colour: 0x6af0d8, each: 3, glow: 0x2a8a7a },
+  banana: { shape: new THREE.TorusGeometry(0.2, 0.05, 5, 8, Math.PI * 0.65), colour: 0xffe03a, each: 5, glow: 0x3a3000 },
   idol: { shape: new THREE.ConeGeometry(0.3, 0.9, 6), colour: 0xffd23a, each: 1, glow: 0x6a4a00 },
   treasure: { shape: new THREE.BoxGeometry(1.1, 0.7, 0.75), colour: 0x8a5a2e, each: 1 },
   plans: { shape: new THREE.BoxGeometry(0.5, 0.06, 0.36), colour: 0xe8dca0, each: 1, glow: 0x3a3420 },
@@ -481,6 +494,7 @@ function drawFinds(type, now) {
       else if (type === "dig") helper.rotation.set(0, m ? 0.785 : -0.785, 0), helper.position.y += 0.03;
       else if (type === "obsidian") helper.rotation.set(n, n * 2, 0), helper.position.y += 0.2;
       else if (type === "fuel") helper.rotation.set(0, n, 0), helper.position.y += 0.28;
+      else if (type === "banana") helper.rotation.set(0, m * 1.25, 2.2), helper.position.set(find.x + Math.cos(m * 1.25) * 0.12 + 0.35, find.y + 1.95 - (m % 2) * 0.12, find.z + Math.sin(m * 1.25) * 0.12);
       else if (type === "glowcap") helper.position.set(find.x + Math.cos(m * 2.1 + n) * 0.4, find.y + 0.25, find.z + Math.sin(m * 2.1 + n) * 0.4);
       else if (type === "treasure") helper.rotation.set(0, 0.4, 0), helper.position.y += find.back <= now ? 0.35 : 0.2, helper.scale.set(1, find.back <= now ? 1 : 0.6, 1);
       else if (type === "flamefeather") helper.rotation.set(0.25, n, 0.15), helper.position.y += 0.6, helper.scale.set(here * 0.9, here, here * 0.25);
@@ -492,6 +506,28 @@ function drawFinds(type, now) {
   mesh.instanceMatrix.needsUpdate = true;
   if (type === "flamefeather") finds[type].forEach(function (find, n) { featherGlows[n].visible = find.back <= now; });
 }
+
+// The banana plants themselves never go away (only the bunches of bananas do)
+(function () {
+  const stem = paint(0x7a8a3a);
+  const leafy = new THREE.MeshLambertMaterial({ color: 0x4aa83a, side: THREE.DoubleSide });
+  for (const find of finds.banana) {
+    const plant = new THREE.Group();
+    plant.position.set(find.x, find.y, find.z);
+    post(plant, stem, 0.11, 0.18, 2.3, 0, 1.15, 0);
+    for (let n = 0; n < 6; n++) {
+      const a = n * 1.05;
+      const leaf = new THREE.Group();
+      leaf.position.set(0, 2.2, 0);
+      leaf.rotation.set(0, a, 0);
+      const blade = box(leaf, leafy, 0.5, 0.02, 1.7, 0, 0, 0.85);
+      blade.rotation.x = 0.45;
+      plant.add(leaf);
+    }
+    post(plant, paint(0x6a5a2a), 0.03, 0.03, 0.4, 0.35, 2.1, 0);
+    scene.add(shade(plant));
+  }
+})();
 
 // The berry bushes themselves, and the raptors' nests, never go away
 (function () {
@@ -2187,13 +2223,15 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     }
     // A railing all the way round the balcony
     // (with a gap where the bridge to the Sky Lodge goes, once it's built)
-    const bridgeGap = extra.lodge >= 3 ? 0.09 : 0;
+    const gaps = [];
+    if (extra.lodge >= 3) gaps.push([LODGE.a, 0.09]);
+    if (extra.castle >= 3) gaps.push([CASTLE.a, 0.09]);
     for (let n = 0; n < 40; n++) {
       const a = n * Math.PI / 20;
-      if (bridgeGap && Math.abs(turnGap(a, LODGE.a)) < bridgeGap + 0.03) continue;
+      if (gaps.some(function (gp) { return Math.abs(turnGap(a, gp[0])) < gp[1] + 0.03; })) continue;
       box(g, darkWood, 0.12, 1.05, 0.12, Math.cos(a) * (GRAND.r - 0.15), up + 0.52, Math.sin(a) * (GRAND.r - 0.15));
     }
-    railArc(g, wood, GRAND.r - 0.15, up + 1.05, bridgeGap ? [[LODGE.a, bridgeGap]] : []);
+    railArc(g, wood, GRAND.r - 0.15, up + 1.05, gaps);
     // The big round house, with a doorway facing south, big windows, and a tall roof with a chimney
     const H = GRAND.house;
     const planks = 22;
@@ -2419,6 +2457,7 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     g.add(plaque);
   }
   makeSkyLodge(g, extra.lodge || 0, { bark: bark, wood: wood, darkWood: darkWood, leaf: leaf, top: top });
+  makeCastle(g, extra.castle || 0, { bark: bark, wood: wood, darkWood: darkWood, top: top, wall: wall, glass: glass });
   return shade(g);
 }
 
@@ -2576,5 +2615,397 @@ function makeSkyLodge(g, stage, m) {
     ball(g, paint(0xffe0a0, 0x8a6a20), 0.12, 0.16, 0.12, s.x, up + 1.25, s.z);
   }
 }
+
+// ----- The Treetop Castle -----
+// A rope bridge with plank steps, from "from" to "to" metres out from your tree, in direction a
+function ropeBridge(g, a, from, to, up, wood) {
+  const cos = Math.cos(a), sin = Math.sin(a);
+  const rope = paint(0xc8a878);
+  for (let d = from; d <= to; d += 0.45) {
+    const sag = Math.sin((d - from) / (to - from) * Math.PI) * 0.3;
+    box(g, wood, 0.32, 0.08, 1.4, cos * d, up - 0.05 - sag, sin * d).rotation.y = -a;
+  }
+  for (const side of [-0.75, 0.75]) {
+    const sx = -sin * side, sz = cos * side, length = to - from;
+    box(g, rope, length, 0.05, 0.05, cos * (from + length / 2) + sx, up + 0.85, sin * (from + length / 2) + sz).rotation.y = -a;
+    for (let d = from; d <= to; d += 1.5) box(g, rope, 0.04, 0.9, 0.04, cos * d + sx, up + 0.4, sin * d + sz);
+  }
+}
+
+// stage: 0 = nothing yet, 1 and 2 = Bea's crew is building it, 3 = finished!
+function makeCastle(g, stage, m) {
+  if (!stage) return;
+  const up = DECK + GRAND.up, C = CASTLE;
+  const ground = function (x, z) { return groundAt(HOME.x + x, HOME.z + z) - groundAt(HOME.x, HOME.z); };
+  const stone = paint(0xd2cabb), stoneDark = paint(0xb0a796), roof = m.top;
+  const banner = paint(0xd83a3a);
+  // Four giant trees hold the castle up
+  for (let k = 0; k < 4; k++) {
+    const t = castleSpot(Math.PI / 4 + k * Math.PI / 2, 8.5);
+    const foot = ground(t.x, t.z);
+    const high = up - 0.4 - foot;
+    piece(g, new THREE.CylinderGeometry(1.5, 2.3, high, 12), m.bark, t.x, foot + high / 2, t.z);
+    for (let n = 0; n < 5; n++) {
+      const a = n * 1.26 + k;
+      const root = piece(g, new THREE.ConeGeometry(0.8, 4.5, 6), m.bark, t.x + Math.cos(a) * 2.2, foot + 1, t.z + Math.sin(a) * 2.2);
+      root.rotation.set(Math.sin(a) * 0.9, 0, -Math.cos(a) * 0.9);
+    }
+    for (let n = 0; n < 3; n++) {         // big branches spreading out under the platform
+      const a = t.a + (n - 1) * 0.9;
+      const branch = piece(g, new THREE.CylinderGeometry(0.4, 0.8, 9, 7), m.bark, t.x + Math.cos(a) * 3, up - 3.5, t.z + Math.sin(a) * 3);
+      branch.rotation.set(Math.sin(a) * 1.05, 0, -Math.cos(a) * 1.05);
+    }
+  }
+  if (stage < 3) {
+    // Building: scaffolding everywhere, the floor going down, and (on day 2) the walls going up
+    const pole = paint(0x8a8a90), plank = paint(0xc8a060);
+    for (let n = 0; n < 16; n++) {
+      const s = castleSpot(n * Math.PI / 8, C.r + 0.5);
+      const foot = ground(s.x, s.z);
+      box(g, pole, 0.18, up + (stage >= 2 ? 8 : 2) - foot, 0.18, s.x, (up + (stage >= 2 ? 8 : 2) + foot) / 2, s.z);
+    }
+    for (let n = 0; n < 12; n++) {
+      const s = castleSpot(n * Math.PI / 6, C.r / 2);
+      box(g, m.wood, C.r * 2, 0.4, 0.5, C.x, up - 0.3, C.z).rotation.y = -s.a;
+    }
+    if (stage >= 2) {
+      piece(g, new THREE.CylinderGeometry(C.r, C.r - 0.6, 0.6, 40), m.wood, C.x, up - 0.3, C.z);
+      for (let n = 0; n < 24; n += 2) {
+        const s = castleSpot(0.3 + n * Math.PI / 12, C.wall);
+        box(g, stone, 3, 3 + (n % 4), 0.9, s.x, up + (3 + (n % 4)) / 2, s.z).rotation.y = Math.PI / 2 - s.a;
+      }
+      for (const h of [3, 6]) {
+        for (let n = 0; n < 16; n++) {
+          const s = castleSpot(n * Math.PI / 8 + 0.2, C.r + 0.3);
+          box(g, plank, 5.5, 0.12, 0.8, s.x, up + h, s.z).rotation.y = Math.PI / 2 - s.a;
+        }
+      }
+      for (let n = 0; n < 6; n++) box(g, plank, 1, 0.8, 1, C.x + Math.cos(n) * 6, up + 0.4, C.z + Math.sin(n) * 6);
+    }
+    return;
+  }
+
+  // ----- The finished castle -----
+  piece(g, new THREE.CylinderGeometry(C.r, C.r - 0.6, 0.6, 48), m.wood, C.x, up - 0.3, C.z);
+  piece(g, new THREE.CylinderGeometry(C.r + 0.1, C.r + 0.1, 0.2, 48), m.darkWood, C.x, up - 0.65, C.z);
+  const paving = piece(g, new THREE.CylinderGeometry(C.wall, C.wall, 0.06, 40), paint(0xbab2a2), C.x, up + 0.03, C.z);
+  paving.receiveShadow = true;
+  // A railing round the edge, with a gap where the bridge comes in
+  const ring = new THREE.Group();
+  ring.position.set(C.x, 0, C.z);
+  g.add(ring);
+  for (let n = 0; n < 60; n++) {
+    const a = n * Math.PI / 30;
+    if (Math.abs(turnGap(a, C.gate)) < 0.08) continue;
+    box(ring, m.darkWood, 0.14, 1.05, 0.14, Math.cos(a) * (C.r - 0.15), up + 0.52, Math.sin(a) * (C.r - 0.15));
+  }
+  railArc(ring, m.wood, C.r - 0.15, up + 1.05, [[C.gate, 0.07]]);
+  // The bridge from the Grand Treehouse
+  ropeBridge(g, C.a, GRAND.r - 0.3, C.far - C.r + 0.3, up, m.wood);
+
+  // ----- The castle walls, with battlements on top and a big gate -----
+  const WALL_H = 6.5, GATE = 0.16;
+  const pieces = 44;
+  for (let n = 0; n < pieces; n++) {
+    const a = C.gate + (n + 0.5) * Math.PI * 2 / pieces;
+    if (Math.abs(turnGap(a, C.gate)) < GATE + 0.04) continue;
+    const w = 2 * C.wall * Math.tan(Math.PI / pieces) + 0.06;
+    const x = C.x + Math.cos(a) * C.wall, z = C.z + Math.sin(a) * C.wall;
+    box(g, n % 2 ? stone : stoneDark, w, WALL_H, 0.9, x, up + WALL_H / 2, z).rotation.y = Math.PI / 2 - a;
+    box(g, stone, w * 0.5, 0.7, 0.95, x, up + WALL_H + 0.35, z).rotation.y = Math.PI / 2 - a;          // a battlement
+  }
+  // The gatehouse: two tall pillars, an arch over the top, and the portcullis pulled up
+  for (const side of [-1, 1]) {
+    const s = castleSpot(side * (GATE + 0.06), C.wall);
+    box(g, stoneDark, 1.4, WALL_H + 2.5, 1.4, s.x, up + (WALL_H + 2.5) / 2, s.z).rotation.y = Math.PI / 2 - s.a;
+    piece(g, new THREE.ConeGeometry(1.1, 1.6, 4), roof, s.x, up + WALL_H + 3.3, s.z).rotation.y = Math.PI / 4 - s.a;
+  }
+  const gate = castleSpot(0, C.wall);
+  box(g, stone, 4.2, 1.6, 1, gate.x, up + 5.7, gate.z).rotation.y = Math.PI / 2 - gate.a;
+  for (let n = 0; n < 7; n++) {
+    const along = (n - 3) * 0.5;
+    box(g, paint(0x3a3a40), 0.08, 1.4, 0.08, gate.x - Math.sin(gate.a) * along, up + 4.3, gate.z + Math.cos(gate.a) * along);
+  }
+  // Four round turrets with pointy roofs and flags
+  for (const turn of CASTLE_TURRETS) {
+    const s = castleSpot(turn, C.wall);
+    post(g, stone, 2.1, 2.3, 10, s.x, up + 5, s.z);
+    for (let n = 0; n < 10; n++) {
+      const a = n * Math.PI / 5;
+      box(g, stoneDark, 0.6, 0.6, 0.6, s.x + Math.cos(a) * 2, up + 10.2, s.z + Math.sin(a) * 2);
+    }
+    piece(g, new THREE.ConeGeometry(2.6, 4.2, 12), roof, s.x, up + 12.6, s.z);
+    post(g, m.darkWood, 0.05, 0.05, 2.4, s.x, up + 15.6, s.z);
+    box(g, banner, 1.3, 0.7, 0.04, s.x + 0.65, up + 16.3, s.z);
+    for (let k = 0; k < 2; k++) {                // narrow windows
+      const w = castleSpot(turn + (k ? 0.12 : -0.12), C.wall + 2.15);
+      box(g, paint(0x2a2a3a), 0.3, 1.1, 0.12, w.x, up + 6 + k * 1.6, w.z).rotation.y = Math.PI / 2 - w.a;
+    }
+  }
+  // Banners hanging on the walls, inside and out
+  for (let n = 0; n < 8; n++) {
+    const s = castleSpot(n * Math.PI / 4 + Math.PI / 8, C.wall + 0.5);
+    const flag = box(g, banner, 1.1, 2.4, 0.05, s.x, up + WALL_H - 1.6, s.z);
+    flag.rotation.y = Math.PI / 2 - s.a;
+    const badge = box(g, paint(0xffd23a), 0.5, 0.5, 0.07, s.x, up + WALL_H - 1.4, s.z);
+    badge.rotation.set(0, Math.PI / 2 - s.a, Math.PI / 4);
+  }
+
+  // ----- The Great Hall, and the tall tower on top of it -----
+  const HALL_H = 8, H = C.hall;
+  const halls = 30;
+  for (let n = 0; n < halls; n++) {
+    const a = C.gate + (n + 0.5) * Math.PI * 2 / halls;
+    if (Math.abs(turnGap(a, C.gate)) < 0.2) continue;               // the doorway
+    const w = 2 * H * Math.tan(Math.PI / halls) + 0.05;
+    const x = C.x + Math.cos(a) * H, z = C.z + Math.sin(a) * H;
+    box(g, n % 2 ? stone : stoneDark, w, HALL_H, 0.6, x, up + HALL_H / 2, z).rotation.y = Math.PI / 2 - a;
+    if (n % 3 === 1) box(g, m.glass, w * 0.55, 2.2, 0.65, x, up + 3.4, z).rotation.y = Math.PI / 2 - a;
+  }
+  const door = castleSpot(0, H);
+  box(g, stone, 2.4, HALL_H - 3.6, 0.6, door.x, up + 3.6 + (HALL_H - 3.6) / 2, door.z).rotation.y = Math.PI / 2 - door.a;
+  for (const side of [-1, 1]) {
+    const d = castleSpot(side * 0.21, H + 0.15);
+    box(g, paint(0x6a3a1a), 0.12, 3.6, 1.1, d.x, up + 1.8, d.z).rotation.y = Math.PI / 2 - d.a + side * 1.2;    // big doors, swung open
+  }
+  // The hall's flat roof (with battlements), and the tower going up from the middle
+  piece(g, new THREE.RingGeometry(3.6, H + 0.35, 32), new THREE.MeshPhongMaterial({ color: 0x9a927f, side: THREE.DoubleSide, flatShading: true }), C.x, up + HALL_H, C.z).rotation.x = -Math.PI / 2;
+  for (let n = 0; n < 24; n++) {
+    const a = n * Math.PI / 12;
+    box(g, stoneDark, 0.7, 0.7, 0.5, C.x + Math.cos(a) * (H + 0.1), up + HALL_H + 0.35, C.z + Math.sin(a) * (H + 0.1)).rotation.y = Math.PI / 2 - a;
+  }
+  const towerH = C.tower - HALL_H;
+  const towerWall = new THREE.CylinderGeometry(3.6, 3.8, towerH, 20, 1, true);
+  piece(g, towerWall, new THREE.MeshPhongMaterial({ color: 0xd2cabb, side: THREE.DoubleSide, flatShading: true }), C.x, up + HALL_H + towerH / 2, C.z);
+  piece(g, new THREE.CylinderGeometry(3.6, 3.6, 0.3, 20), stoneDark, C.x, up + C.tower - 0.15, C.z);         // the floor at the top
+  piece(g, new THREE.CylinderGeometry(3.6, 3.6, 0.3, 20), stoneDark, C.x, up + HALL_H + 0.1, C.z);           // (the hall's ceiling)
+  for (let n = 0; n < 16; n++) {
+    const a = n * Math.PI / 8;
+    if (n % 2) box(g, stone, 0.9, 1.1, 0.5, C.x + Math.cos(a) * 3.7, up + C.tower + 0.55, C.z + Math.sin(a) * 3.7).rotation.y = Math.PI / 2 - a;
+    else box(g, stone, 0.9, 0.5, 0.5, C.x + Math.cos(a) * 3.7, up + C.tower + 0.25, C.z + Math.sin(a) * 3.7).rotation.y = Math.PI / 2 - a;
+    if (n % 4 === 2) box(g, paint(0x2a2a3a), 0.4, 1.4, 0.1, C.x + Math.cos(a) * 3.82, up + HALL_H + 5, C.z + Math.sin(a) * 3.82).rotation.y = Math.PI / 2 - a;
+  }
+  // A giant flag on top of the tower (in your treehouse's colours)
+  post(g, m.darkWood, 0.08, 0.1, 6, C.x - 2.4, up + C.tower + 3, C.z);
+  const bigFlag = box(g, m.wall, 2.6, 1.5, 0.05, C.x - 1.1, up + C.tower + 5.1, C.z);
+  g.userData.castleFlag = bigFlag;
+  box(g, paint(0xffd23a), 0.7, 0.7, 0.07, C.x - 1.1, up + C.tower + 5.1, C.z).rotation.z = Math.PI / 4;
+  // A telescope at the top of the tower
+  const top = castleSpot(Math.PI * 0.75, 2.4);
+  post(g, m.darkWood, 0.04, 0.06, 1.1, top.x, up + C.tower + 0.55, top.z);
+  const scope = post(g, paint(0xc8a040), 0.1, 0.14, 1.2, top.x, up + C.tower + 1.2, top.z);
+  scope.rotation.set(0.5, 0, 1.2);
+
+  // ----- Inside the Great Hall -----
+  const at = function (name) { const sp = CASTLE_SPOTS[name]; return castleSpot(sp[0], sp[1]); };
+  const facing = function (s) { return Math.atan2(C.x - s.x, C.z - s.z); };
+  // A red carpet from the door to the throne
+  const carpet = box(g, paint(0xc82a3a), 1.4, 0.04, H * 2 - 1.2, C.x, up + 0.07, C.z);
+  carpet.rotation.y = -C.gate + Math.PI / 2;
+  carpet.receiveShadow = true;
+  // The throne
+  const th = at("throne");
+  const throne = new THREE.Group();
+  throne.position.set(th.x, up, th.z);
+  throne.rotation.y = facing(th);
+  const gold = new THREE.MeshPhongMaterial({ color: 0xffd23a, emissive: 0x4a3400, shininess: 90 });
+  box(throne, gold, 1.5, 0.6, 1.2, 0, 0.5, 0);
+  box(throne, paint(0xc82a3a), 1.2, 0.15, 1, 0, 0.85, 0.05);
+  box(throne, gold, 1.5, 2.4, 0.25, 0, 1.4, -0.5);
+  for (const sx of [-0.75, 0.75]) box(throne, gold, 0.2, 0.6, 1.2, sx, 1.1, 0);
+  for (let n = 0; n < 3; n++) piece(throne, new THREE.ConeGeometry(0.12, 0.35, 5), gold, -0.5 + n * 0.5, 2.8, -0.5);
+  box(throne, gold, 1.5, 0.3, 2, 0, 0.15, 0.5);
+  g.add(throne);
+  // The long banquet table, covered in food
+  const tb = at("table");
+  const table = new THREE.Group();
+  table.position.set(tb.x, up, tb.z);
+  table.rotation.y = -C.gate + Math.PI / 2;
+  box(table, m.wood, 1.4, 0.12, 4.4, 0, 0.9, 0);
+  box(table, paint(0xf4f0e8), 1.5, 0.03, 4.5, 0, 0.97, 0);
+  for (const [lx, lz] of [[-0.55, -2], [0.55, -2], [-0.55, 2], [0.55, 2]]) box(table, m.darkWood, 0.12, 0.9, 0.12, lx, 0.45, lz);
+  for (let n = 0; n < 4; n++) {
+    for (const side of [-1, 1]) {
+      box(table, m.darkWood, 0.5, 0.08, 0.5, side * 1.1, 0.5, -1.5 + n);
+      box(table, m.darkWood, 0.08, 0.7, 0.5, side * 1.4, 0.85, -1.5 + n);
+    }
+    ball(table, paint([0xc8743a, 0xff5a3a, 0x7ad84a, 0xffd23a][n]), 0.2, 0.14, 0.2, 0, 1.1, -1.5 + n);
+  }
+  piece(table, new THREE.CylinderGeometry(0.3, 0.3, 0.05, 12), gold, 0, 1.0, 0);
+  g.add(table);
+  // The royal four-poster bed
+  const bd = at("bed");
+  const bed = new THREE.Group();
+  bed.position.set(bd.x, up, bd.z);
+  bed.rotation.y = facing(bd);
+  box(bed, m.darkWood, 2.4, 0.5, 3, 0, 0.25, 0);
+  box(bed, paint(0xffffff), 2.3, 0.25, 2.9, 0, 0.62, 0);
+  box(bed, paint(0x6a3ac8), 2.35, 0.15, 2, 0, 0.8, 0.45);
+  for (const sx of [-0.55, 0.55]) box(bed, paint(0xffffff), 0.8, 0.22, 0.5, sx, 0.85, -1.1);
+  for (const [px, pz] of [[-1.15, -1.45], [1.15, -1.45], [-1.15, 1.45], [1.15, 1.45]]) post(bed, gold, 0.07, 0.07, 3, px, 1.5, pz);
+  box(bed, paint(0x6a3ac8), 2.4, 0.3, 3, 0, 3, 0);
+  g.add(bed);
+  // A huge fireplace
+  const fp = at("fire");
+  const fire = new THREE.Group();
+  fire.position.set(fp.x, up, fp.z);
+  fire.rotation.y = facing(fp);
+  box(fire, stoneDark, 3, 2.6, 0.8, 0, 1.3, -0.2);
+  box(fire, paint(0x1a1210), 1.8, 1.4, 0.3, 0, 0.7, 0.22);
+  box(fire, stone, 3.4, 0.3, 1, 0, 2.7, -0.1);
+  g.add(fire);
+  g.userData.castleFire = glow(g, 0xff8a3a, 2, fp.x + (C.x - fp.x) * 0.06, up + 0.7, fp.z + (C.z - fp.z) * 0.06);
+  // The spiral stairs up the tower
+  const st = at("stairs");
+  post(g, m.darkWood, 0.15, 0.15, HALL_H, st.x, up + HALL_H / 2, st.z);
+  for (let n = 0; n < 16; n++) {
+    const a = n * 0.6;
+    box(g, m.wood, 1, 0.1, 0.45, st.x + Math.cos(a) * 0.55, up + (n + 1) * HALL_H / 17, st.z + Math.sin(a) * 0.55).rotation.y = -a;
+  }
+  // A crystal chandelier, glowing over the table
+  piece(g, new THREE.TorusGeometry(1.2, 0.06, 6, 20), gold, C.x, up + 6, C.z).rotation.x = Math.PI / 2;
+  post(g, gold, 0.03, 0.03, 2, C.x, up + 7, C.z);
+  for (let n = 0; n < 8; n++) {
+    const a = n * Math.PI / 4;
+    glow(g, 0xfff0c0, 0.9, C.x + Math.cos(a) * 1.2, up + 6.2, C.z + Math.sin(a) * 1.2);
+  }
+
+  // ----- The courtyard: a fountain, a golden T. rex, flowers and lanterns -----
+  const fo = at("fountain");
+  post(g, stone, 1.6, 1.7, 0.6, fo.x, up + 0.3, fo.z);
+  piece(g, new THREE.CylinderGeometry(1.4, 1.4, 0.05, 20), new THREE.MeshPhongMaterial({ color: 0x5ac8f0, emissive: 0x0a3a5a, shininess: 120, transparent: true, opacity: 0.85 }), fo.x, up + 0.58, fo.z);
+  post(g, stone, 0.2, 0.3, 1.8, fo.x, up + 1.2, fo.z);
+  post(g, stone, 0.6, 0.4, 0.2, fo.x, up + 2.1, fo.z);
+  g.userData.fountain = glow(g, 0xbfeaff, 1.4, fo.x, up + 2.4, fo.z);
+  const sa = at("statue");
+  const statue = new THREE.Group();
+  statue.position.set(sa.x, up, sa.z);
+  statue.rotation.y = facing(sa) + Math.PI / 2;
+  box(statue, stone, 2.4, 1, 1.4, 0, 0.5, 0);
+  ball(statue, gold, 0.9, 0.6, 0.5, 0, 2, 0);
+  ball(statue, gold, 0.45, 0.35, 0.3, 0.95, 2.6, 0);
+  piece(statue, new THREE.ConeGeometry(0.35, 1.6, 6), gold, -1.2, 1.9, 0).rotation.z = Math.PI / 2 + 0.3;
+  for (const sz of [-0.25, 0.25]) box(statue, gold, 0.25, 0.9, 0.25, 0.1, 1.3, sz);
+  g.add(statue);
+  for (let n = 0; n < 6; n++) {
+    const s = castleSpot(0.75 + n * 0.95, 10.6);
+    if (Math.abs(turnGap(s.a, castleSpot(Math.PI / 2, 1).a)) < 0.3 || Math.abs(turnGap(s.a, castleSpot(-Math.PI / 2, 1).a)) < 0.3) continue;
+    box(g, paint(0x6a4a2a), 2, 0.35, 0.9, s.x, up + 0.18, s.z).rotation.y = Math.PI / 2 - s.a;
+    for (let k = 0; k < 5; k++) ball(g, paint([0xff5a8a, 0xffd23a, 0xc87aff, 0xff8a3a, 0xffffff][k]), 0.14, 0.14, 0.14, s.x - Math.sin(s.a) * (k - 2) * 0.36, up + 0.48, s.z + Math.cos(s.a) * (k - 2) * 0.36);
+  }
+  for (let n = 0; n < 8; n++) {
+    const s = castleSpot(n * Math.PI / 4 + 0.39, 11.4);
+    post(g, paint(0x2a2a30), 0.05, 0.07, 2.2, s.x, up + 1.1, s.z);
+    glow(g, 0xffd890, 1, s.x, up + 2.3, s.z);
+  }
+}
+
+// ----- Monkeys -----
+// A monkey: a round furry body, a big-eared head, long arms, short legs and a curly tail
+function makeMonkey(fur) {
+  const g = new THREE.Group();
+  const furry = paint(fur), face = paint(0xe8c49a), dark = paint(0x24160c);
+  const body = new THREE.Group();
+  body.position.y = 0.55;
+  g.add(body);
+  ball(body, furry, 0.27, 0.32, 0.24, 0, 0, 0);
+  ball(body, face, 0.17, 0.21, 0.1, 0, -0.03, 0.17);
+  const head = new THREE.Group();
+  head.position.set(0, 0.42, 0.04);
+  body.add(head);
+  ball(head, furry, 0.22, 0.2, 0.2, 0, 0, 0);
+  ball(head, face, 0.16, 0.13, 0.1, 0, -0.03, 0.14);
+  for (const s of [-1, 1]) {
+    ball(head, dark, 0.035, 0.04, 0.03, s * 0.07, 0.05, 0.18);
+    ball(head, face, 0.075, 0.085, 0.04, s * 0.21, 0.03, 0);
+  }
+  ball(head, dark, 0.05, 0.015, 0.02, 0, -0.07, 0.235);         // a little smile
+  const limb = function (x, y, long, thick) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, y, 0);
+    body.add(pivot);
+    post(pivot, furry, thick, thick * 0.8, long, 0, -long / 2, 0);
+    ball(pivot, face, thick * 1.2, thick * 1.1, thick * 1.2, 0, -long, 0);
+    return pivot;
+  };
+  const arms = [limb(-0.25, 0.15, 0.5, 0.065), limb(0.25, 0.15, 0.5, 0.065)];
+  const legs = [limb(-0.13, -0.26, 0.3, 0.075), limb(0.13, -0.26, 0.3, 0.075)];
+  const tail = piece(body, new THREE.TorusGeometry(0.2, 0.035, 5, 10, Math.PI * 1.4), furry, 0, -0.05, -0.38);
+  tail.rotation.set(0, Math.PI / 2, 0);
+  g.userData = { body: body, head: head, arms: arms, legs: legs, tail: tail };
+  return shade(g);
+}
+
+// ===== Making everything look nicer =====
+// A sky that fades from pale at the horizon to deep blue overhead (instead of one flat colour)
+const skyDome = new THREE.Mesh(new THREE.SphereGeometry(1300, 32, 16), new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { top: { value: new THREE.Color(0x3d7fd8) }, bottom: { value: new THREE.Color(0x9fd8f4) } },
+  vertexShader: "varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+  fragmentShader: "uniform vec3 top; uniform vec3 bottom; varying float h; void main() { float t = pow(clamp(h, 0.0, 1.0), 0.55); gl_FragColor = vec4(mix(bottom, top, t), 1.0);\n#include <tonemapping_fragment>\n}",
+}));
+skyDome.renderOrder = -10;
+skyDome.frustumCulled = false;
+scene.add(skyDome);
+
+// Fluffy clouds drifting high over the island
+const clouds = (function () {
+  const group = new THREE.Group();
+  const white = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8a96a8, fog: false });
+  for (let n = 0; n < 22; n++) {
+    const cloud = new THREE.Group();
+    const a = dice() * Math.PI * 2, far = 180 + dice() * 420;
+    cloud.position.set(Math.cos(a) * far, 140 + dice() * 70, Math.sin(a) * far);
+    const puffs = 4 + Math.floor(dice() * 4);
+    for (let k = 0; k < puffs; k++) {
+      const puff = piece(cloud, ballShape, white, (k - puffs / 2) * 9 + dice() * 4, dice() * 4, dice() * 8 - 4);
+      const size = 8 + dice() * 7;
+      puff.scale.set(size * 1.3, size * 0.6, size);
+    }
+    group.add(cloud);
+  }
+  scene.add(group);
+  group.userData.white = white;
+  return group;
+})();
+
+// Grass tufts and wildflowers all over the green parts of the island
+(function () {
+  const blades = new THREE.InstancedMesh(new THREE.ConeGeometry(0.09, 0.55, 3), new THREE.MeshLambertMaterial({ color: 0xffffff }), 9000);
+  const flowers = new THREE.InstancedMesh(new THREE.SphereGeometry(0.09, 5, 4), new THREE.MeshLambertMaterial({ color: 0xffffff }), 2600);
+  const colour = new THREE.Color();
+  const petals = [0xff5a8a, 0xffd23a, 0xffffff, 0xc87aff, 0xff8a3a, 0x7ab8ff];
+  let b = 0, f = 0, tries = 0;
+  while ((b < 9000 || f < 2600) && tries++ < 60000) {
+    const x = (dice() - 0.5) * 560, z = (dice() - 0.5) * 560;
+    const y = groundAt(x, z);
+    if (y < 1.4 || bump(x, z, RIDGE, RIDGE.r) > 0.5 || Math.max(biomeWeight("tundra", x, z), biomeWeight("desert", x, z), biomeWeight("volcano", x, z)) > 0.15) continue;
+    if (gap({ x: x, z: z }, HOME) < 3) continue;
+    const meadow = gap({ x: x, z: z }, MEADOW) < MEADOW.r || gap({ x: x, z: z }, HOME) < 22;
+    if (f < 2600 && dice() < (meadow ? 0.45 : 0.08)) {
+      helper.rotation.set(0, 0, 0);
+      helper.position.set(x, y + 0.2, z);
+      helper.scale.setScalar(0.8 + dice() * 0.6);
+      helper.updateMatrix();
+      flowers.setMatrixAt(f, helper.matrix);
+      flowers.setColorAt(f, colour.setHex(petals[Math.floor(dice() * petals.length)]));
+      f++;
+    } else if (b < 9000) {
+      helper.rotation.set((dice() - 0.5) * 0.4, dice() * 3, (dice() - 0.5) * 0.4);
+      helper.position.set(x, y + 0.2, z);
+      helper.scale.set(1, 0.6 + dice() * 0.9, 1);
+      helper.updateMatrix();
+      blades.setMatrixAt(b, helper.matrix);
+      blades.setColorAt(b, colour.setHex(0x5aa83a).multiplyScalar(0.75 + dice() * 0.5));
+      b++;
+    }
+  }
+  blades.count = b;
+  flowers.count = f;
+  for (const mesh of [blades, flowers]) {
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  }
+})();
 
 placeTempleStatues();
