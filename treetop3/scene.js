@@ -115,6 +115,7 @@ function forestAt(x, z) {
     if (gap(here, spot) < spot.r + 4) return 0;
   }
   if (gap(here, RADIO) < 14) return 0;
+  if (gap(here, OVI_PEN) < OVI_PEN.r + 6) return 0;      // (a clearing for the Oviraptor Pen)
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
   if (gap(here, { x: HOME.x + CASTLE.x, z: HOME.z + CASTLE.z }) < CASTLE.r + 4) return 0;      // (the Treetop Castle is HUGE)                  // (and so does its zip line, so you don't crash into the leaves!)
@@ -350,6 +351,7 @@ function wadeLine(angle) {
   for (let n = 0; n < FINDS.fish.count; n++) finds.fish.push({ x: 0, z: 0, y: -0.35, back: 0, angle: n * 0.7, speed: (n % 2 ? 1 : -1) * (0.05 + dice() * 0.05) });
   finds.egg = NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   for (const nest of PET_NESTS) finds[nest.egg] = [{ x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }];
+  finds.oviEgg = OVI_NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
   // Old crates in the ruins, and the training whistle on the ranger's desk
   finds.crate = [];
@@ -424,6 +426,7 @@ const FIND_LOOKS = {
   brachEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8f0d0, each: 1, size: 1.7 },
   stegEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8d8a0, each: 1, size: 1.3 },
   diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
+  oviEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ad0e8, each: 1, size: 0.8 },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
   ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
   frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
@@ -542,7 +545,7 @@ function drawFinds(type, now) {
   bushes.frustumCulled = false;
   bushes.castShadow = true;
   scene.add(bushes);
-  for (const nest of NESTS.concat(PET_NESTS)) {
+  for (const nest of NESTS.concat(PET_NESTS, OVI_NESTS)) {
     const g = new THREE.Group();
     g.position.set(nest.x, groundAt(nest.x, nest.z), nest.z);
     for (let n = 0; n < 12; n++) {
@@ -552,6 +555,52 @@ function drawFinds(type, now) {
     piece(g, new THREE.CylinderGeometry(0.95, 0.95, 0.1, 10), paint(0xc8b070), 0, 0.06, 0);
     scene.add(g);
   }
+  // The Oviraptor Pen: a wooden fence with a gate, a straw floor, a water trough and a sign
+  (function () {
+    const P = OVI_PEN, h = P.half;
+    const wood = paint(0x9a6a3a), darkWood = paint(0x6a4a2a);
+    const y0 = groundAt(P.x, P.z);
+    // Posts every 2 metres, with two rails between them
+    const sides = [[[-h, -h], [h, -h]], [[-h, h], [h, h]], [[-h, -h], [-h, h]], [[h, -h], [h, -1.5]], [[h, 1.5], [h, h]]];
+    for (const [[ax, az], [bx, bz]] of sides) {
+      const long = Math.hypot(bx - ax, bz - az);
+      const count = Math.round(long / 2);
+      for (let n = 0; n <= count; n++) {
+        const x = P.x + ax + (bx - ax) * n / count, z = P.z + az + (bz - az) * n / count;
+        const g = groundAt(x, z);
+        piece(scene, new THREE.CylinderGeometry(0.12, 0.14, 1.8, 6), darkWood, x, g + 0.6, z);
+      }
+      for (const high of [0.55, 1.15]) {
+        const mx = P.x + (ax + bx) / 2, mz = P.z + (az + bz) / 2;
+        const rail = box(scene, wood, Math.abs(bx - ax) + 0.15, 0.12, Math.abs(bz - az) + 0.15, mx, groundAt(mx, mz) + high, mz);
+        rail.castShadow = true;
+      }
+    }
+    // The gate, left open
+    const gate = new THREE.Group();
+    gate.position.set(P.x + h, groundAt(P.x + h, P.z + 1.5), P.z + 1.5);
+    for (const high of [0.45, 0.85, 1.25]) box(gate, wood, 0.1, 0.12, 2.8, 0.9, high, -1.2).rotation.y = 0;
+    gate.rotation.y = -1.1;
+    scene.add(gate);
+    // Straw on the floor, a water trough, and a sign
+    const straw = piece(scene, new THREE.CylinderGeometry(h * 1.2, h * 1.2, 0.06, 20), paint(0xd8c070), P.x, y0 + 0.03, P.z);
+    straw.scale.z = 0.95;
+    box(scene, darkWood, 2.4, 0.5, 0.8, P.x - 6, groundAt(P.x - 6, P.z + 7.5) + 0.25, P.z + 7.5);
+    box(scene, paint(0x5ab8e8), 2.1, 0.06, 0.55, P.x - 6, groundAt(P.x - 6, P.z + 7.5) + 0.5, P.z + 7.5);
+    const sx = P.x + h + 1.2, sz = P.z + 3;
+    piece(scene, new THREE.CylinderGeometry(0.08, 0.08, 2.2, 5), darkWood, sx, groundAt(sx, sz) + 1.1, sz);
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 96;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#c89a5a"; pen.fillRect(0, 0, 256, 96);
+    pen.strokeStyle = "#6a4a2a"; pen.lineWidth = 8; pen.strokeRect(4, 4, 248, 88);
+    pen.fillStyle = "#3a2a1a"; pen.font = "bold 30px sans-serif"; pen.textAlign = "center";
+    pen.fillText("OVIRAPTOR", 128, 42); pen.fillText("PEN", 128, 78);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 0.08), [wood, wood, wood, wood, new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) }), wood]);
+    sign.position.set(sx, groundAt(sx, sz) + 2, sz);
+    sign.rotation.y = Math.PI / 2;
+    scene.add(sign);
+  })();
   // A few bones on Rex Ridge, so you know whose home it is
   for (let n = 0; n < 7; n++) {
     const x = RIDGE.x + Math.cos(n * 0.9) * (5 + n * 1.5);

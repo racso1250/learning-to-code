@@ -154,6 +154,19 @@ const NEW_PLACES = [FALLS, GROVE, TEMPLE, WRECK];
 const MONKEY_WOOD = { x: 78, z: -12, r: 24, name: "Monkey Woods" };
 const MONKEY_NAMES = ["Coco", "Bongo", "Kiki", "Mango", "Zuzu", "Peanut"];
 const MONKEY_TRUST = 3;      // how many bananas it takes to make a friend
+// The Oviraptor Pen: a fenced pen in the forest where a flock of Oviraptors sit on their nests.
+// You can take an egg to hatch at home... but the mothers really don't like it!
+const OVI_PEN = { x: -50, z: 28, r: 12, half: 10, name: "Oviraptor Pen" };
+const OVI_NESTS = [[-5, -5], [5, -6], [-6, 4], [4, 5], [0, -0.5]].map(function (p) { return { x: OVI_PEN.x + p[0], z: OVI_PEN.z + p[1] }; });
+// Its fence is a square with a gate on the side facing your tree (the east side)
+(function () {
+  const h = OVI_PEN.half, t = 0.25, x = OVI_PEN.x, z = OVI_PEN.z;
+  BLOCKS.push({ x0: x - h - t, z0: z - h - t, x1: x + h + t, z1: z - h + t });
+  BLOCKS.push({ x0: x - h - t, z0: z + h - t, x1: x + h + t, z1: z + h + t });
+  BLOCKS.push({ x0: x - h - t, z0: z - h, x1: x - h + t, z1: z + h });
+  BLOCKS.push({ x0: x + h - t, z0: z - h, x1: x + h + t, z1: z - 1.5 });
+  BLOCKS.push({ x0: x + h - t, z0: z + 1.5, x1: x + h + t, z1: z + h });
+})();
 // The temple is a stepped pyramid you can climb: 4 steps, each 2 metres high (and stairs up the south side)
 function templeLift(x, z) {
   const dx = Math.abs(x - TEMPLE.x), dz = z - TEMPLE.z;
@@ -299,6 +312,7 @@ function groundAt(x, z) {
   high += 7 * smooth((FALLS.z - 5 - z) / 3) * smooth((13 - Math.abs(x - FALLS.x)) / 5) * smooth((z - (FALLS.z - 30)) / 6);
   high -= 1.4 * bump(x, z, { x: FALLS.x, z: FALLS.z + 1 }, 6);
   high += (3.5 - high) * smooth((36 - gap({ x: x, z: z }, HOME)) / 14);  // flat ground round your tree
+  high += (2.3 - high) * smooth((OVI_PEN.r + 7 - gap({ x: x, z: z }, OVI_PEN)) / 6);  // flat ground in the Oviraptor Pen
   return -7 + (high + 7) * smooth((edge - far) / 50) + templeLift(x, z);
 }
 
@@ -319,7 +333,7 @@ function placeAt(x, z) {
   for (const ruin of RUINS) {
     if (gap(here, ruin) < ruin.r) return ruin.name;
   }
-  for (const place of [MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
+  for (const place of [OVI_PEN, MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
     if (gap(here, place) < place.r) return place.name;
   }
   return groundAt(x, z) < 1.2 ? "The shore" : "The deep forest";
@@ -353,6 +367,7 @@ const ROWS = [
   ["petbrach", "your Brachiosaurus", "S", 10, 0x9ad87a, 0xe0f0c8, 0x5a8a4a, "tall bump"],
   ["petsteg", "your Stegosaurus", "G", 4.8, 0xd8a83a, 0xf8e8b8, 0xd8442e, "plates thagomizer"],
   ["petdilo", "your Dilophosaurus", "T", 3.2, 0x4ac8a8, 0xd8f0e0, 0xff5a8a, "crest2"],
+  ["petovi", "your Oviraptor", "O", 1.8, 0xff8a3a, 0xfff0d8, 0x3a8ad8, "crest1 feathers"],
   // More hunters
   ["allo", "Allosaurus", "T", 9.5, 0xa8784a, 0xe8d0a8, 0xc8402a, "browhorns ridge"],
   ["carno", "Carnotaurus", "T", 8, 0xb8402e, 0xe8c8a0, 0x3a1a1a, "devilhorns"],
@@ -392,6 +407,8 @@ const HERDS = [
   { kind: "tri", count: 3, at: { x: -150, z: -20, r: 45 }, walk: 1.4, run: 7, act: "grumpy" },
   { kind: "steg", count: 2, at: { x: -70, z: 95, r: 45 }, walk: 1.2, run: 3, act: "grumpy" },
   { kind: "brach", count: 2, at: { x: 150, z: 70, r: 50 }, walk: 1.5, run: 1.5, act: "calm" },
+  // The Oviraptor mothers in their pen ("mother" = sits on its nest, but pecks you if you take an egg)
+  { kind: "ovi", count: 5, at: { x: OVI_PEN.x, z: OVI_PEN.z, r: 7 }, walk: 1.4, run: 6.5, act: "mother" },
   { kind: "dilo", count: 3, at: MARSH, walk: 1.8, run: 6, act: "spitter" },
   { kind: "raptor", count: 3, at: WOODS, walk: 2.2, run: 8.8, act: "hunter" },
   // (This second pack comes prowling near your tree when it is dark)
@@ -437,6 +454,7 @@ const ITEMS = {
   rexEgg: { name: "T. rex egg" },
   pteroEgg: { name: "Pteranodon egg" },
   brachEgg: { name: "Brachiosaurus egg" },
+  oviEgg: { name: "Oviraptor egg" },
   stegEgg: { name: "Stegosaurus egg" },
   diloEgg: { name: "Dilophosaurus egg" },
   // Things from the new lands
@@ -482,6 +500,7 @@ const FINDS = {
   brachEgg: { count: 1, back: 500, gives: 1, word: "Take the Brachiosaurus egg" },
   stegEgg: { count: 1, back: 500, gives: 1, word: "Take the Stegosaurus egg" },
   diloEgg: { count: 1, back: 500, gives: 1, word: "Take the Dilophosaurus egg" },
+  oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
   feather: { count: 30, back: 300, gives: 1, word: "Pick up the feather" },
   ice: { count: 18, back: 400, gives: 1, word: "Chip off an ice crystal" },
   frostberry: { count: 16, back: 250, gives: 2, word: "Pick the frost berries" },
@@ -553,8 +572,10 @@ const PET_KINDS = {
     power: "Its spiky tail whacks any Compsognathus, spitter or raptor that comes too close" },
   dilo: { name: "Dilophosaurus", egg: "diloEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Frilly", "Spitz", "Squirt", "Zippy"],
     power: "It spreads its frill and spits in the eyes of any hunter that chases you (except the T. rex), so it runs away" },
+  ovi: { name: "Oviraptor", egg: "oviEgg", max: 2, eats: ["berry", "banana", "fish", "egg"], names: ["Omelette", "Squawk", "Nugget", "Pecky"],
+    power: "It pecks about in the bushes and brings you berries and bananas" },
 };
-const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg"];
+const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg", "oviEgg"];
 function eggKind(egg) {
   return Object.keys(PET_KINDS).find(function (kind) { return PET_KINDS[kind].egg === egg; });
 }

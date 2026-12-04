@@ -88,6 +88,29 @@ function roam(d, dt) {
   }
 }
 
+// The Oviraptor mothers in the pen walk from nest to nest, and sit on their eggs for a while
+function sitOnNests(d, dt) {
+  if (d.wait > 0) {
+    d.wait -= dt;
+    return;
+  }
+  d.sitting = false;
+  if (!d.goal) {
+    if (Math.random() < 0.65) {
+      const nest = OVI_NESTS[Math.floor(Math.random() * OVI_NESTS.length)];
+      d.goal = { x: nest.x + (Math.random() - 0.5) * 0.6, z: nest.z + (Math.random() - 0.5) * 0.6, nest: true };
+    } else {
+      d.goal = landSpot(d.herd.at, Math.random);
+    }
+  }
+  if (stepTo(d, d.goal.x, d.goal.z, d.herd.walk, dt) < 0.6 || (d.stuck = (d.moving ? 0 : (d.stuck || 0) + dt)) > 2) {
+    d.sitting = !!d.goal.nest;
+    d.wait = d.sitting ? 5 + Math.random() * 10 : 1 + Math.random() * 3;
+    d.goal = null;
+    d.stuck = 0;
+  }
+}
+
 function scare(d, from, seconds) {
   d.fleeUntil = state.time + seconds;
   d.fear = { x: from.x, z: from.z };
@@ -177,6 +200,19 @@ function updateDinos(dt) {
       else roam(d, dt);
     } else if (act === "calm") {
       roam(d, dt);
+    } else if (act === "mother") {
+      // You took one of their eggs! They chase you out of the pen, pecking
+      if (reach && state.time < (d.angryUntil || 0) && far < 24 && gap(me, OVI_PEN) < OVI_PEN.r + 8) {
+        d.mood = "chase";
+        d.sitting = false;
+        if (stepTo(d, me.x, me.z, d.herd.run, dt) < 1.3 && state.time > d.biteAt) {
+          d.biteAt = state.time + 1.3;
+          hurt(4, d, "Peck! Peck! The Oviraptor mothers want you OUT of their pen!");
+        }
+      } else {
+        d.mood = "roam";
+        sitOnNests(d, dt);
+      }
     } else if (act === "grumpy") {
       if (reach && (far < 7 || (state.time < (d.angryUntil || 0) && far < 45))) {
         if (state.time < (d.angryUntil || 0)) d.warn = 9;      // (you took its egg!)
@@ -390,6 +426,17 @@ function updatePet(d, dt) {
       say(p.name + " scampers back with two berries in its mouth!", 3);
     }
   }
+  // A grown-up Oviraptor pecks about in the bushes and brings you fruit
+  if (p.kind === "ovi" && p.grow >= 1 && !me.up && !state.stay && gap(d, me) < 14) {
+    if (!p.fetchAt) p.fetchAt = state.time + 30;
+    else if (state.time > p.fetchAt) {
+      p.fetchAt = state.time + 40 + Math.random() * 20;
+      const banana = Math.random() < 0.5;
+      give(banana ? "banana" : "berry", 2);
+      soundPick();
+      say(p.name + " pecks about in the bushes and proudly brings you two " + (banana ? "bananas" : "berries") + "!", 3);
+    }
+  }
   if (d.goal) {
     // Seeing off a dinosaur
     if (stepTo(d, d.goal.x, d.goal.z, d.herd.run, dt) < 3 || gap(d, me) > 50 || state.time > (d.goalUntil || 0)) d.goal = null;
@@ -411,6 +458,7 @@ function updatePet(d, dt) {
     if (!p.fetchAt) p.fetchAt = state.time + 35;
     else if (state.time > p.fetchAt) {
       p.fetchAt = state.time + 40 + Math.random() * 20;
+      d.rearUntil = state.time + 5;        // (it stands up on its back legs to reach)
       const vine = Math.random() < 0.4;
       give(vine ? "vine" : "wood", vine ? 2 : 1);
       soundChop();
@@ -623,6 +671,36 @@ function poseFlyers(t) {
   }
 }
 
+// A Brachiosaurus sometimes stands up on its back legs to reach the leaves at the very top of the trees.
+// The whole body tips back around its back feet, the neck stretches up, and the front legs dangle.
+let sawRearing = false;
+function rearUp(d, m, t, big) {
+  const dt = Math.min(0.1, t - (d.poseAt || t));
+  d.poseAt = t;
+  const standing = !d.moving && d.mood === "roam" && Math.sin(t * 0.22 + d.id * 2.3) > 0.3;
+  const want = standing || state.time < (d.rearUntil || 0) ? 1 : 0;
+  d.rear = (d.rear || 0) + clamp(want - (d.rear || 0), -dt * 0.5, dt * 0.5);
+  const k = d.rear * d.rear * (3 - 2 * d.rear);           // smooth in, smooth out
+  const tip = 0.8 * k;                                    // how far it leans back
+  const L = SPECIES[d.kind].size * BIG * big;
+  const back = PLANS.S.body[2] * L * 0.55;                // where its back feet are
+  // Tip back, but keep the back feet in the same place on the ground
+  const slide = back * (1 - Math.cos(tip));
+  m.group.rotation.x = tip;
+  m.group.position.y += back * Math.sin(tip);
+  m.group.position.x += slide * Math.sin(d.yaw);
+  m.group.position.z += slide * Math.cos(d.yaw);
+  m.tail.rotation.x = -0.65 * tip;
+  if (k > 0.01) {
+    m.head.rotation.x = -0.6 * k + (k > 0.9 ? Math.sin(t * 4 + d.id) * 0.06 : 0);     // (munching)
+    m.legs[0].rotation.x = m.legs[2].rotation.x = -0.6 * k;
+  }
+  if (k > 0.9 && !sawRearing && !d.isPet && gap(d, me) < 45 && !me.up) {
+    sawRearing = true;
+    say("Look! The Brachiosaurus is standing up on its back legs to reach the leaves at the very top of the trees!", 5);
+  }
+}
+
 // ----- Drawing -----
 const spitMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 6, 5), new THREE.MeshBasicMaterial({ color: 0x9aff3a }), 12);
 spitMesh.frustumCulled = false;
@@ -664,6 +742,12 @@ function poseDinos(t) {
     m.tail.rotation.y = Math.sin(t * 1.6 + d.id) * 0.25;
     const angry = d.mood === "chase" && d.herd.act !== "thief";
     m.head.rotation.x = d.mood === "roam" && !d.moving && d.id % 2 && SPECIES[d.kind].diet === "plants" ? -0.45 + Math.sin(t * 3 + d.id) * 0.06 : 0;
+    // An Oviraptor sitting on its nest snuggles down over the eggs
+    if (d.sitting && !d.moving) {
+      m.group.position.y -= SPECIES[d.kind].size * BIG * 0.2;
+      m.head.rotation.x = Math.sin(t * 2 + d.id) * 0.08;
+    }
+    if (SPECIES[d.kind].plan === "S") rearUp(d, m, t, big);
     if (m.jaw) m.jaw.rotation.x = angry ? -0.4 - Math.sin(t * 6) * 0.15 : -0.05;
     const sign = d.mood === "sleep" ? "zzz" : angry ? "hunt" : d.mood === "warn" || d.mood === "lured" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
     if (sign) {

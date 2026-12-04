@@ -37,6 +37,10 @@ function freshState() {
     castleDays: 0,           // how many days the whole crew has been building the castle (it takes 2)
     feastDay: 0,             // the last day you had a royal feast
     monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
+    storm: null,             // today's thunderstorm, if there is one: { start, end, strikeAt, willStrike, struck }
+    damage: null,            // which of Bea's buildings the lightning broke (grand, lodge or castle)
+    repairAt: 0,             // when Bea's crew will have it fixed
+    repairBea: false,        // did Bea fly in just to fix it?
     sawRadio: false,
     jeep: { fixed: false, x: JEEP_START.x, z: JEEP_START.z, yaw: JEEP_START.yaw },   // the old jeep: where it is parked
     drove: false,            // have you been for a drive?
@@ -776,6 +780,23 @@ function take(type, find) {
   drawFinds(type, state.time);
   soundPick();
   say(ITEMS[type].name + " +" + rule.gives, 1.5);
+  if (type === "oviEgg") {
+    // The mothers saw that!
+    let mums = 0;
+    for (const d of dinos) {
+      if (d.herd.act === "mother" && gap(d, find) < 30) {
+        d.angryUntil = state.time + 10;
+        d.sitting = false;
+        d.wait = 0;
+        mums++;
+      }
+    }
+    if (mums) {
+      soundGrowl();
+      say("SQUAWK! SQUAWK! The Oviraptor mothers saw you take an egg! Get out of the pen before they peck you! (Hatch the egg in a nest box at home.)", 6);
+    }
+    return;
+  }
   const nest = PET_NESTS.find(function (one) { return one.egg === type; });
   if (nest) {
     // Its parents notice...
@@ -999,6 +1020,9 @@ function hideBea() {
 }
 
 function talkToBea() {
+  if (state.damage && state.repairAt) {
+    return say("Bea: \"Nasty storm, wasn't it? Don't you worry, we'll have your " + BEA_BUILDS[state.damage] + " fixed in no time. And it won't cost you a thing!\"", 6);
+  }
   if (state.castle === "building") {
     return say("Bea: \"Day " + (state.castleDays + 1) + " of " + CASTLE.days + "! The whole crew is hammering away. " + (CASTLE.days - state.castleDays > 1 ? "Two more mornings!" : "It'll be finished tomorrow morning!") + "\"", 6);
   }
@@ -1066,8 +1090,10 @@ function useStairs(goingUp) {
 
 // What E does up in the Grand Treehouse
 function grandActions(offer, tod) {
-  if (me.tower) return castleTopActions(offer);
-  if (state.castle === "done") castleActions(offer, tod);
+  const raw = offer;
+  if (me.tower) return castleTopActions(raw);
+  if (state.castle === "done") castleActions(raw, tod);
+  if (state.damage === "grand") offer = brokenWrap(raw, "Grand Treehouse");
   const spot = function (name, push) {
     const s = GRAND_SPOTS[name];
     const far = Math.hypot(s.x, s.z);
@@ -1120,7 +1146,7 @@ function grandActions(offer, tod) {
     sound(function () { playNoise(0, 1, 400, 200, 0.05); });
     say("You sink into the soft sofa and warm your toes by the crackling fire. Ahhh. (+20 health)", 4);
   });
-  if (state.lodge === "done") lodgeActions(offer, tod);
+  if (state.lodge === "done") lodgeActions(raw, tod);
   offer(gap(me, spot("shelf", 1.3)), 1.4, "Read a book", function () {
     const books = ["\"Dinosaurs of the World\": Did you know a Brachiosaurus could reach the top of a four-storey building?", "\"How to Build a Treehouse\": Rule number one: always check for T. rexes first.", "\"The Lost Temple\": ...and deep in the jungle, the golden idol waited...", "\"Pirates of the Southern Seas\": The ship's wheel spun as the storm hit..."];
     say(books[Math.floor(Math.random() * books.length)], 6);
@@ -1266,6 +1292,7 @@ function updateMonkeys(dt) {
 
 // What E does in the Treetop Castle
 function castleActions(offer, tod) {
+  if (state.damage === "castle") offer = brokenWrap(offer, "Treetop Castle");
   const at = function (name, far) { const sp = CASTLE_SPOTS[name]; const s = castleSpot(sp[0], far === undefined ? sp[1] : far); return { x: HOME.x + s.x, z: HOME.z + s.z }; };
   offer(gap(me, at("throne", 3.2)), 1.4, "Sit on your throne", function () {
     sound(function () { [523, 659, 784, 1047].forEach(function (f, n) { playTone(n * 0.15, n === 3 ? 0.6 : 0.15, f, f, 0.08); }); });
@@ -1306,6 +1333,7 @@ function castleActions(offer, tod) {
   });
 }
 function castleTopActions(offer) {
+  if (state.damage === "castle") offer = brokenWrap(offer, "Treetop Castle");
   const hatch = castleSpot(CASTLE_SPOTS.stairs[0], 2.2), scope = castleSpot(Math.PI * 0.75, 2.4);
   offer(gap(me, { x: HOME.x + hatch.x, z: HOME.z + hatch.z }), 1.3, "Go back down the stairs", function () {
     const st = castleSpot(CASTLE_SPOTS.stairs[0], CASTLE_SPOTS.stairs[1] - 1);
@@ -1322,6 +1350,7 @@ function castleTopActions(offer) {
 
 // What E does on the Sky Lodge
 function lodgeActions(offer, tod) {
+  if (state.damage === "lodge") offer = brokenWrap(offer, "Sky Lodge");
   const at = function (name, far) { const sp = LODGE_SPOTS[name]; const s = lodgeSpot(sp[0], far === undefined ? sp[1] : far); return { x: HOME.x + s.x, z: HOME.z + s.z }; };
   offer(gap(me, at("pool")) - 1.9, 1.3, "Go for a swim in the pool", function () {
     state.health = 100;
@@ -2137,10 +2166,258 @@ function checkGoals() {
 
 // ===== 9. One step of the game =====
 // A new morning
+// ===== Thunderstorms =====
+// Some days a thunderstorm rolls over the island: dark clouds, pouring rain, flashes and thunder.
+// Lightning might even hit one of Builder Bea's buildings! When the storm is over, Bea flies in
+// and her crew fixes it, free of charge.
+const STORM_LONG = 75;                 // how many seconds a storm lasts
+const STORM_GREY = new THREE.Color(0x56606e);
+const FLASH_WHITE = new THREE.Color(0xe8eeff);
+const BEA_BUILDS = { grand: "Grand Treehouse", lodge: "Sky Lodge", castle: "Treetop Castle" };
+let stormFlash = 0, nextFlash = 0, damageModel = null;
+const bolts = [];
+
+// The rain: lots of short lines that fall round you
+const rain = (function () {
+  const many = 1500;
+  const spots = new Float32Array(many * 6);
+  for (let n = 0; n < many; n++) {
+    const x = (Math.random() - 0.5) * 60, y = Math.random() * 30, z = (Math.random() - 0.5) * 60;
+    spots.set([x, y, z, x + 0.04, y - 0.8, z], n * 6);
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.BufferAttribute(spots, 3));
+  const lines = new THREE.LineSegments(shape, new THREE.LineBasicMaterial({ color: 0xb0c8e0, transparent: true, opacity: 0.6, depthWrite: false }));
+  lines.frustumCulled = false;
+  lines.visible = false;
+  scene.add(lines);
+  return lines;
+})();
+
+// Is Bea busy with a building job right now?
+function beaBusy() {
+  return ["coming", "here", "building"].some(function (job) { return state.bea === job || state.lodge === job || state.castle === job; });
+}
+// Bea's finished buildings: the ones lightning could hit
+function beaBuilds() {
+  const list = [];
+  if (state.built.grand) list.push("grand");
+  if (state.lodge === "done") list.push("lodge");
+  if (state.castle === "done") list.push("castle");
+  return list;
+}
+
+// A new morning: maybe there will be a storm today
+function maybeStorm(day) {
+  if (state.storm || state.damage || !state.built.grand || beaBusy() || day < 3) return;
+  if (Math.random() < 0.3) startStorm((day - 1) * DAY + DAY * (0.12 + Math.random() * 0.4));
+}
+function startStorm(at) {
+  state.storm = { start: at, end: at + STORM_LONG, strikeAt: at + STORM_LONG * (0.35 + Math.random() * 0.3), willStrike: Math.random() < 0.7, struck: false, told: false };
+}
+
+// How stormy it is right now: 0 = not at all, 1 = a big storm (it builds up and dies away)
+function stormAmount() {
+  const s = state.storm;
+  if (!s || state.time < s.start || state.time > s.end) return 0;
+  return Math.min(1, (state.time - s.start) / 10, (s.end - state.time) / 10);
+}
+
+// Where lightning hits each of Bea's buildings
+function strikeSpot(id) {
+  const floor = homeY + DECK + GRAND.up;
+  if (id === "castle") return { x: HOME.x + CASTLE.x, y: floor + CASTLE.tower, z: HOME.z + CASTLE.z };
+  if (id === "lodge") return { x: HOME.x + LODGE.x, y: floor, z: HOME.z + LODGE.z };
+  return { x: HOME.x + Math.cos(-1.6) * 7.8, y: floor, z: HOME.z + Math.sin(-1.6) * 7.8 };
+}
+
+// A zigzag bolt of lightning, from high in the sky down to a spot
+function addBolt(x, y, z, wide) {
+  const g = new THREE.Group();
+  const glow = new THREE.MeshBasicMaterial({ color: 0xfffbe0, fog: false });
+  let p = new THREE.Vector3(x + (Math.random() - 0.5) * 30, y + 140, z + (Math.random() - 0.5) * 30);
+  const steps = 12;
+  for (let n = 1; n <= steps; n++) {
+    const k = n / steps;
+    const next = n === steps ? new THREE.Vector3(x, y, z) : new THREE.Vector3(
+      p.x + (x - p.x) / (steps - n + 1) + (Math.random() - 0.5) * 10, p.y + (y - p.y) / (steps - n + 1), p.z + (z - p.z) / (steps - n + 1) + (Math.random() - 0.5) * 10);
+    const long = p.distanceTo(next);
+    const seg = new THREE.Mesh(new THREE.BoxGeometry(wide * (1.3 - k * 0.5), wide * (1.3 - k * 0.5), long), glow);
+    seg.position.copy(p).add(next).multiplyScalar(0.5);
+    seg.lookAt(next);
+    g.add(seg);
+    p = next;
+  }
+  scene.add(g);
+  bolts.push({ g: g, life: 0.35 });
+}
+
+// Lightning hits one of Bea's buildings!
+function strike() {
+  const list = beaBuilds();
+  if (!list.length) return;
+  const id = list[Math.floor(Math.random() * list.length)];
+  state.damage = id;
+  const p = strikeSpot(id);
+  addBolt(p.x, p.y, p.z, 0.9);
+  stormFlash = 1;
+  shake = 0.7;
+  sound(function () { playNoise(0, 2.8, 4000, 50, 0.9); playNoise(0.05, 1.8, 900, 40, 0.7); });
+  makeDamage();
+  say("KA-BOOM!! Lightning hit your " + BEA_BUILDS[id] + "! Part of it is broken and smoking. Don't worry: Builder Bea will come and fix it once the storm is over.", 9);
+  save();
+}
+
+// The broken bit: a black scorch mark, snapped planks, little flames and a column of smoke
+function makeDamage() {
+  dropDamage();
+  if (!state.damage) return;
+  const p = strikeSpot(state.damage);
+  const g = new THREE.Group();
+  g.position.set(p.x, p.y, p.z);
+  const scorch = new THREE.Mesh(new THREE.CircleGeometry(1.8, 12), new THREE.MeshBasicMaterial({ color: 0x1a1410, transparent: true, opacity: 0.75, depthWrite: false }));
+  scorch.rotation.x = -Math.PI / 2;
+  scorch.position.y = 0.06;
+  g.add(scorch);
+  const plank = paint(0x3a2a1a);
+  for (let n = 0; n < 6; n++) {
+    const b = box(g, plank, 0.25, 0.1, 1.2 + Math.random(), Math.cos(n) * 1.2, 0.2 + Math.random() * 0.4, Math.sin(n) * 1.2);
+    b.rotation.set(Math.random() - 0.5, n, Math.random() - 0.5);
+  }
+  const flames = [];
+  for (let n = 0; n < 4; n++) {
+    const f = piece(g, new THREE.ConeGeometry(0.25, 0.9, 6), new THREE.MeshBasicMaterial({ color: n % 2 ? 0xff8a1a : 0xffd23a }), Math.cos(n * 1.7) * 0.6, 0.45, Math.sin(n * 1.7) * 0.6);
+    flames.push(f);
+  }
+  const puffs = [];
+  for (let n = 0; n < 10; n++) {
+    const puff = piece(g, new THREE.IcosahedronGeometry(0.6, 1), new THREE.MeshLambertMaterial({ color: 0x3a3a3e, transparent: true, opacity: 0.6, depthWrite: false }), 0, 0, 0);
+    puff.castShadow = false;
+    puff.userData.t = n / 10;
+    puffs.push(puff);
+  }
+  scene.add(g);
+  damageModel = { g: g, flames: flames, puffs: puffs };
+}
+function dropDamage() {
+  if (damageModel) scene.remove(damageModel.g);
+  damageModel = null;
+}
+
+// The storm's story: it comes, maybe lightning strikes, it goes, and Bea fixes things
+function updateStorm(dt) {
+  const s = state.storm;
+  if (s) {
+    if (!s.told && state.time >= s.start && state.time < s.end) {
+      s.told = true;
+      say("Dark clouds are rolling in over the island... a THUNDERSTORM is coming!", 6);
+      sound(function () { playNoise(0, 3, 300, 60, 0.5); });
+    }
+    if (!s.struck && s.willStrike && state.time >= s.strikeAt && state.time < s.end) {
+      s.struck = true;
+      strike();
+    }
+    if (state.time > s.end + 0.5) {
+      state.storm = null;
+      if (!state.damage && s.told) say("The storm is over, and the sun comes out again.", 4);
+    }
+  }
+  // Once the storm has gone, Bea flies in to fix what the lightning broke
+  if (state.damage && !state.storm && !state.repairAt) {
+    state.repairAt = state.time + 25;
+    if (!beaModels) {
+      showBea();
+      state.repairBea = true;
+    }
+    sound(function () { playNoise(0, 2, 200, 120, 0.2); });
+    say("The storm is over. Thwup-thwup-thwup... Builder Bea's helicopter lands in your glade! \"I saw that lightning hit your " + BEA_BUILDS[state.damage] + "! Don't worry, my crew will fix it. Free of charge!\"", 9);
+    save();
+  }
+  if (state.repairAt) {
+    if (state.repairBea && !beaModels) showBea();        // (after loading a saved game mid-repair)
+    if (state.time >= state.repairAt) {
+      const what = BEA_BUILDS[state.damage];
+      state.damage = null;
+      state.repairAt = 0;
+      dropDamage();
+      if (state.repairBea) {
+        state.repairBea = false;
+        if (!beaBusy()) hideBea();
+      }
+      sound(playJingle);
+      say("Bea's crew has fixed your " + what + ", good as new! Bea waves as her helicopter takes off: \"All part of the service!\"", 7);
+      save();
+    } else if (Math.random() < dt * 2) {
+      soundChop();                     // hammering away
+    }
+  }
+}
+
+// Storm weather: the rain, the flashes, and the smoke from the broken bit (called every frame)
+function drawStorm(dt, wall) {
+  const storm = stormAmount();
+  rain.visible = storm > 0.05 && mode !== "design" && mode !== "intro";
+  if (rain.visible) {
+    rain.material.opacity = 0.6 * storm;
+    rain.position.set(camera.position.x, camera.position.y - 12, camera.position.z);
+    const spots = rain.geometry.attributes.position;
+    for (let n = 0; n < spots.count; n += 2) {
+      let y = spots.getY(n) - dt * 28;
+      if (y < 0) y += 30;
+      spots.setY(n, y);
+      spots.setY(n + 1, y - 0.8);
+    }
+    spots.needsUpdate = true;
+  }
+  // Flashes of lightning far away, and the thunder that comes after
+  if (storm > 0.5 && wall > nextFlash) {
+    nextFlash = wall + 3 + Math.random() * 6;
+    stormFlash = 0.8;
+    const a = Math.random() * Math.PI * 2, far = 90 + Math.random() * 120;
+    const bx = camera.position.x + Math.cos(a) * far, bz = camera.position.z + Math.sin(a) * far;
+    addBolt(bx, groundAt(bx, bz), bz, 2.2);
+    const wait = far / 140;
+    sound(function () { playNoise(wait, 2.4, 1200, 40, 0.55); });
+  }
+  stormFlash = Math.max(0, stormFlash - dt * 4);
+  for (let n = bolts.length - 1; n >= 0; n--) {
+    bolts[n].life -= dt;
+    if (bolts[n].life <= 0) {
+      scene.remove(bolts[n].g);
+      bolts[n].g.children.forEach(function (seg) { seg.geometry.dispose(); });
+      bolts.splice(n, 1);
+    }
+  }
+  if (state.damage && !damageModel) makeDamage();
+  if (damageModel) {
+    damageModel.flames.forEach(function (f, n) { f.scale.set(1, 0.7 + Math.abs(Math.sin(wall * (8 + n * 3))) * 0.6, 1); f.visible = storm < 0.6 || n % 2 === 0; });
+    for (const puff of damageModel.puffs) {
+      puff.userData.t = (puff.userData.t + dt * 0.12) % 1;
+      const t = puff.userData.t;
+      puff.position.set(Math.sin(t * 6 + puff.id) * 0.6 + t * 2, 0.6 + t * 9, Math.cos(t * 5) * 0.6);
+      puff.scale.setScalar(0.6 + t * 2.4);
+      puff.material.opacity = 0.65 * (1 - t);
+    }
+  }
+  return storm;
+}
+
+// When lightning has broken a building, its things don't work until Bea fixes it
+// (but you can still walk about and use the stairs)
+function brokenWrap(offer, what) {
+  return function (far, reach, text, act) {
+    if (/^(Go (up|down|back)|Climb)|stairs/i.test(text)) return offer(far, reach, text, act);
+    offer(far, reach, text.split(" (")[0] + " (broken by the lightning!)", function () {
+      say("The lightning broke the " + what + "! Builder Bea will come and fix it once the storm is over.", 4);
+    });
+  };
+}
+
 function newDay(day) {
   state.day = day;
   state.nights++;
   festiveMorning(day);               // a new month? celebration presents? (see extras.js)
+  maybeStorm(day);                   // a thunderstorm today?
   // Builder Bea: she flies in the morning after you call, and finishes building overnight
   if (state.bea === "coming") {
     state.bea = "here";
@@ -2252,6 +2529,7 @@ function tick(dt) {
   if (me.zip) updateZip(dt);
   else moveMe(dt);
   updateMonkeys(dt);
+  updateStorm(dt);
   me.out = state.time < state.safeUntil;
   updateDinos(dt);
   updateFlyers(dt);
@@ -2398,6 +2676,15 @@ mapBase.width = mapBase.height = 150;
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 72, MONKEY_WOOD.z / MAP_SCALE + 70);
   pen.fillStyle = "#ffd8a0";
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 71, MONKEY_WOOD.z / MAP_SCALE + 69);
+  // The Oviraptor Pen
+  pen.fillStyle = "#000";
+  pen.fillRect(OVI_PEN.x / MAP_SCALE + 73, OVI_PEN.z / MAP_SCALE + 73, 5, 5);
+  pen.fillStyle = "#8ad0e8";
+  pen.fillRect(OVI_PEN.x / MAP_SCALE + 74, OVI_PEN.z / MAP_SCALE + 74, 3, 3);
+  pen.fillStyle = "#000";
+  pen.fillText("Oviraptors", OVI_PEN.x / MAP_SCALE + 72, OVI_PEN.z / MAP_SCALE + 70);
+  pen.fillStyle = "#d8f4ff";
+  pen.fillText("Oviraptors", OVI_PEN.x / MAP_SCALE + 71, OVI_PEN.z / MAP_SCALE + 69);
   // The names of the three new lands
   for (const id in BIOMES) {
     const word = BIOMES[id].name.split(" ").pop();
@@ -2542,18 +2829,20 @@ function draw(dt) {
   }
   if (landHere) nowSky.lerp(tintSky.setHex(BIOMES[landHere].fog), landMuch * 0.65);
   nowSky.lerp(SKIES.night, dark);
+  const storm = drawStorm(dt, wall);
+  nowSky.lerp(STORM_GREY, storm * 0.6 * (1 - dark * 0.6)).lerp(FLASH_WHITE, stormFlash * 0.45);
   scene.fog.color.copy(nowSky);
   renderer.setClearColor(nowSky);
   skyDome.position.copy(camera.position);
   skyDome.material.uniforms.bottom.value.copy(nowSky);
-  skyDome.material.uniforms.top.value.copy(SKY_TOP.day).lerp(SKIES.dusk, glow * 0.3).lerp(SKY_TOP.night, dark);
-  cloudColour.setHex(0xffffff).lerp(SKIES.dusk, glow * 0.6).multiplyScalar(1 - dark * 0.85);
+  skyDome.material.uniforms.top.value.copy(SKY_TOP.day).lerp(SKIES.dusk, glow * 0.3).lerp(SKY_TOP.night, dark).lerp(STORM_GREY, storm * 0.7 * (1 - dark * 0.6)).lerp(FLASH_WHITE, stormFlash * 0.4);
+  cloudColour.setHex(0xffffff).lerp(SKIES.dusk, glow * 0.6).multiplyScalar((1 - dark * 0.85) * (1 - storm * 0.45));
   clouds.userData.white.color.copy(cloudColour);
   clouds.userData.white.emissive.copy(cloudColour).multiplyScalar(0.55);
   clouds.rotation.y += dt * 0.003;
-  scene.fog.far = 420 - dark * 250;
-  skyLight.intensity = 0.62 - dark * 0.42;
-  sunLight.intensity = 0.75 * (1 - dark) * (0.4 + 0.6 * Math.sin(Math.min(Math.PI, sunTurn)));
+  scene.fog.far = (420 - dark * 250) * (1 - storm * 0.4);
+  skyLight.intensity = (0.62 - dark * 0.42) * (1 - storm * 0.35) + stormFlash * 1.2;
+  sunLight.intensity = 0.75 * (1 - dark) * (0.4 + 0.6 * Math.sin(Math.min(Math.PI, sunTurn))) * (1 - storm * 0.8);
   const focus = camera.position;
   sunLight.target.position.set(focus.x, 0, focus.z);
   sunLight.position.set(focus.x + Math.cos(sunTurn) * 110, 40 + Math.sin(Math.min(Math.PI, sunTurn)) * 110, focus.z + 50);
@@ -2958,7 +3247,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },
