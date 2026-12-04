@@ -38,6 +38,9 @@ function freshState() {
     feastDay: 0,             // the last day you had a royal feast
     monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
     zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
+    mono: "broken",          // the old monorail: broken, or fixed
+    monoAt: 1,               // which station its car is at (0 = West, 1 = Middle, 2 = East)
+    monkeyStay: {},          // monkey friends you told to wait: { id: { x, z } }
     storm: null,             // today's thunderstorm, if there is one: { start, end, strikeAt, willStrike, struck }
     damage: null,            // which of Bea's buildings the lightning broke (grand, lodge or castle)
     repairAt: 0,             // when Bea's crew will have it fixed
@@ -146,6 +149,7 @@ function rebuildHome() {
   addFestive();                      // celebration decorations, if it's their month (see ../treetop/extras.js)
   drawZipStations(state.zips || {}, state.lodge === "done");
   clearZipTrees();
+  drawMonoState();
 }
 
 // Write all the buttons of the designer. The ones you have chosen are lit up.
@@ -307,6 +311,7 @@ function lookoutFree(x, z) {
 // Down on the ground: old walls, and the training yard's fence (you go in through its gate)
 function groundFree(x, z) {
   if (blockedAt(x, z, 0.35)) return false;
+  if (aviaryWall(x, z)) return false;
   if (state.built.yard) {
     const dx = x - (HOME.x + YARD.x);
     const dz = z - (HOME.z + YARD.z);
@@ -1191,13 +1196,18 @@ function feedMonkey(m) {
 }
 let monkeyWarnAt = 0;
 function updateMonkeys(dt) {
-  const friends = monkeys.filter(monkeyFriend);
+  const friends = monkeys.filter(function (m) { return monkeyFriend(m) && !monkeyStays(m); });       // (the ones following you)
   monkeys.forEach(function (m) {
     m.t += dt;
     const friend = monkeyFriend(m);
     let goal = null, speed = 3;
     m.up = false;
-    if (friend && me.up && !me.zip) {
+    if (friend && monkeyStays(m)) {
+      // Told to stay: it sits and waits, looking about
+      goal = state.monkeyStay[m.id];
+      speed = 3;
+      m.climb = 0;
+    } else if (friend && me.up && !me.zip && !me.train) {
       // Up in the treehouse with you: sit on the railing round your deck, or close by you
       const slot = friends.indexOf(m);
       const a = 0.9 + slot * 0.45;
@@ -1423,6 +1433,321 @@ function updateZip(dt) {
   }
 }
 
+
+// ===== The monorail =====
+// Fix it at the control panel in any of its stations, and you can ride it across the north of
+// the island, high above the trees. Call it to your station, hop on, and pick where to go.
+let monoMove = null;          // the train going somewhere on its own (when you call it)
+let monoDrawn = null;         // how the monorail was last drawn ("broken" or "fixed")
+function monoWorld(st, ax, az) {
+  return { x: st.x + Math.cos(st.turn) * ax - Math.sin(st.turn) * az, z: st.z + Math.sin(st.turn) * ax + Math.cos(st.turn) * az };
+}
+function drawMonoState() {
+  if (monoDrawn !== state.mono) {
+    drawMonorail(state.mono === "fixed");
+    monoDrawn = state.mono;
+  }
+  if (state.mono === "fixed" && !me.train && !monoMove) parkMonoCar(state.monoAt);
+}
+function parkMonoCar(i) {
+  const path = monoPath(i, i === 0 ? 1 : i - 1);
+  const p = path[0], q = path[1];
+  placeMonoCar(p.x, p.y, p.z, q.x - p.x, q.z - p.z);
+}
+function monoCostWords() {
+  return MONO_FIX.wire + " electrical wire, " + MONO_FIX.scrap + " scrap metal, " + MONO_FIX.stone + " stones, " + MONO_FIX.wood + " wood and " + MONO_FIX.rope + " ropes";
+}
+function fixMonorail() {
+  if (!canPay(MONO_FIX)) {
+    return say("To fix the monorail you need " + monoCostWords() + ". You have " + state.bag.wire + " wire, " + state.bag.scrap + " scrap, " + state.bag.stone + " stones, " + state.bag.wood + " wood and " + state.bag.rope + " ropes. (Wire is in the coils lying round the stations.)", 9);
+  }
+  for (const type in MONO_FIX) state.bag[type] -= MONO_FIX[type];
+  state.mono = "fixed";
+  state.monoAt = 1;
+  drawMonoState();
+  sound(function () { playNoise(0, 0.3, 900, 300, 0.3); playNoise(0.4, 0.3, 900, 300, 0.3); playTone(0.9, 1.2, 80, 300, 0.08); playJingle(); });
+  showCard("You splice the wires, bolt the track back together, stand the fallen pillar back up, and with a rope and a LOT of pushing, haul the old car back on to the rail...\n\nThen you flip the big switch on the control panel. Lights flicker on all along the line. The screen turns green. With a hum and a \"ding ding!\", the MONORAIL is working again!\n\nThe car is waiting at the Middle Station. Hop on to ride it, or call it from the West or East Station.", save);
+}
+// Call the train to your station: it glides along the track to you
+function callMonorail(to) {
+  if (monoMove || me.train) return;
+  monoMove = { path: monoPath(state.monoAt, to), time: 0, to: to };
+  monoMove.long = pathLength(monoMove.path);
+  monoMove.dur = monoMove.long / 12 + 2;
+  sound(function () { playTone(0, 0.2, 880, 880, 0.08); playTone(0.25, 0.3, 660, 660, 0.08); });
+  say("You press the call button. Far away, the monorail hums into life... it's on its way!", 5);
+}
+function pathLength(path) {
+  let long = 0;
+  for (let n = 1; n < path.length; n++) long += Math.hypot(path[n].x - path[n - 1].x, path[n].y - path[n - 1].y, path[n].z - path[n - 1].z);
+  return long;
+}
+// Where along a path you are, after going a distance "d": gives back the spot and which way it goes
+function alongPath(path, d) {
+  for (let n = 1; n < path.length; n++) {
+    const a = path[n - 1], b = path[n];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
+    if (d <= seg || n === path.length - 1) {
+      const k = clamp(d / seg, 0, 1);
+      return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k, dx: b.x - a.x, dz: b.z - a.z };
+    }
+    d -= seg;
+  }
+  return path[path.length - 1];
+}
+function updateMonoMove(dt) {
+  if (!monoMove) return;
+  const m = monoMove;
+  m.time += dt;
+  const k = clamp(m.time / m.dur, 0, 1);
+  const p = alongPath(m.path, m.long * k * k * (3 - 2 * k));
+  placeMonoCar(p.x, p.y, p.z, p.dx, p.dz);
+  if (k >= 1) {
+    state.monoAt = m.to;
+    monoMove = null;
+    sound(function () { playTone(0, 0.2, 880, 880, 0.08); playTone(0.25, 0.3, 660, 660, 0.08); });
+    if (gap(me, MONORAIL[m.to]) < 25) say("Ding ding! The monorail has arrived. Hop on!", 4);
+    save();
+  }
+}
+// Riding it! You sit at the front and watch the island go by below
+function chooseTrain(from) {
+  const list = MONORAIL.map(function (st, n) { return { id: n, name: st.name.split(": ")[1], words: Math.round(pathLength(monoPath(from, n))) + " metres along the track" }; }).filter(function (one) { return one.id !== from; });
+  openChoice("Where do you want to go on the monorail?", list, function (id) { rideMonorail(from, Number(id)); });
+}
+function rideMonorail(from, to) {
+  const path = monoPath(from, to);
+  me.train = { path: path, time: 0, long: pathLength(path), from: from, to: to };
+  me.train.dur = me.train.long / 12 + 2.5;
+  me.up = true;                        // (nothing can bite you up on the monorail)
+  me.grand = false;
+  me.high = false;
+  me.tower = false;
+  zoom = false;
+  if (monoCar) monoCar.visible = false;
+  const secs = me.train.dur;
+  sound(function () { playTone(0, 0.2, 880, 880, 0.08); playTone(0.25, 0.3, 660, 660, 0.08); playTone(0.5, secs - 0.5, 110, 130, 0.035); playNoise(0.5, secs - 0.5, 600, 500, 0.03); });
+  say("Ding ding! Hold on tight... next stop, " + MONORAIL[to].name.split(": ")[1] + "!", 4);
+}
+function updateTrain(dt) {
+  const t = me.train;
+  t.time += dt;
+  const k = clamp(t.time / t.dur, 0, 1);
+  const p = alongPath(t.path, t.long * k * k * (3 - 2 * k));
+  // You sit near the front of the car, looking out of the window
+  const len = Math.hypot(p.dx, p.dz) || 1;
+  me.x = p.x + p.dx / len * 3.2;
+  me.z = p.z + p.dz / len * 3.2;
+  me.y = p.y + 2.3;
+  const want = Math.atan2(-p.dx, -p.dz);
+  let turn = want - me.yaw;
+  while (turn > Math.PI) turn -= Math.PI * 2;
+  while (turn < -Math.PI) turn += Math.PI * 2;
+  me.yaw += turn * Math.min(1, dt * 3);
+  placeMonoCar(p.x, p.y, p.z, p.dx, p.dz);
+  if (k >= 1) {
+    state.monoAt = t.to;
+    me.train = null;
+    me.up = false;
+    if (monoCar) monoCar.visible = true;
+    // Off the train and down the steps, on to the station platform
+    const st = MONORAIL[t.to];
+    const off = monoWorld(st, -3, -4.6);
+    me.x = off.x;
+    me.z = off.z;
+    sound(function () { playTone(0, 0.2, 880, 880, 0.08); playTone(0.25, 0.3, 660, 660, 0.08); });
+    say("Ding ding! " + st.name.split(": ")[1] + ". You hop off the monorail.", 4);
+    save();
+  }
+}
+
+
+// ===== Lost Park =====
+// The mosasaur swims round and round its lagoon. Feed it a fish at the feeding platform and it
+// LEAPS right out of the water to snap it off the hook... and soaks everyone in the front rows!
+const mosa = { turn: 0, jump: null };
+function feedMosasaur() {
+  if (mosa.jump) return say("The mosasaur is already coming for its fish!", 2);
+  if (!state.bag.fish) return say("You need a fish to feed the mosasaur. Spear one in Mirror Lake!", 4);
+  state.bag.fish--;
+  stadium.fish.visible = true;
+  mosa.jump = { t: 0, x0: mosasaur.group.position.x, z0: mosasaur.group.position.z };
+  sound(function () { playTone(0, 0.25, 520, 520, 0.08); playTone(0.3, 0.25, 660, 660, 0.08); playTone(0.6, 0.5, 880, 880, 0.08); });
+  say("You hang the fish on the crane's hook. The water goes very still... then a HUGE shadow rises up from the deep...", 5);
+}
+function updateMosasaur(dt) {
+  const m = mosasaur;
+  let x, y, z, yaw, pitch = 0;
+  if (!mosa.jump) {
+    // Swimming round the lagoon, sometimes coming up so its back breaks the surface
+    mosa.turn += dt * 0.13;
+    const p = stadiumSpot(mosa.turn, 0.55), q = stadiumSpot(mosa.turn + 0.05, 0.55);
+    x = p.x; z = p.z;
+    y = -2.6 + Math.max(0, Math.sin(mosa.turn * 3)) * 1.4;
+    yaw = Math.atan2(q.x - p.x, q.z - p.z);
+  } else {
+    const j = mosa.jump;
+    j.t += dt;
+    const under = stadiumSpot(STADIUM.feedTurn, 0.82);
+    if (j.t < 2) {
+      // swims fast to under the fish
+      const k = j.t / 2;
+      x = j.x0 + (under.x - j.x0) * k;
+      z = j.z0 + (under.z - j.z0) * k;
+      y = -2.6 - Math.sin(k * Math.PI) * 2;
+      yaw = Math.atan2(under.x - j.x0, under.z - j.z0);
+    } else {
+      // LEAP!
+      const k = Math.min(1, (j.t - 2) / 2.4);
+      const out = stadiumSpot(STADIUM.feedTurn, 0.3);
+      x = under.x + (out.x - under.x) * k;
+      z = under.z + (out.z - under.z) * k;
+      y = -4 + Math.sin(k * Math.PI) * 13;
+      yaw = Math.atan2(out.x - under.x, out.z - under.z);
+      pitch = -Math.cos(k * Math.PI) * 0.9;          // nose up on the way up, nose down on the way down
+      m.jaw.rotation.x = k < 0.42 ? 0.6 : k < 0.5 ? 0.6 - (k - 0.42) * 7 : 0;
+      if (k > 0.45 && stadium.fish.visible) {
+        stadium.fish.visible = false;
+        sound(function () { playNoise(0, 0.15, 1500, 300, 0.4); });
+      }
+      if (!j.left && y > 0.5) { j.left = true; splash(x, z, 30); sound(function () { playNoise(0, 1.2, 2500, 200, 0.5); }); }
+      if (!j.splashed && k > 0.85) {
+        j.splashed = true;
+        splash(x, z, 60);
+        shake = 0.5;
+        sound(function () { playNoise(0, 2, 1800, 80, 0.8); playNoise(0.1, 1.5, 600, 60, 0.6); });
+        const wet = stadiumE(me.x, me.z) < 1.45 && !me.up;
+        say(wet ? "SPLAAASH!!! The mosasaur crashes back into the lagoon... and a giant wave soaks the front rows. You're DRIPPING wet! Hee hee." : "CHOMP! The mosasaur snatches the fish and crashes back into the water with a gigantic SPLASH!", 6);
+      }
+      if (k >= 1) {
+        mosa.jump = null;
+        mosa.turn = Math.atan2(0, 1);
+        m.jaw.rotation.x = 0;
+      }
+    }
+  }
+  m.group.position.set(x, y, z);
+  m.group.rotation.set(pitch, yaw, 0, "YXZ");
+  m.tail.rotation.y = Math.sin(wall * 2.2) * 0.35;
+  m.flippers.forEach(function (f, n) { f.rotation.z = Math.sin(wall * 1.6 + n) * 0.3 * (n % 2 ? 1 : -1); });
+  if (!mosa.jump) m.jaw.rotation.x = Math.max(0, Math.sin(wall * 0.5)) * 0.15;
+}
+// White water flying up
+const splashes = [];
+const splashMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.35, 0), new THREE.MeshLambertMaterial({ color: 0xeaf6ff, transparent: true, opacity: 0.85 }), 120);
+splashMesh.frustumCulled = false;
+splashMesh.count = 0;
+scene.add(splashMesh);
+function splash(x, z, many) {
+  for (let n = 0; n < many; n++) {
+    const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 8;
+    splashes.push({ x: x, y: 0.3, z: z, vx: Math.cos(a) * v, vy: 6 + Math.random() * 12, vz: Math.sin(a) * v, life: 1.6 });
+  }
+  if (splashes.length > 120) splashes.splice(0, splashes.length - 120);
+}
+function drawSplashes(dt) {
+  let n = 0;
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    const s = splashes[i];
+    s.life -= dt;
+    s.vy -= 14 * dt;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+    if (s.life <= 0 || s.y < -0.5) { splashes.splice(i, 1); continue; }
+    helper.position.set(s.x, s.y, s.z);
+    helper.rotation.set(0, 0, 0);
+    helper.scale.setScalar(0.6 + s.life * 0.6);
+    helper.updateMatrix();
+    splashMesh.setMatrixAt(n++, helper.matrix);
+  }
+  helper.scale.setScalar(1);
+  splashMesh.count = n;
+  splashMesh.instanceMatrix.needsUpdate = true;
+}
+
+// The pterosaurs of the Great Aviary: most circle round inside the dome, and a few fly out
+// through the crack and loop round outside before coming back in
+const aviaryFlyers = [];
+function makeAviaryFlyers() {
+  const crack = { x: AVIARY.x + Math.cos(AVIARY.crack) * AVIARY.r * Math.cos(0.75), y: groundAt(AVIARY.x, AVIARY.z) + AVIARY.high * Math.sin(0.75), z: AVIARY.z + Math.sin(AVIARY.crack) * AVIARY.r * Math.cos(0.75) };
+  for (let n = 0; n < 12; n++) {
+    const model = makeFlyer();
+    model.group.scale.setScalar(0.7 + (n % 3) * 0.15);
+    model.group.rotation.order = "YXZ";
+    scene.add(model.group);
+    const out = n >= 9;
+    aviaryFlyers.push({
+      model: model, out: out, turn: n * 1.3, speed: (0.25 + (n % 4) * 0.05) * (n % 2 ? 1 : -1),
+      centre: out ? crack : { x: AVIARY.x + Math.cos(n) * 5, y: groundAt(AVIARY.x, AVIARY.z) + 12 + (n * 5) % 26, z: AVIARY.z + Math.sin(n) * 5 },
+      r: out ? 12 + (n - 9) * 4 : 8 + (n * 3) % 18, tilt: out ? 0.6 : 0,
+    });
+  }
+}
+function updateAviaryFlyers(dt) {
+  const far = Math.hypot(me.x - AVIARY.x, me.z - AVIARY.z);
+  for (const f of aviaryFlyers) {
+    f.model.group.visible = far < 260;
+    if (!f.model.group.visible) continue;
+    f.turn += dt * f.speed;
+    const c = f.centre;
+    // Ones that fly out go round a loop that passes through the crack (tipped up, so they go out and back in)
+    const ax = Math.cos(f.turn) * f.r, az = Math.sin(f.turn) * f.r;
+    const outward = f.out ? { x: Math.cos(AVIARY.crack), z: Math.sin(AVIARY.crack) } : null;
+    let x = c.x + ax, z = c.z + az, y = c.y + Math.sin(f.turn * 2) * 1.5;
+    if (outward) {
+      x = c.x + outward.x * ax + Math.cos(AVIARY.crack + Math.PI / 2) * az * 0.6;
+      z = c.z + outward.z * ax + Math.sin(AVIARY.crack + Math.PI / 2) * az * 0.6;
+      y = c.y + Math.sin(f.turn) * 6 - ax * 0.25;
+    }
+    const g = f.model.group;
+    const dx = x - g.position.x, dz = z - g.position.z;
+    g.position.set(x, y, z);
+    if (Math.abs(dx) + Math.abs(dz) > 0.0001) g.rotation.y = Math.atan2(-dx, -dz);
+    g.rotation.z = (f.speed > 0 ? -1 : 1) * 0.35;
+    const flap = Math.sin(wall * 5 + f.r) * 0.45;
+    f.model.wings[0].rotation.z = -flap;
+    f.model.wings[1].rotation.z = flap;
+  }
+  if (far < AVIARY.r && Math.random() < dt * 0.15) sound(function () { playTone(0, 0.4, 1400, 900, 0.03); });     // screeches echo round the dome
+}
+
+// The Great Aviary's glass wall: you can only get in and out through the doors
+function aviaryWall(x, z) {
+  const far = Math.hypot(x - AVIARY.x, z - AVIARY.z);
+  if (Math.abs(far - AVIARY.r) > 0.7) return false;
+  let turn = Math.atan2(z - AVIARY.z, x - AVIARY.x) - AVIARY.door;
+  turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  return Math.abs(turn) > 4 / AVIARY.r;
+}
+
+// ===== Monkeys that stay =====
+// Press M and your monkey friends sit down and wait where they are. Press M again (or E beside one)
+// to call them back.
+function monkeyStays(m) {
+  return !!(state.monkeyStay && state.monkeyStay[m.id]);
+}
+function toggleMonkeys() {
+  const friends = monkeys.filter(monkeyFriend);
+  if (!friends.length) return say("You have no monkey friends yet. Give a monkey in Monkey Woods 3 bananas!", 4);
+  const followers = friends.filter(function (m) { return !monkeyStays(m); });
+  if (followers.length) {
+    for (const m of followers) {
+      const spot = m.up ? homeSpot("foot") : { x: m.x, z: m.z };      // (ones on your deck wait at the foot of your tree)
+      state.monkeyStay[m.id] = { x: spot.x + (m.up ? Math.cos(m.id) * 2 : 0), z: spot.z + (m.up ? Math.sin(m.id) * 2 : 0) };
+    }
+    sound(function () { playTone(0, 0.15, 700, 500, 0.05); });
+    say(nameList(followers) + (followers.length > 1 ? " sit down and wait for you." : " sits down and waits for you.") + " (Press M to call them back.)", 4);
+  } else {
+    for (const m of friends) delete state.monkeyStay[m.id];
+    sound(function () { playTone(0, 0.12, 900, 1400, 0.06); playTone(0.15, 0.12, 1100, 1600, 0.06); });
+    say("You whistle, and " + nameList(friends) + (friends.length > 1 ? " come" : " comes") + " running back to you!", 4);
+  }
+  save();
+}
+function nameList(list) {
+  const names = list.map(function (m) { return m.name; });
+  return names.length > 1 ? names.slice(0, -1).join(", ") + " and " + names[names.length - 1] : names[0];
+}
+
 // ----- Zip line stations -----
 function zipCostWords(cost) {
   return Object.keys(cost).map(function (type) {
@@ -1488,11 +1813,21 @@ function clearZipTrees() {
 function chooseZip() {
   const built = ZIP_STATIONS.filter(function (st) { return state.zips[st.id]; });
   if (!built.length) return startZip();
-  mode = "zips";
-  for (const code in keys) keys[code] = false;
   const list = [{ id: "forest", name: "Down to the forest", words: "The zip line you've always had" }].concat(built.map(function (st) {
     return { id: st.id, name: st.name, words: Math.round(Math.hypot(st.x - me.x, st.z - me.z)) + " metres away" };
   }));
+  openChoice("Where do you want to zip to?", list, function (id) {
+    if (id === "forest") startZip();
+    else zipToStation(ZIP_STATIONS[Number(id)]);
+  });
+}
+// A window with a list of places to go (for the zip lines and the monorail). Number keys pick one.
+let choiceDone = null;
+function openChoice(title, list, done) {
+  choiceDone = done;
+  mode = "zips";
+  for (const code in keys) keys[code] = false;
+  el("zip-title").textContent = title;
   el("zip-list").innerHTML = list.map(function (one, n) {
     return '<button data-zip="' + one.id + '"><b>' + (n + 1) + ". " + one.name + "</b><br>" + one.words + "</button>";
   }).join("");
@@ -1503,9 +1838,10 @@ function pickZip(id) {
   el("zips").hidden = true;
   mode = "play";
   if (document.activeElement) document.activeElement.blur();
-  if (id === null || id === undefined) return;
-  if (id === "forest") return startZip();
-  zipToStation(ZIP_STATIONS[Number(id)]);
+  const done = choiceDone;
+  choiceDone = null;
+  if (id === null || id === undefined || !done) return;
+  done(id);
 }
 el("zip-list").addEventListener("click", function (e) {
   const button = e.target.closest("button");
@@ -1804,11 +2140,30 @@ function findNear() {
   const monkey = monkeys.reduce(function (best, m) { return !best || gap(m, me) < gap(best, me) ? m : best; }, null);
   if (monkey && !monkey.up) {
     const trust = state.monkeys[monkey.id] || 0;
-    offer(gap(me, monkey), 2.4, monkeyFriend(monkey) ? "Play with " + monkey.name : state.bag.banana ? "Give " + monkey.name + " a banana (" + trust + " of " + MONKEY_TRUST + " to be friends)" : monkey.name + " the monkey wants a banana", function () { feedMonkey(monkey); });
+    if (monkeyFriend(monkey) && monkeyStays(monkey)) offer(gap(me, monkey), 2.4, "Call " + monkey.name + " to follow you again", function () { delete state.monkeyStay[monkey.id]; say(monkey.name + " jumps up and scampers after you!", 3); save(); });
+    else offer(gap(me, monkey), 2.4, monkeyFriend(monkey) ? "Play with " + monkey.name + " (M: tell your monkeys to stay)" : state.bag.banana ? "Give " + monkey.name + " a banana (" + trust + " of " + MONKEY_TRUST + " to be friends)" : monkey.name + " the monkey wants a banana", function () { feedMonkey(monkey); });
   }
   // The radio tower, and Builder Bea
   offer(gap(me, RADIO_SET), 1.8, state.radio === "broken" ? "The old radio (it's broken)" : state.radio === "fixed" ? "Use the radio" : "The radio (you called Builder Bea)", useRadio);
   if (beaModels) offer(gap(me, beaSpot()), 2.2, "Talk to Builder Bea", talkToBea);
+  // Feeding the mosasaur
+  const feedAt = stadiumSpot(STADIUM.feedTurn, 1.05);
+  offer(gap(me, feedAt), 3, state.bag.fish ? "Feed the mosasaur a fish (you have " + state.bag.fish + ")" : "Feed the mosasaur (you need a fish)", feedMosasaur);
+  // The monorail: fix it at a control panel, call it, and ride it
+  MONORAIL.forEach(function (st, i) {
+    const far = gap(me, st);
+    if (far > MONO_R + 2) return;
+    const panel = monoWorld(st, 2.5, -2.6);
+    if (state.mono !== "fixed") {
+      offer(gap(me, panel), 1.8, "Fix the monorail (" + monoCostWords() + ")", fixMonorail);
+    } else if (monoMove) {
+      offer(far, 9, "The monorail is on its way...", function () { say("Wait for it... here it comes!", 2); });
+    } else if (state.monoAt === i) {
+      offer(far, 9, "Ride the monorail", function () { chooseTrain(i); });
+    } else {
+      offer(gap(me, panel), 2.5, "Call the monorail (it's at " + MONORAIL[state.monoAt].name.split(": ")[1] + ")", function () { callMonorail(i); });
+    }
+  });
   // Zip line stations: build one, or climb up and zip back to the Sky Lodge
   for (const st of ZIP_STATIONS) {
     const far = gap(me, st);
@@ -2654,7 +3009,10 @@ function tick(dt) {
   if (day !== state.day) newDay(day);
   if (mode !== "play") return;
 
-  if (me.zip) updateZip(dt);
+  updateMonoMove(dt);
+  updateMosasaur(dt);
+  if (me.train) updateTrain(dt);
+  else if (me.zip) updateZip(dt);
   else moveMe(dt);
   updateMonkeys(dt);
   updateStorm(dt);
@@ -2672,6 +3030,16 @@ function tick(dt) {
       state.sawRadio = true;
       say("At the very top of Rex Ridge stands an old radio tower, its red light blinking. There's a radio set by the hut door!", 7);
       checkGoals();
+    }
+    const parkWords = {
+      "Lost Park": "Long ago this was a dinosaur park. Look out for the Great Aviary and the Mosasaur Stadium!",
+      "The Great Aviary": "A gigantic glass dome, as tall as a skyscraper, full of pterosaurs! Some fly in and out through a huge crack near the top.",
+      "Mosasaur Stadium": "Rows and rows of seats round a deep blue lagoon... and something ENORMOUS is swimming in it! Bring a fish to the feeding platform.",
+    };
+    if (parkWords[here] && !state.visited[here]) {
+      state.visited[here] = true;
+      sound(playJingle);
+      say("You found " + here + "! " + parkWords[here], 8);
     }
     const spot = NEW_PLACES.find(function (p) { return p.name === here; });
     if (spot && !state.visited[spot.name]) {
@@ -2804,6 +3172,18 @@ mapBase.width = mapBase.height = 150;
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 72, MONKEY_WOOD.z / MAP_SCALE + 70);
   pen.fillStyle = "#ffd8a0";
   pen.fillText("Monkeys", MONKEY_WOOD.x / MAP_SCALE + 71, MONKEY_WOOD.z / MAP_SCALE + 69);
+  // Lost Park: the aviary and the stadium
+  pen.fillStyle = "rgba(200, 236, 255, 0.9)";
+  pen.beginPath(); pen.arc(AVIARY.x / MAP_SCALE + 75.5, AVIARY.z / MAP_SCALE + 75.5, AVIARY.r / MAP_SCALE, 0, Math.PI * 2); pen.fill();
+  pen.strokeStyle = "#000"; pen.lineWidth = 1; pen.stroke();
+  pen.fillStyle = "#2a7aa8";
+  pen.beginPath(); pen.ellipse(STADIUM.x / MAP_SCALE + 75.5, STADIUM.z / MAP_SCALE + 75.5, STADIUM.rx / MAP_SCALE, STADIUM.rz / MAP_SCALE, PARK_ARM.a, 0, Math.PI * 2); pen.fill();
+  pen.stroke();
+  const label = parkSpot(300, 0);
+  pen.fillStyle = "#000";
+  pen.fillText("Lost Park", label.x / MAP_SCALE + 66, label.z / MAP_SCALE + 72);
+  pen.fillStyle = "#ffd23a";
+  pen.fillText("Lost Park", label.x / MAP_SCALE + 65, label.z / MAP_SCALE + 71);
   // The old monorail track and its stations, and your zip line stations
   pen.strokeStyle = "rgba(60, 60, 60, 0.8)";
   pen.lineWidth = 1.5;
@@ -2898,7 +3278,7 @@ function drawHud() {
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -3015,6 +3395,8 @@ function draw(dt) {
   rippleTexture.offset.y += dt * 0.0025;
   for (const spark of monoSparks) spark.visible = Math.sin(wall * 23 + spark.id) > 0.55;
   updateCritters(dt, wall, dark, storm);
+  updateAviaryFlyers(dt);
+  drawSplashes(dt);
   fallWater.offset.y += dt * 1.2;
   for (const cap of glowcaps) cap.material.emissiveIntensity = 0.1 + dark * 0.7;
   if (parts.hearth) parts.hearth.scale.setScalar(1.5 + Math.sin(wall * 9) * 0.25);
@@ -3118,7 +3500,11 @@ function draw(dt) {
 // ===== 11. Saving =====
 function save() {
   lastSave = state.time;
-  state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
+  if (me.train) {
+    const off = monoWorld(MONORAIL[me.train.to], -3, -4.6);
+    state.monoAt = me.train.to;
+    state.at = { x: off.x, z: off.z, yaw: me.yaw, up: false, high: false, grand: false };
+  } else state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
     localStorage.setItem(SAVE, JSON.stringify(state));
@@ -3135,6 +3521,9 @@ function load() {
 
 function begin(saved) {
   me.zip = null;
+  me.train = null;
+  monoMove = null;
+  if (monoCar) monoCar.visible = true;
   state = freshState();
   if (saved) {
     for (const key in saved) state[key] = saved[key];
@@ -3278,6 +3667,7 @@ window.addEventListener("keydown", function (e) {
   else if (e.code === "KeyQ") eat();
   else if (e.code === "KeyH") blowHorn();
   else if (e.code === "KeyR") toggleStay();
+  else if (e.code === "KeyM") toggleMonkeys();
   else if (e.code === "KeyX") throwFlare();
   else if (e.code === "KeyB") placeScarer();
   else if (e.code === "KeyZ") fireDart();
@@ -3375,6 +3765,7 @@ el("won-close").addEventListener("click", function () {
 // ===== 13. Go! =====
 makeDinos();
 makeMonkeys();
+makeAviaryFlyers();
 makeFlyers();
 rebuildHome();
 for (const type in finds) drawFinds(type, 0);
@@ -3401,7 +3792,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

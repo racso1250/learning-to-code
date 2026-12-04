@@ -118,6 +118,11 @@ function forestAt(x, z) {
   if (gap(here, OVI_PEN) < OVI_PEN.r + 6) return 0;      // (a clearing for the Oviraptor Pen)
   if (MONORAIL.some(function (st) { return gap(here, st) < MONO_R + 5; }) || nearMonorail(x, z, 4)) return 0;      // (the old monorail)
   if (ZIP_STATIONS.some(function (st) { return gap(here, st) < 6; })) return 0;      // (room for zip line stations)
+  // Lost Park: no trees in the stadium, near the aviary's glass, or in the gateway; a few inside the dome
+  if (stadiumE(x, z) < 2.3) return 0;
+  const inDome = Math.hypot(x - AVIARY.x, z - AVIARY.z);
+  if (inDome < AVIARY.r + 5) return inDome < AVIARY.r * 0.6 && Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z) > 11 ? 0.35 : 0;
+  if (gap(here, parkSpot(262, 0)) < 12) return 0;
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
   if (gap(here, { x: HOME.x + CASTLE.x, z: HOME.z + CASTLE.z }) < CASTLE.r + 4) return 0;      // (the Treetop Castle is HUGE)                  // (and so does its zip line, so you don't crash into the leaves!)
@@ -148,7 +153,9 @@ let landMesh = null;
     const y = groundAt(x, z);
     spots.setY(i, y);
     const thick = forestAt(x, z);
-    if (y < -0.3) colour.setHex(0x3a7a8a);                                         // under the water
+    const bowl = stadiumE(x, z);
+    if (bowl < 1.8 && bowl > 0.97) colour.setHex(bowl < 1.13 ? 0xd8d4ca : 0xb8b4aa);   // the stadium's concrete
+    else if (y < -0.3) colour.setHex(bowl < 1 ? 0x2a7aa8 : 0x3a7a8a);                 // under the water (the lagoon is extra blue)
     else if (y < 1.2) colour.setHex(0xe8d8a0);                                     // sand
     else if (bump(x, z, RIDGE, RIDGE.r) > 0.5) colour.setHex(0x8a8478);            // bare rock
     else colour.setHex(0x6ab84a).lerp(other.setHex(0x2f6a34), clamp(thick * 1.8, 0, 1));   // grass, darker under the trees
@@ -176,6 +183,9 @@ let landMesh = null;
 })();
 
 const monoSparks = [];       // sparks fizzing on the old monorail's broken wires
+const monoGroup = new THREE.Group();       // everything of the monorail (drawMonorail builds it)
+scene.add(monoGroup);
+let monoCar = null, monoBlocked = false, carBlock = null;
 const sea = piece(scene, new THREE.PlaneGeometry(5000, 5000), new THREE.MeshPhongMaterial({ color: 0x2f9ac8, transparent: true, opacity: 0.8, shininess: 120, specular: 0xfff4d8 }), 0, 0, 0);
 sea.rotation.x = -Math.PI / 2;
 
@@ -360,7 +370,7 @@ function wadeLine(angle) {
   // Coils of electrical wire in the old monorail stations
   finds.wire = [];
   for (const st of MONORAIL) {
-    for (const [ax, az] of [[-4, 1.5], [3, -1.8], [6.5, 2.2]]) {
+    for (const [ax, az] of [[-4, 1.5], [5.5, -0.8], [6.5, 2.4]]) {
       const x = st.x + Math.cos(st.turn) * ax - Math.sin(st.turn) * az, z = st.z + Math.sin(st.turn) * ax + Math.cos(st.turn) * az;
       finds.wire.push({ x: x, z: z, y: groundAt(st.x, st.z) + 0.6, back: 0 });
     }
@@ -570,135 +580,7 @@ function drawFinds(type, now) {
     piece(g, new THREE.CylinderGeometry(0.95, 0.95, 0.1, 10), paint(0xc8b070), 0, 0.06, 0);
     scene.add(g);
   }
-  // The broken-down monorail: concrete pillars, a track with gaps in it, and three crumbling stations
-  (function () {
-    const roll = seeded(777);
-    const concrete = paint(0xc0bcb2), dark = paint(0x8a867c), white = paint(0xf2f2ee), red = paint(0xd8442e);
-    const glass = paint(0x2a3a4a), roofPaint = paint(0x5a7a8a), stripe = paint(0xffd23a);
-    // The route: through all three stations, with a stub of track past each end
-    const first = MONORAIL[0], last = MONORAIL[MONORAIL.length - 1];
-    const route = [{ x: first.x - Math.cos(first.turn) * 28, z: first.z - Math.sin(first.turn) * 28 }].concat(MONORAIL, [{ x: last.x + Math.cos(last.turn) * 28, z: last.z + Math.sin(last.turn) * 28 }]);
-    const spots = [];
-    for (let n = 0; n < route.length - 1; n++) {
-      const a = route[n], b = route[n + 1];
-      const count = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 14);
-      for (let k = 0; k < count; k++) spots.push({ x: a.x + (b.x - a.x) * k / count, z: a.z + (b.z - a.z) * k / count });
-    }
-    spots.push(route[route.length - 1]);
-    const tops = spots.map(function (p) { return new THREE.Vector3(p.x, groundAt(p.x, p.z) + MONO_UP, p.z); });
-    spots.forEach(function (p, n) {
-      const y0 = groundAt(p.x, p.z);
-      if (n % 7 === 4) {
-        // A pillar that has fallen over
-        const fallen = piece(scene, new THREE.CylinderGeometry(0.55, 0.6, MONO_UP, 8), concrete, p.x + 3, y0 + 0.5, p.z + 1);
-        fallen.rotation.set(Math.PI / 2, 0, n);
-        tops[n] = null;
-        return;
-      }
-      const pillar = piece(scene, new THREE.CylinderGeometry(0.55, 0.65, MONO_UP + 0.6, 8), n % 3 ? concrete : dark, p.x, y0 + MONO_UP / 2 - 0.3, p.z);
-      if (roll() < 0.2) pillar.rotation.z = (roll() - 0.5) * 0.15;      // (leaning a bit)
-      box(scene, concrete, 1.6, 0.5, 1.6, p.x, y0 + MONO_UP - 0.2, p.z);
-      BLOCKS.push({ x0: p.x - 0.7, z0: p.z - 0.7, x1: p.x + 0.7, z1: p.z + 0.7 });
-    });
-    // The track beams between the pillars. Some have broken and hang down; some are missing.
-    for (let n = 0; n < tops.length - 1; n++) {
-      const a = tops[n], b = tops[n + 1];
-      if (!a || !b) continue;
-      const luck = roll();
-      if (luck < 0.12) continue;                                 // gone completely
-      const beam = new THREE.Group();
-      beam.position.copy(a);
-      beam.lookAt(b);
-      const long = a.distanceTo(b);
-      if (luck < 0.3) {
-        // snapped in the middle: half of it hangs down
-        const half = box(beam, concrete, 1.3, 0.7, long * 0.5, 0, 0, long * 0.25);
-        half.position.set(0, -long * 0.12, long * 0.22);
-        half.rotation.x = 0.5;
-      } else {
-        box(beam, concrete, 1.3, 0.7, long, 0, 0.15, long / 2);
-        box(beam, dark, 0.5, 0.25, long, 0, 0.6, long / 2);      // the rail on top
-      }
-      scene.add(beam);
-    }
-    // The stations
-    for (const st of MONORAIL) {
-      const g = new THREE.Group();
-      const y0 = groundAt(st.x, st.z);
-      g.position.set(st.x, y0, st.z);
-      g.rotation.y = -st.turn;                                    // (so "x" runs along the track)
-      box(g, concrete, 18, 0.35, 7, 0, 0.17, 0);
-      box(g, stripe, 18, 0.05, 0.3, 0, 0.37, 3.3);
-      box(g, stripe, 18, 0.05, 0.3, 0, 0.37, -3.3);
-      const columns = [[-7, -2.8], [7, -2.8], [-7, 2.8], [7, 2.8], [0, -2.8]];
-      columns.forEach(function (c, n) {
-        const high = n === 1 ? MONO_UP * 0.55 : MONO_UP - 1.2;   // (one has crumbled)
-        box(g, n % 2 ? dark : concrete, 0.6, high, 0.6, c[0], high / 2, c[1]);
-        const wx = st.x + Math.cos(st.turn) * c[0] - Math.sin(st.turn) * c[1], wz = st.z + Math.sin(st.turn) * c[0] + Math.cos(st.turn) * c[1];
-        BLOCKS.push({ x0: wx - 0.45, z0: wz - 0.45, x1: wx + 0.45, z1: wz + 0.45 });
-      });
-      // The roof: one half still up (tilted), the other half has fallen down on to the platform
-      const roofA = box(g, roofPaint, 9, 0.3, 7.6, -3.5, MONO_UP - 1.3, 0);
-      roofA.rotation.z = 0.05;
-      const roofB = box(g, roofPaint, 8, 0.3, 7.2, 4.6, MONO_UP * 0.42, 0.4);
-      roofB.rotation.set(0.12, 0, -0.75);
-      // Benches, a ticket machine, a rubbish bin and lumps of rubble
-      for (const bx of [-5, -1.5]) {
-        box(g, paint(0x7a5a3a), 2.2, 0.12, 0.6, bx, 0.85, -2.2);
-        box(g, dark, 0.15, 0.5, 0.5, bx - 0.9, 0.6, -2.2);
-        box(g, dark, 0.15, 0.5, 0.5, bx + 0.9, 0.6, -2.2);
-      }
-      box(g, red, 0.9, 1.7, 0.6, 2.5, 1.2, -2.6);
-      box(g, glass, 0.6, 0.4, 0.05, 2.5, 1.55, -2.28);
-      for (let n = 0; n < 7; n++) {
-        const lump = box(g, n % 2 ? concrete : dark, 0.5 + roll() * 0.8, 0.3 + roll() * 0.5, 0.5 + roll() * 0.8, (roll() - 0.5) * 16, 0.45, (roll() - 0.5) * 6);
-        lump.rotation.set(roll(), roll() * 3, roll());
-      }
-      // Wires dangling from the roof, with sparks fizzing at their ends (game.js makes them flicker)
-      for (let n = 0; n < 4; n++) {
-        const wx = -7 + n * 1.6, long = 2 + roll() * 2.5;
-        piece(g, new THREE.CylinderGeometry(0.03, 0.03, long, 4), n % 2 ? paint(0xff6a2a) : paint(0x2a2a2a), wx, MONO_UP - 1.4 - long / 2, (roll() - 0.5) * 4);
-        const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xfff0a0, transparent: true, depthWrite: false }));
-        spark.position.set(wx, MONO_UP - 1.4 - long, 0);
-        spark.scale.setScalar(0.8);
-        g.add(spark);
-        monoSparks.push(spark);
-      }
-      // The station sign
-      const c = document.createElement("canvas");
-      c.width = 512; c.height = 128;
-      const pen = c.getContext("2d");
-      pen.fillStyle = "#2a4a6a"; pen.fillRect(0, 0, 512, 128);
-      pen.fillStyle = "#ffffff"; pen.font = "bold 52px sans-serif"; pen.textAlign = "center";
-      pen.fillText("MONORAIL", 256, 58);
-      pen.font = "bold 34px sans-serif"; pen.fillStyle = "#ffd23a";
-      pen.fillText(st.name.split(": ")[1].toUpperCase(), 256, 106);
-      pen.fillStyle = "rgba(90, 60, 30, 0.45)";            // rusty streaks
-      for (let n = 0; n < 9; n++) pen.fillRect(30 + n * 55, 0, 6, 40 + (n * 37) % 80);
-      const sign = new THREE.Mesh(new THREE.BoxGeometry(4, 1, 0.12), [dark, dark, dark, dark, new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) }), new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) })]);
-      sign.position.set(-3, 3.2, 3.6);
-      sign.rotation.z = 0.06;
-      g.add(sign);
-      box(g, dark, 0.15, 3.2, 0.15, -4.6, 1.6, 3.6);
-      box(g, dark, 0.15, 3.2, 0.15, -1.4, 1.6, 3.6);
-      if (st.id === "middle") {
-        // An old monorail car, fallen off the track and lying on its side
-        const car = new THREE.Group();
-        car.position.set(1, 1.4, 7.2);
-        car.rotation.x = 1.35;
-        box(car, white, 9, 2.6, 2.8, 0, 0, 0);
-        ball(car, white, 1.6, 1.3, 1.4, 4.5, 0, 0);
-        ball(car, white, 1.6, 1.3, 1.4, -4.5, 0, 0);
-        box(car, red, 9.2, 0.35, 2.9, 0, -0.4, 0);
-        for (let n = 0; n < 5; n++) box(car, glass, 1.1, 0.8, 2.9, -3.6 + n * 1.8, 0.5, 0);
-        g.add(car);
-        const cx = st.x + Math.cos(st.turn) * 1 - Math.sin(st.turn) * 7.2, cz = st.z + Math.sin(st.turn) * 1 + Math.cos(st.turn) * 7.2;
-        BLOCKS.push({ x0: cx - 4, z0: cz - 2, x1: cx + 4, z1: cz + 2 });
-      }
-      shade(g);
-      scene.add(g);
-    }
-  })();
+  drawMonorail(false);
   // The Oviraptor Pen: a wooden fence with a gate, a straw floor, a water trough and a sign
   (function () {
     const P = OVI_PEN, h = P.half;
@@ -2671,6 +2553,164 @@ function railArc(g, material, radius, y, gaps) {
 }
 
 
+
+// ----- The monorail: broken down, or (once you fix it) as good as new -----
+function drawMonorail(fixed) {
+  while (monoGroup.children.length) monoGroup.remove(monoGroup.children[0]);
+  monoSparks.length = 0;
+  monoCar = null;
+  const roll = seeded(777);
+  const concrete = paint(0xc0bcb2), dark = paint(0x8a867c), white = paint(0xf2f2ee), red = paint(0xd8442e);
+  const glass = paint(0x2a3a4a), roofPaint = fixed ? paint(0x3a8ab8) : paint(0x5a7a8a), stripe = paint(0xffd23a);
+  const lamp = paint(0xfff2b0, 0xffd860);
+  const tops = MONO_SPOTS.map(function (p) { return new THREE.Vector3(p.x, p.top, p.z); });
+  const standing = MONO_SPOTS.map(function (p, n) { return fixed || n % 7 !== 4; });
+  MONO_SPOTS.forEach(function (p, n) {
+    const y0 = groundAt(p.x, p.z);
+    const lean = roll();
+    if (!monoBlocked) BLOCKS.push({ x0: p.x - 0.7, z0: p.z - 0.7, x1: p.x + 0.7, z1: p.z + 0.7 });
+    if (!standing[n]) {
+      // A pillar that has fallen over
+      const fallen = piece(monoGroup, new THREE.CylinderGeometry(0.55, 0.6, MONO_UP, 8), concrete, p.x + 3, y0 + 0.5, p.z + 1);
+      fallen.rotation.set(Math.PI / 2, 0, n);
+      return;
+    }
+    const pillar = piece(monoGroup, new THREE.CylinderGeometry(0.55, 0.65, MONO_UP + 0.6, 8), n % 3 ? concrete : dark, p.x, y0 + MONO_UP / 2 - 0.3, p.z);
+    if (!fixed && lean < 0.2) pillar.rotation.z = (lean - 0.1) * 0.75;      // (leaning a bit)
+    box(monoGroup, concrete, 1.6, 0.5, 1.6, p.x, p.top - 0.2, p.z);
+  });
+  // The track beams between the pillars. Broken: some hang down, some are missing.
+  for (let n = 0; n < tops.length - 1; n++) {
+    const a = tops[n], b = tops[n + 1];
+    const luck = roll();
+    if (!standing[n] || !standing[n + 1]) continue;
+    if (!fixed && luck < 0.12) continue;                         // gone completely
+    const beam = new THREE.Group();
+    beam.position.copy(a);
+    beam.lookAt(b);
+    const long = a.distanceTo(b);
+    if (!fixed && luck < 0.3) {
+      // snapped in the middle: half of it hangs down
+      const half = box(beam, concrete, 1.3, 0.7, long * 0.5, 0, 0, long * 0.25);
+      half.position.set(0, -long * 0.12, long * 0.22);
+      half.rotation.x = 0.5;
+    } else {
+      box(beam, concrete, 1.3, 0.7, long, 0, 0.15, long / 2);
+      box(beam, fixed ? paint(0x6a7078) : dark, 0.5, 0.25, long, 0, 0.6, long / 2);      // the rail on top
+    }
+    monoGroup.add(beam);
+  }
+  // The stations
+  for (const st of MONORAIL) {
+    const g = new THREE.Group();
+    const y0 = groundAt(st.x, st.z);
+    g.position.set(st.x, y0, st.z);
+    g.rotation.y = -st.turn;                                    // (so "x" runs along the track)
+    box(g, concrete, 18, 0.35, 7, 0, 0.17, 0);
+    box(g, stripe, 18, 0.05, 0.3, 0, 0.37, 3.3);
+    box(g, stripe, 18, 0.05, 0.3, 0, 0.37, -3.3);
+    const columns = [[-7, -2.8], [7, -2.8], [-7, 2.8], [7, 2.8], [0, -2.8]];
+    columns.forEach(function (c, n) {
+      const high = n === 1 && !fixed ? MONO_UP * 0.55 : MONO_UP - 1.2;   // (one has crumbled)
+      box(g, n % 2 ? dark : concrete, 0.6, high, 0.6, c[0], high / 2, c[1]);
+      if (fixed) ball(g, lamp, 0.25, 0.25, 0.25, c[0], 3, c[1] + (c[1] > 0 ? -0.4 : 0.4));     // lamps, lit up
+      if (!monoBlocked) {
+        const wx = st.x + Math.cos(st.turn) * c[0] - Math.sin(st.turn) * c[1], wz = st.z + Math.sin(st.turn) * c[0] + Math.cos(st.turn) * c[1];
+        BLOCKS.push({ x0: wx - 0.45, z0: wz - 0.45, x1: wx + 0.45, z1: wz + 0.45 });
+      }
+    });
+    // The roof: broken, one half is tilted and the other has fallen down. Fixed, both halves are up.
+    const roofA = box(g, roofPaint, 9, 0.3, 7.6, -3.5, MONO_UP - 1.3, 0);
+    if (!fixed) roofA.rotation.z = 0.05;
+    if (fixed) box(g, roofPaint, 9, 0.3, 7.6, 4.5, MONO_UP - 1.3, 0);
+    else box(g, roofPaint, 8, 0.3, 7.2, 4.6, MONO_UP * 0.42, 0.4).rotation.set(0.12, 0, -0.75);
+    // Benches, and the control panel (a red box with a screen)
+    for (const bx of [-5, -1.5]) {
+      box(g, paint(0x7a5a3a), 2.2, 0.12, 0.6, bx, 0.85, -2.2);
+      box(g, dark, 0.15, 0.5, 0.5, bx - 0.9, 0.6, -2.2);
+      box(g, dark, 0.15, 0.5, 0.5, bx + 0.9, 0.6, -2.2);
+    }
+    box(g, red, 0.9, 1.7, 0.6, 2.5, 1.2, -2.6);
+    box(g, fixed ? paint(0x4ae86a, 0x1a8a2a) : glass, 0.6, 0.4, 0.05, 2.5, 1.55, -2.28);
+    for (let n = 0; n < 7; n++) {
+      const sx = roll(), sy = roll(), sz = roll(), px = roll(), pz = roll();
+      if (fixed) continue;
+      const lump = box(g, n % 2 ? concrete : dark, 0.5 + sx * 0.8, 0.3 + sy * 0.5, 0.5 + sz * 0.8, (px - 0.5) * 16, 0.45, (pz - 0.5) * 6);
+      lump.rotation.set(sx, sy * 3, sz);
+    }
+    if (!fixed) {
+      // Wires dangling from the roof, with sparks fizzing at their ends (game.js makes them flicker)
+      for (let n = 0; n < 4; n++) {
+        const wx = -7 + n * 1.6, long = 2 + roll() * 2.5;
+        piece(g, new THREE.CylinderGeometry(0.03, 0.03, long, 4), n % 2 ? paint(0xff6a2a) : paint(0x2a2a2a), wx, MONO_UP - 1.4 - long / 2, 0);
+        const spark = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xfff0a0, transparent: true, depthWrite: false }));
+        spark.position.set(wx, MONO_UP - 1.4 - long, 0);
+        spark.scale.setScalar(0.8);
+        g.add(spark);
+        monoSparks.push(spark);
+      }
+    }
+    // The station sign
+    const c = document.createElement("canvas");
+    c.width = 512; c.height = 128;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#2a4a6a"; pen.fillRect(0, 0, 512, 128);
+    pen.fillStyle = "#ffffff"; pen.font = "bold 52px sans-serif"; pen.textAlign = "center";
+    pen.fillText("MONORAIL", 256, 58);
+    pen.font = "bold 34px sans-serif"; pen.fillStyle = "#ffd23a";
+    pen.fillText(st.name.split(": ")[1].toUpperCase(), 256, 106);
+    if (!fixed) {
+      pen.fillStyle = "rgba(90, 60, 30, 0.45)";            // rusty streaks
+      for (let n = 0; n < 9; n++) pen.fillRect(30 + n * 55, 0, 6, 40 + (n * 37) % 80);
+    }
+    const face = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) });
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(4, 1, 0.12), [dark, dark, dark, dark, face, face]);
+    sign.position.set(-3, 3.2, 3.6);
+    if (!fixed) sign.rotation.z = 0.06;
+    g.add(sign);
+    box(g, dark, 0.15, 3.2, 0.15, -4.6, 1.6, 3.6);
+    box(g, dark, 0.15, 3.2, 0.15, -1.4, 1.6, 3.6);
+    if (st.id === "middle" && !fixed) {
+      // The old monorail car, fallen off the track and lying on its side
+      const car = makeMonoCar(white, red, glass);
+      car.position.set(1, 1.4, 7.2);
+      car.rotation.x = 1.35;
+      g.add(car);
+    }
+    if (st.id === "middle" && !monoBlocked) {
+      const cx = st.x + Math.cos(st.turn) * 1 - Math.sin(st.turn) * 7.2, cz = st.z + Math.sin(st.turn) * 1 + Math.cos(st.turn) * 7.2;
+      carBlock = { x0: cx - 4, z0: cz - 2, x1: cx + 4, z1: cz + 2 };
+      BLOCKS.push(carBlock);
+    }
+    monoGroup.add(g);
+  }
+  if (fixed) {
+    // The car is back up on the track! (game.js moves it about)
+    if (carBlock) carBlock.x0 = carBlock.x1 = 99999;
+    monoCar = makeMonoCar(white, red, glass);
+    for (const s of [-1, 1]) ball(monoCar, lamp, 0.22, 0.22, 0.22, s * 5.9, -0.3, 0);       // headlights at both ends
+    monoGroup.add(monoCar);
+  }
+  monoBlocked = true;
+  shade(monoGroup);
+}
+// The monorail car: a long white body, round ends, a red stripe and a row of windows ("x" is along its length)
+function makeMonoCar(white, red, glass) {
+  const car = new THREE.Group();
+  box(car, white, 9, 2.6, 2.8, 0, 0, 0);
+  ball(car, white, 1.6, 1.3, 1.4, 4.5, 0, 0);
+  ball(car, white, 1.6, 1.3, 1.4, -4.5, 0, 0);
+  box(car, red, 9.2, 0.35, 2.9, 0, -0.4, 0);
+  for (let n = 0; n < 5; n++) box(car, glass, 1.1, 0.8, 2.9, -3.6 + n * 1.8, 0.5, 0);
+  return car;
+}
+// Put the car on the track at a spot, pointing along the track (dx, dz)
+function placeMonoCar(x, y, z, dx, dz) {
+  if (!monoCar) return;
+  monoCar.position.set(x, y + 1.45, z);
+  monoCar.rotation.set(0, -Math.atan2(dz, dx), 0);
+}
+
 // ----- Zip line stations (game.js says which ones you have built) -----
 const zipGroup = new THREE.Group();
 scene.add(zipGroup);
@@ -2858,6 +2898,277 @@ function updateCritters(dt, wall, dark, storm) {
     moveCritters(fireflies, dt * 0.6, wall, 35, 4);
   }
 }
+
+
+// ===== Lost Park: the Great Aviary and the Mosasaur Stadium =====
+// The Great Aviary: a geodesic dome of steel struts and glass, with a big crack high up on one side
+const aviary = (function () {
+  const R = AVIARY.r, H = AVIARY.high, y0 = groundAt(AVIARY.x, AVIARY.z);
+  const g = new THREE.Group();
+  g.position.set(AVIARY.x, y0, AVIARY.z);
+  const sphere = new THREE.IcosahedronGeometry(1, 5).attributes.position;
+  const crackDir = new THREE.Vector3(Math.cos(AVIARY.crack) * Math.cos(0.75), Math.sin(0.75), Math.sin(AVIARY.crack) * Math.cos(0.75));
+  // Is this point (on a dome of size 1) in the crack, or in the doorway?
+  const broken = function (v) {
+    const wobble = 0.07 * Math.sin(v.x * 31 + v.z * 17) + 0.05 * Math.sin(v.y * 23);
+    return v.angleTo(crackDir) < 0.36 + wobble;
+  };
+  const doorway = function (v) {
+    let turn = Math.atan2(v.z, v.x) - AVIARY.door;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    return Math.abs(turn) < 0.13 && v.y < 0.2;
+  };
+  const glass = [], edges = new Map(), stubs = [];
+  const p = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+  for (let i = 0; i < sphere.count; i += 3) {
+    for (let k = 0; k < 3; k++) p[k].fromBufferAttribute(sphere, i + k);
+    if ((p[0].y + p[1].y + p[2].y) / 3 < -0.04) continue;          // (only the top half)
+    const flat = p.map(function (v) { return new THREE.Vector3(v.x, Math.max(0, v.y), v.z); });
+    const holes = flat.map(function (v) { return broken(v); });
+    const door = flat.some(doorway);
+    if (!holes.some(Boolean) && !door) for (const v of flat) glass.push(v.x * R, v.y * H, v.z * R);
+    for (let k = 0; k < 3; k++) {
+      const a = flat[k], b = flat[(k + 1) % 3];
+      if ((doorway(a) || doorway(b)) && (a.y + b.y) / 2 < 0.15) continue;
+      const key = [a, b].map(function (v) { return v.x.toFixed(3) + "," + v.y.toFixed(3) + "," + v.z.toFixed(3); }).sort().join("|");
+      if (edges.has(key)) continue;
+      const ha = broken(a), hb = broken(b);
+      if (ha && hb) continue;                                       // (gone, in the crack)
+      edges.set(key, true);
+      if (ha || hb) stubs.push([hb ? a : b, ha ? a : b]);          // a strut snapped off half way
+      else stubs.push([a, b, true]);
+    }
+  }
+  const shape = new THREE.BufferGeometry();
+  shape.setAttribute("position", new THREE.Float32BufferAttribute(glass, 3));
+  shape.computeVertexNormals();
+  const pane = new THREE.Mesh(shape, new THREE.MeshPhongMaterial({ color: 0xc8ecff, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, shininess: 100, specular: 0xffffff }));
+  pane.renderOrder = 2;
+  g.add(pane);
+  // The struts: one instanced mesh, so thousands of them draw quickly
+  const strut = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.16, 0.16, 1, 5), paint(0xe8ecf0), stubs.length);
+  const up = new THREE.Vector3(0, 1, 0), a3 = new THREE.Vector3(), b3 = new THREE.Vector3();
+  stubs.forEach(function (s, n) {
+    a3.set(s[0].x * R, s[0].y * H, s[0].z * R);
+    b3.set(s[1].x * R, s[1].y * H, s[1].z * R);
+    if (!s[2]) b3.lerp(a3, 0.45 + 0.2 * Math.sin(n));               // (snapped part of the way along)
+    helper.position.copy(a3).add(b3).multiplyScalar(0.5);
+    helper.quaternion.setFromUnitVectors(up, b3.clone().sub(a3).normalize());
+    helper.scale.set(1, a3.distanceTo(b3), 1);
+    helper.updateMatrix();
+    strut.setMatrixAt(n, helper.matrix);
+  });
+  helper.quaternion.identity();
+  strut.castShadow = true;
+  g.add(strut);
+  // A ring of concrete round the bottom, and big doors (left open) with a sign over them
+  const concrete = paint(0xc0bcb2), dark = paint(0x6a7078);
+  piece(g, new THREE.CylinderGeometry(R + 0.4, R + 0.6, 1.2, 48, 1, true), concrete, 0, 0.4, 0).material.side = THREE.DoubleSide;
+  const door = new THREE.Group();
+  door.position.set(Math.cos(AVIARY.door) * R, 0, Math.sin(AVIARY.door) * R);
+  door.rotation.y = -AVIARY.door + Math.PI / 2;
+  for (const s of [-1, 1]) {
+    box(door, concrete, 1.4, 9, 1.4, s * 5, 4.5, 0);
+    box(door, dark, 3.6, 7.5, 0.2, s * 7.4, 3.75, 1.6).rotation.y = s * 0.9;       // the doors, swung open
+  }
+  box(door, concrete, 12, 1.6, 1.6, 0, 9.4, 0);
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 96;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#2a5a3a"; pen.fillRect(0, 0, 512, 96);
+  pen.fillStyle = "#ffffff"; pen.font = "bold 48px sans-serif"; pen.textAlign = "center";
+  pen.fillText("THE GREAT AVIARY", 256, 64);
+  const face = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(10, 1.9, 0.15), [concrete, concrete, concrete, concrete, face, face]);
+  sign.position.set(0, 11.2, 0.4);
+  door.add(sign);
+  g.add(door);
+  // Tall rock perches with pterosaur nests on top, inside the dome
+  const rock = paint(0x8a8478), twig = paint(0x8a6a3a);
+  for (let n = 0; n < 7; n++) {
+    const a = n * 0.9 + 0.4, far = 8 + (n % 3) * 7, high = 9 + (n * 7) % 14;
+    const x = Math.cos(a) * far, z = Math.sin(a) * far;
+    if (Math.hypot(x + AVIARY.x - AVIARY.pond.x, z + AVIARY.z - AVIARY.pond.z) < 11) continue;
+    piece(g, new THREE.CylinderGeometry(1.4, 2.6, high, 7), rock, x, high / 2, z);
+    piece(g, new THREE.CylinderGeometry(1.8, 1.2, 0.5, 8), twig, x, high + 0.2, z);
+  }
+  // Bits of broken glass on the ground under the crack
+  const shard = paint(0xc8ecff);
+  for (let n = 0; n < 30; n++) {
+    const a = AVIARY.crack + (Math.sin(n * 7.1) * 0.3), far = R * 0.62 + Math.sin(n * 3.3) * 6;
+    box(g, shard, 0.6 + (n % 3) * 0.3, 0.04, 0.5, Math.cos(a) * far, 0.05, Math.sin(a) * far).rotation.y = n;
+  }
+  scene.add(g);
+  return g;
+})();
+
+// The Mosasaur Stadium: a concrete rim round the lagoon, rows of seats, floodlights, a big screen,
+// and a crane that dangles a fish over the water at feeding time
+const stadium = (function () {
+  const g = new THREE.Group();
+  const concrete = paint(0xc8c4ba), dark = paint(0x5a6068), white = paint(0xf4f4f0);
+  // The rim at the water's edge, and a railing
+  for (let n = 0; n < 72; n++) {
+    const t0 = n / 72 * Math.PI * 2, t1 = (n + 1) / 72 * Math.PI * 2;
+    const a = stadiumSpot(t0, 1.01), b = stadiumSpot(t1, 1.01);
+    const long = Math.hypot(b.x - a.x, b.z - a.z);
+    const rim = box(g, concrete, long + 0.1, 1, 0.6, (a.x + b.x) / 2, 2.8, (a.z + b.z) / 2);
+    rim.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+    const r1 = stadiumSpot(t0, 1.035), r2 = stadiumSpot(t1, 1.035);
+    const rail = box(g, dark, long + 0.1, 0.08, 0.08, (r1.x + r2.x) / 2, 4.3, (r1.z + r2.z) / 2);
+    rail.rotation.y = rim.rotation.y;
+    if (n % 2 === 0) post(g, dark, 0.05, 0.05, 1.1, r1.x, 3.75, r1.z);
+  }
+  // Rows of seats going up the stands: blue and white, all the way round
+  const rows = 9, perRow = 150;
+  const seats = new THREE.InstancedMesh(new THREE.BoxGeometry(0.9, 0.45, 0.7), paint(0xffffff), rows * perRow);
+  const tint = new THREE.Color();
+  let n = 0;
+  for (let row = 0; row < rows; row++) {
+    const e = 1.18 + row * 0.064;
+    for (let k = 0; k < perRow; k++) {
+      const t = k / perRow * Math.PI * 2;
+      let gapTurn = t - STADIUM.feedTurn;
+      gapTurn = Math.atan2(Math.sin(gapTurn), Math.cos(gapTurn));
+      const s = stadiumSpot(t, e), s2 = stadiumSpot(t + 0.01, e);
+      const ok = Math.abs(gapTurn) > 0.16;                       // (a gap for the steps down to the feeding platform)
+      helper.position.set(s.x, groundAt(s.x, s.z) + 0.25, s.z);
+      helper.rotation.set(0, -Math.atan2(s2.z - s.z, s2.x - s.x), 0);
+      helper.scale.setScalar(ok ? 1 : 0.0001);
+      helper.updateMatrix();
+      seats.setMatrixAt(n, helper.matrix);
+      seats.setColorAt(n, tint.setHex(row % 3 === 2 ? 0xffffff : (k % 12 < 6 ? 0x2a7ad8 : 0x3a8ae8)));
+      n++;
+    }
+  }
+  helper.rotation.set(0, 0, 0);
+  helper.scale.setScalar(1);
+  seats.castShadow = true;
+  g.add(seats);
+  // Four floodlight towers
+  for (const t of [0.6, 2.5, 3.8, 5.7]) {
+    const s = stadiumSpot(t, 1.85);
+    const y = groundAt(s.x, s.z);
+    post(g, dark, 0.3, 0.45, 22, s.x, y + 11, s.z);
+    box(g, dark, 4, 2, 0.6, s.x, y + 22.5, s.z).rotation.y = -t;
+    ball(g, paint(0xfff8d8, 0xfff0b0), 1.6, 0.8, 0.5, s.x, y + 22.5, s.z);
+  }
+  // A big screen at the far end
+  const far = stadiumSpot(STADIUM.feedTurn + Math.PI, 1.95);
+  const fy = groundAt(far.x, far.z);
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 256;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#0a1a2a"; pen.fillRect(0, 0, 512, 256);
+  pen.fillStyle = "#3ac8ff"; pen.font = "bold 54px sans-serif"; pen.textAlign = "center";
+  pen.fillText("MOSASAUR", 256, 100);
+  pen.fillText("STADIUM", 256, 165);
+  pen.fillStyle = "#ffd23a"; pen.font = "bold 28px sans-serif";
+  pen.fillText("FEEDING TIME! SPLASH ZONE!", 256, 220);
+  const face = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+  const screen = new THREE.Mesh(new THREE.BoxGeometry(16, 8, 0.4), [dark, dark, dark, dark, face, face]);
+  screen.position.set(far.x, fy + 12, far.z);
+  screen.rotation.y = Math.atan2(STADIUM.x - far.x, STADIUM.z - far.z);
+  g.add(screen);
+  post(g, dark, 0.4, 0.5, 8, far.x - 4, fy + 4, far.z);
+  post(g, dark, 0.4, 0.5, 8, far.x + 4, fy + 4, far.z);
+  // The feeding platform: it sticks out over the water, with a crane and a fish on a hook
+  const feed = stadiumSpot(STADIUM.feedTurn, 1.0), water = stadiumSpot(STADIUM.feedTurn, 0.82);
+  const fg = new THREE.Group();
+  fg.position.set(feed.x, 3.2, feed.z);
+  fg.rotation.y = Math.atan2(water.x - feed.x, water.z - feed.z);
+  box(fg, concrete, 4, 0.4, 5, 0, -0.2, 1.5);
+  box(fg, paint(0xffd23a), 4, 0.06, 0.3, 0, 0.02, 3.8);
+  post(fg, dark, 0.2, 0.25, 9, -1.6, 4.5, 0);
+  const arm = box(fg, paint(0xffd23a), 0.4, 0.4, 9, -1.6, 9, 4);
+  arm.rotation.x = 0.08;
+  piece(fg, new THREE.CylinderGeometry(0.02, 0.02, 3, 4), dark, -1.6, 7.3, 8.2);
+  const fish = ball(fg, paint(0xff8a3a), 0.25, 0.45, 0.15, -1.6, 5.6, 8.2);
+  g.add(fg);
+  shade(g);
+  scene.add(g);
+  return { group: g, fish: fish, fishAt: fg.localToWorld(new THREE.Vector3(-1.6, 5.6, 8.2)) };
+})();
+
+// The mosasaur: a giant sea reptile with long toothy jaws, four flippers and a fin on its tail.
+// Its front points along "z". (game.js makes it swim, and leap out of the water at feeding time.)
+function makeMosasaur() {
+  const g = new THREE.Group();
+  const back = paint(0x3a5a7a), belly = paint(0xd8e0e8), dark = paint(0x2a3a4a), tooth = paint(0xffffff);
+  const body = new THREE.Group();
+  g.add(body);
+  [[5, 1.9], [2, 2.3], [-1.5, 2.1], [-4.5, 1.6]].forEach(function (seg) {
+    ball(body, back, seg[1], seg[1] * 0.8, 2.4, 0, 0, seg[0]);
+    ball(body, belly, seg[1] * 0.85, seg[1] * 0.55, 2.2, 0, -seg[1] * 0.3, seg[0]);
+  });
+  // The head and its snapping jaws
+  const head = new THREE.Group();
+  head.position.set(0, 0.3, 7);
+  ball(head, back, 1.3, 0.9, 2.6, 0, 0.2, 1.6);
+  const jaw = new THREE.Group();
+  jaw.position.set(0, -0.3, 0);
+  ball(jaw, belly, 1.1, 0.45, 2.4, 0, -0.2, 1.6);
+  for (let n = 0; n < 6; n++) for (const s of [-1, 1]) piece(jaw, new THREE.ConeGeometry(0.1, 0.4, 4), tooth, s * 0.75, 0.15, 0.6 + n * 0.55);
+  head.add(jaw);
+  for (let n = 0; n < 6; n++) for (const s of [-1, 1]) piece(head, new THREE.ConeGeometry(0.1, 0.4, 4), tooth, s * 0.85, -0.25, 0.7 + n * 0.55).rotation.x = Math.PI;
+  for (const s of [-1, 1]) {
+    piece(head, ballShape, paint(0xffe23a), s * 1.05, 0.55, 0.9).scale.setScalar(0.22);
+    piece(head, ballShape, dark, s * 1.15, 0.58, 0.85).scale.setScalar(0.11);
+  }
+  body.add(head);
+  // Four flippers
+  const flippers = [];
+  for (const [z, size] of [[3.5, 1.4], [-2.5, 1.1]]) {
+    for (const s of [-1, 1]) {
+      const f = new THREE.Group();
+      f.position.set(s * 1.9, -0.8, z);
+      ball(f, dark, size * 1.6, 0.18, size * 0.7, s * size * 1.3, 0, 0);
+      body.add(f);
+      flippers.push(f);
+    }
+  }
+  // The tail, which swishes, with its fin
+  const tail = new THREE.Group();
+  tail.position.set(0, 0, -6);
+  ball(tail, back, 1.1, 0.9, 3.5, 0, 0, -3);
+  ball(tail, back, 0.6, 0.5, 2.5, 0, 0, -7);
+  const fin = box(tail, dark, 0.15, 3.6, 2.2, 0, 0.6, -9.2);
+  fin.rotation.x = -0.4;
+  body.add(tail);
+  ball(body, dark, 0.2, 0.9, 1.6, 0, 1.9, 1);          // a little ridge on its back
+  shade(g);
+  return { group: g, body: body, head: head, jaw: jaw, tail: tail, flippers: flippers };
+}
+const mosasaur = makeMosasaur();
+scene.add(mosasaur.group);
+
+// The gateway into Lost Park, where the arm of land begins
+(function () {
+  const gate = parkSpot(262, 0);
+  const g = new THREE.Group();
+  g.position.set(gate.x, groundAt(gate.x, gate.z), gate.z);
+  g.rotation.y = -PARK_ARM.a - Math.PI / 2;
+  const stone = paint(0x9a8a6a), wood = paint(0x7a5a3a);
+  for (const s of [-1, 1]) {
+    box(g, stone, 2.4, 15, 2.4, s * 8, 7.5, 0);
+    piece(g, new THREE.ConeGeometry(1.6, 2, 4), stone, s * 8, 16, 0).rotation.y = Math.PI / 4;
+  }
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 128;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#6a4a2a"; pen.fillRect(0, 0, 512, 128);
+  pen.fillStyle = "#ffd23a"; pen.font = "bold 74px serif"; pen.textAlign = "center";
+  pen.fillText("LOST PARK", 256, 92);
+  pen.fillStyle = "rgba(40, 30, 20, 0.5)";
+  for (let n = 0; n < 12; n++) pen.fillRect(n * 44, 0, 5, 30 + (n * 29) % 90);
+  const face = new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) });
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(14, 3.4, 0.4), [wood, wood, wood, wood, face, face]);
+  sign.position.set(0, 13, 0);         // (high up, so the monorail can go underneath)
+  sign.rotation.z = 0.04;
+  g.add(sign);
+  shade(g);
+  scene.add(g);
+})();
 
 // ----- The Sky Lodge -----
 function zipTop() {

@@ -135,6 +135,41 @@ const BIOMES = {
   volcano: { name: "The Volcano Lands", a: 2.55, need: "boots", colour: 0x4a3a36, fog: 0x8a5a4a,
     stop: "Ouch! The rocks of the Volcano Lands are far too hot to walk on. You need Lava boots to go any further." },
 };
+// Lost Park: a fourth arm of land, out to the north-east, where an old dinosaur park used to be
+const PARK_ARM = { a: -0.75, long: 245, wide: 0.42, name: "Lost Park" };
+// A spot on the Lost Park arm: "r" is how far out from the middle of the island, "c" how far to the side
+function parkSpot(r, c) {
+  const a = PARK_ARM.a;
+  return { x: Math.cos(a) * r - Math.sin(a) * c, z: Math.sin(a) * r + Math.cos(a) * c };
+}
+// The Great Aviary: a gigantic glass dome where pterosaurs live. There's a big crack in it, high up.
+const AVIARY = Object.assign(parkSpot(340, 40), { r: 36, high: 48, name: "The Great Aviary" });
+AVIARY.door = Math.atan2(parkSpot(285, 0).z - AVIARY.z, parkSpot(285, 0).x - AVIARY.x);     // (the doors face the monorail station)
+AVIARY.crack = AVIARY.door + 2.3;                                                          // (the crack is round the side)
+AVIARY.pond = { x: AVIARY.x + Math.cos(AVIARY.door + Math.PI) * 14, z: AVIARY.z + Math.sin(AVIARY.door + Math.PI) * 14 };
+// The Mosasaur Stadium: a deep lagoon with stands of seats all round it, where a giant mosasaur swims
+const STADIUM = Object.assign(parkSpot(345, -50), { rx: 30, rz: 18, name: "Mosasaur Stadium" });
+// How far out from the middle of the stadium a spot is: below 1 is the lagoon, then the walkway, then the stands
+function stadiumE(x, z) {
+  const dx = x - STADIUM.x, dz = z - STADIUM.z, a = PARK_ARM.a;
+  const u = dx * Math.cos(a) + dz * Math.sin(a), v = -dx * Math.sin(a) + dz * Math.cos(a);
+  return Math.hypot(u / STADIUM.rx, v / STADIUM.rz);
+}
+// A spot round the stadium: "turn" goes round the oval, "e" says how far out (1 = the water's edge)
+function stadiumSpot(turn, e) {
+  const u = Math.cos(turn) * STADIUM.rx * e, v = Math.sin(turn) * STADIUM.rz * e, a = PARK_ARM.a;
+  return { x: STADIUM.x + u * Math.cos(a) - v * Math.sin(a), z: STADIUM.z + u * Math.sin(a) + v * Math.cos(a) };
+}
+// Where you feed the mosasaur: on the side nearest the monorail station
+STADIUM.feedTurn = (function () {
+  let best = 0, bestGap = Infinity;
+  for (let t = 0; t < 6.28; t += 0.05) {
+    const s = stadiumSpot(t, 1.06), st = parkSpot(285, 0);
+    const g = Math.hypot(s.x - st.x, s.z - st.z);
+    if (g < bestGap) { bestGap = g; best = t; }
+  }
+  return best;
+})();
 const LOBE_LONG = 220;         // how much further the land reaches out in each arm
 const LOBE_WIDE = 0.42;        // how wide each arm is (as a turn)
 for (const id in BIOMES) {
@@ -297,6 +332,8 @@ function groundAt(x, z) {
     const t = turnGap(angle, BIOMES[id].a) / LOBE_WIDE;
     edge += LOBE_LONG * Math.exp(-t * t);
   }
+  const tp = turnGap(angle, PARK_ARM.a) / PARK_ARM.wide;
+  edge += PARK_ARM.long * Math.exp(-tp * tp);                 // (and the arm that Lost Park is on)
   let high = 3.5 + 2.2 * Math.sin(x * 0.023 + 1) * Math.cos(z * 0.019) + 1.2 * Math.sin(x * 0.051 + z * 0.043);
   high += 24 * bump(x, z, RIDGE, RIDGE.r);
   high -= 9.5 * bump(x, z, LAKE, LAKE.r);
@@ -313,6 +350,18 @@ function groundAt(x, z) {
   high -= 1.4 * bump(x, z, { x: FALLS.x, z: FALLS.z + 1 }, 6);
   high += (3.5 - high) * smooth((36 - gap({ x: x, z: z }, HOME)) / 14);  // flat ground round your tree
   high += (2.3 - high) * smooth((OVI_PEN.r + 7 - gap({ x: x, z: z }, OVI_PEN)) / 6);  // flat ground in the Oviraptor Pen
+  // Lost Park: the Mosasaur Stadium's deep lagoon, with a walkway round it and sloping stands behind
+  const e = stadiumE(x, z);
+  if (e < 2.2) {
+    if (e < 1) high = -9 + 3 * e * e;
+    else if (e < 1.12) high = 3.2;
+    else if (e < 1.75) high = 3.2 + (e - 1.12) / 0.63 * 9;
+    else high = 12.2 + (high - 12.2) * smooth((e - 1.75) / 0.45);
+  }
+  // ...and flat ground in the Great Aviary, with a pond in it
+  high += (3 - high) * smooth((AVIARY.r + 10 - Math.hypot(x - AVIARY.x, z - AVIARY.z)) / 8);
+  const pond = Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z);
+  if (pond < 9) high = Math.min(high, -1.8 + pond * pond * 0.06);
   return -7 + (high + 7) * smooth((edge - far) / 50) + templeLift(x, z);
 }
 
@@ -336,6 +385,9 @@ function placeAt(x, z) {
   for (const st of MONORAIL) {
     if (gap(here, st) < MONO_R + 2) return st.name;
   }
+  if (stadiumE(x, z) < 1.9) return STADIUM.name;
+  if (gap(here, AVIARY) < AVIARY.r + 3) return AVIARY.name;
+  if (Math.hypot(x, z) > 255 && Math.abs(turnGap(Math.atan2(z, x), PARK_ARM.a)) < 0.45) return PARK_ARM.name;
   for (const place of [OVI_PEN, MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
     if (gap(here, place) < place.r) return place.name;
   }
@@ -692,6 +744,7 @@ const MONORAIL = [
   { id: "west", name: "Old Monorail: West Station", x: -110, z: -62 },
   { id: "middle", name: "Old Monorail: Middle Station", x: -32, z: -74 },
   { id: "east", name: "Old Monorail: East Station", x: 36, z: -82 },
+  Object.assign({ id: "park", name: "Old Monorail: Park Station" }, parkSpot(285, 0)),
 ];
 const MONO_R = 11;           // how big each station is
 const MONO_UP = 8;           // how high the track is above the ground
@@ -700,6 +753,33 @@ MONORAIL.forEach(function (st, n) {
   const a = MONORAIL[Math.max(0, n - 1)], b = MONORAIL[Math.min(MONORAIL.length - 1, n + 1)];
   st.turn = Math.atan2(b.z - a.z, b.x - a.x);
 });
+// The pillars along the track, from one end to the other (the stations are pillars too).
+// "top" is how high the top of each pillar is.
+const MONO_SPOTS = (function () {
+  const first = MONORAIL[0], last = MONORAIL[MONORAIL.length - 1];
+  const route = [{ x: first.x - Math.cos(first.turn) * 28, z: first.z - Math.sin(first.turn) * 28 }].concat(MONORAIL, [{ x: last.x + Math.cos(last.turn) * 28, z: last.z + Math.sin(last.turn) * 28 }]);
+  const spots = [];
+  for (let n = 0; n < route.length - 1; n++) {
+    const a = route[n], b = route[n + 1];
+    const count = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 14);
+    for (let k = 0; k < count; k++) spots.push({ x: a.x + (b.x - a.x) * k / count, z: a.z + (b.z - a.z) * k / count, station: k === 0 && n >= 1 ? n - 1 : -1 });
+  }
+  spots.push({ x: route[route.length - 1].x, z: route[route.length - 1].z, station: -1 });
+  spots.forEach(function (s) { s.top = groundAt(s.x, s.z) + MONO_UP; });
+  return spots;
+})();
+const MONO_RAIL = 0.73;      // how far the top of the rail is above the top of a pillar
+// What it takes to fix the monorail
+const MONO_FIX = { wire: 6, scrap: 6, stone: 20, wood: 12, rope: 2 };
+// The points along the track from one station to another (for the train to ride along)
+function monoPath(from, to) {
+  const ia = MONO_SPOTS.findIndex(function (s) { return s.station === from; });
+  const ib = MONO_SPOTS.findIndex(function (s) { return s.station === to; });
+  const path = [];
+  const step = ia < ib ? 1 : -1;
+  for (let n = ia; n !== ib + step; n += step) path.push({ x: MONO_SPOTS[n].x, y: MONO_SPOTS[n].top + MONO_RAIL, z: MONO_SPOTS[n].z });
+  return path;
+}
 // Is a spot close to the monorail track? (No trees grow under it.)
 function nearMonorail(x, z, wide) {
   for (let n = 0; n < MONORAIL.length - 1; n++) {
