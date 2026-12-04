@@ -375,6 +375,7 @@ function wadeLine(angle) {
       finds.wire.push({ x: x, z: z, y: groundAt(st.x, st.z) + 0.6, back: 0 });
     }
   }
+  finds.jetwings = [{ x: AVIARY.secret.x, z: AVIARY.secret.z, y: groundAt(AVIARY.secret.x, AVIARY.secret.z) + 0.2, back: 0 }];
   finds.oviEgg = OVI_NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
   // Old crates in the ruins, and the training whistle on the ranger's desk
@@ -452,6 +453,7 @@ const FIND_LOOKS = {
   diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
   oviEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ad0e8, each: 1, size: 0.8 },
   wire: { shape: new THREE.TorusGeometry(0.22, 0.07, 6, 12), colour: 0xff6a2a, each: 1, glow: 0x3a1000 },
+  jetwings: { shape: new THREE.BoxGeometry(0.8, 0.08, 0.3), colour: 0xc8d0d8, each: 1 },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
   ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
   frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
@@ -2901,6 +2903,7 @@ function updateCritters(dt, wall, dark, storm) {
 
 
 // ===== Lost Park: the Great Aviary and the Mosasaur Stadium =====
+let jetGlint = null;
 // The Great Aviary: a geodesic dome of steel struts and glass, with a big crack high up on one side
 const aviary = (function () {
   const R = AVIARY.r, H = AVIARY.high, y0 = groundAt(AVIARY.x, AVIARY.z);
@@ -2985,13 +2988,20 @@ const aviary = (function () {
   g.add(door);
   // Tall rock perches with pterosaur nests on top, inside the dome
   const rock = paint(0x8a8478), twig = paint(0x8a6a3a);
-  for (let n = 0; n < 7; n++) {
-    const a = n * 0.9 + 0.4, far = 8 + (n % 3) * 7, high = 9 + (n * 7) % 14;
-    const x = Math.cos(a) * far, z = Math.sin(a) * far;
-    if (Math.hypot(x + AVIARY.x - AVIARY.pond.x, z + AVIARY.z - AVIARY.pond.z) < 11) continue;
-    piece(g, new THREE.CylinderGeometry(1.4, 2.6, high, 7), rock, x, high / 2, z);
-    piece(g, new THREE.CylinderGeometry(1.8, 1.2, 0.5, 8), twig, x, high + 0.2, z);
+  for (const p of AVIARY.perches) {
+    const x = p.x - AVIARY.x, z = p.z - AVIARY.z;
+    piece(g, new THREE.CylinderGeometry(1.4, 2.6, p.high, 7), rock, x, p.high / 2, z);
+    piece(g, new THREE.CylinderGeometry(1.8, 1.2, 0.5, 8), twig, x, p.high + 0.2, z);
   }
+  // A dark little gap at the bottom of one perch (the Jet wings are hidden in there...)
+  const s = AVIARY.secret, back = 0.55;
+  const hole = ball(g, paint(0x1a1612), 0.3, 0.42, 0.7, s.x - AVIARY.x - Math.cos(s.turn) * back, 0.3, s.z - AVIARY.z - Math.sin(s.turn) * back);
+  hole.rotation.y = -s.turn;
+  // ...and every now and then, something in there glints (game.js makes it flash)
+  jetGlint = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowDot, color: 0xffffff, transparent: true, depthWrite: false }));
+  jetGlint.position.set(s.x - AVIARY.x, 0.35, s.z - AVIARY.z);
+  jetGlint.scale.setScalar(0.7);
+  g.add(jetGlint);
   // Bits of broken glass on the ground under the crack
   const shard = paint(0xc8ecff);
   for (let n = 0; n < 30; n++) {

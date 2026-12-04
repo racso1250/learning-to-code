@@ -147,6 +147,31 @@ const AVIARY = Object.assign(parkSpot(340, 40), { r: 36, high: 48, name: "The Gr
 AVIARY.door = Math.atan2(parkSpot(285, 0).z - AVIARY.z, parkSpot(285, 0).x - AVIARY.x);     // (the doors face the monorail station)
 AVIARY.crack = AVIARY.door + 2.3;                                                          // (the crack is round the side)
 AVIARY.pond = { x: AVIARY.x + Math.cos(AVIARY.door + Math.PI) * 14, z: AVIARY.z + Math.sin(AVIARY.door + Math.PI) * 14 };
+// The tall rock perches inside the aviary (where the pterosaurs nest)
+AVIARY.perches = [];
+for (let n = 0; n < 7; n++) {
+  const a = n * 0.9 + 0.4, far = 8 + (n % 3) * 7, high = 9 + (n * 7) % 14;
+  const x = AVIARY.x + Math.cos(a) * far, z = AVIARY.z + Math.sin(a) * far;
+  if (Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z) < 11) continue;
+  AVIARY.perches.push({ x: x, z: z, high: high });
+}
+// The Jet wings are hidden in a little gap at the bottom of the perch furthest from the doors,
+// on the side facing the glass, where hardly anyone would ever look
+AVIARY.secret = (function () {
+  const door = { x: AVIARY.x + Math.cos(AVIARY.door) * AVIARY.r, z: AVIARY.z + Math.sin(AVIARY.door) * AVIARY.r };
+  let best = AVIARY.perches[0];
+  for (const p of AVIARY.perches) if (Math.hypot(p.x - door.x, p.z - door.z) > Math.hypot(best.x - door.x, best.z - door.z)) best = p;
+  const out = Math.atan2(best.z - AVIARY.z, best.x - AVIARY.x);
+  return { x: best.x + Math.cos(out) * 2.75, z: best.z + Math.sin(out) * 2.75, turn: out };
+})();
+// The Jet wings: each upgrade lets you fly for longer. (But no jet wings can fly for ever!)
+const WINGS = [
+  { secs: 8 },
+  { secs: 13, needs: { scrap: 6, wire: 3, feather: 6 } },
+  { secs: 19, needs: { scrap: 10, wire: 5, feather: 10, ice: 3 } },
+  { secs: 27, needs: { scrap: 14, wire: 7, obsidian: 4, sandstone: 4 } },
+  { secs: 36, needs: { scrap: 18, wire: 9, obsidian: 6, rope: 4 } },
+];
 // The Mosasaur Stadium: a deep lagoon with stands of seats all round it, where a giant mosasaur swims
 const STADIUM = Object.assign(parkSpot(345, -50), { rx: 30, rz: 18, name: "Mosasaur Stadium" });
 // How far out from the middle of the stadium a spot is: below 1 is the lagoon, then the walkway, then the stands
@@ -511,6 +536,7 @@ const ITEMS = {
   brachEgg: { name: "Brachiosaurus egg" },
   oviEgg: { name: "Oviraptor egg" },
   wire: { name: "Electrical wire" },
+  jetwings: { name: "Jet wings" },
   stegEgg: { name: "Stegosaurus egg" },
   diloEgg: { name: "Dilophosaurus egg" },
   // Things from the new lands
@@ -557,6 +583,7 @@ const FINDS = {
   stegEgg: { count: 1, back: 500, gives: 1, word: "Take the Stegosaurus egg" },
   diloEgg: { count: 1, back: 500, gives: 1, word: "Take the Dilophosaurus egg" },
   wire: { count: 9, back: 400, gives: 1, word: "Pull out some electrical wire" },
+  jetwings: { count: 1, back: 99999, gives: 1, word: "Something shiny is wedged in the rock... pull it out!" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
   feather: { count: 30, back: 300, gives: 1, word: "Pick up the feather" },
   ice: { count: 18, back: 400, gives: 1, word: "Chip off an ice crystal" },

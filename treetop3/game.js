@@ -38,6 +38,9 @@ function freshState() {
     feastDay: 0,             // the last day you had a royal feast
     monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
     zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
+    wings: 0,                // your Jet wings: 0 = you haven't found them, then level 1 to 5
+    jetFuel: 0,              // how many seconds of flying are left in their tanks
+    logs: [],                // trees knocked flat by stampedes, lying on the ground: { x, z, dir, r, high, wide }
     mono: "broken",          // the old monorail: broken, or fixed
     monoAt: 1,               // which station its car is at (0 = West, 1 = Middle, 2 = East)
     monkeyStay: {},          // monkey friends you told to wait: { id: { x, z } }
@@ -355,6 +358,8 @@ function landLets(x, z, quiet) {
 function moveMe(dt) {
   me.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
   me.pitch = clamp(me.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.3, 1.3);
+  if (!me.fly && state.wings) state.jetFuel = Math.min(wingsSecs(), (state.jetFuel || 0) + dt * 0.5);     // (Jet wings refuel on the ground)
+  if (me.fly) return flyMe(dt);
   if (me.driving) return driveJeep(dt);
   const ahead = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
@@ -788,6 +793,13 @@ function take(type, find) {
   drawFinds(type, state.time);
   soundPick();
   say(ITEMS[type].name + " +" + rule.gives, 1.5);
+  if (type === "jetwings") {
+    state.wings = 1;
+    state.jetFuel = wingsSecs();
+    sound(playJingle);
+    showCard("You reach into the dark gap at the bottom of the rock... and pull out a pair of shiny metal wings with little jet engines on them!\n\nThere's a faded label: \"LOST PARK FLIGHT TEST. PROTOTYPE JET WINGS. DO NOT FLY OVER THE MOSASAUR.\"\n\nYou've found the JET WINGS! Press V to switch them on, hold Space to fly up and C to come down. They only have enough fuel for " + wingsSecs() + " seconds, but they fill up again while you're on the ground (watch the Jets bar). Upgrade them at your workbench to fly for longer.", save);
+    return;
+  }
   if (type === "oviEgg") {
     // The mothers saw that!
     let mums = 0;
@@ -1575,9 +1587,92 @@ function feedMosasaur() {
   sound(function () { playTone(0, 0.25, 520, 520, 0.08); playTone(0.3, 0.25, 660, 660, 0.08); playTone(0.6, 0.5, 880, 880, 0.08); });
   say("You hang the fish on the crane's hook. The water goes very still... then a HUGE shadow rises up from the deep...", 5);
 }
+// Which way round the stadium's oval a spot is (the opposite of stadiumSpot)
+function stadiumTurn(x, z) {
+  const dx = x - STADIUM.x, dz = z - STADIUM.z, a = PARK_ARM.a;
+  const u = dx * Math.cos(a) + dz * Math.sin(a), v = -dx * Math.sin(a) + dz * Math.cos(a);
+  return Math.atan2(v / STADIUM.rz, u / STADIUM.rx);
+}
+// Fly low over the lagoon with your Jet wings, and the mosasaur comes for YOU
+function mosasaurAttack(dt, m) {
+  const a = mosa.attack;
+  a.t += dt;
+  let x, y, z, yaw, pitch = 0;
+  if (a.t < 1.4) {
+    // It rushes along under the water to get right beneath you
+    if (me.fly && stadiumE(me.x, me.z) < 0.9) { a.tx = me.x; a.tz = me.z; }
+    const k = a.t / 1.4;
+    x = a.x0 + (a.tx - a.x0) * k;
+    z = a.z0 + (a.tz - a.z0) * k;
+    y = -3 - Math.sin(k * Math.PI) * 1.5;
+    yaw = Math.atan2(a.tx - a.x0, a.tz - a.z0);
+    a.yaw = yaw;
+    a.peak = clamp((me.fly ? me.flyH : 0) + 1, 5, 14);
+    m.jaw.rotation.x = 0;
+  } else {
+    // ...and LEAPS straight up at you with its jaws wide open
+    const k = Math.min(1, (a.t - 1.4) / 1.8);
+    x = a.tx + Math.sin(a.yaw) * k * 3;
+    z = a.tz + Math.cos(a.yaw) * k * 3;
+    y = -5 + Math.sin(k * Math.PI) * (a.peak + 2);
+    yaw = a.yaw;
+    pitch = -Math.cos(k * Math.PI) * 1.25;
+    m.jaw.rotation.x = k < 0.44 ? 0.8 : k < 0.52 ? 0.8 - (k - 0.44) * 10 : 0;
+    if (!a.left && y > 0.5) { a.left = true; splash(x, z, 30); sound(function () { playNoise(0, 1.2, 2500, 200, 0.5); }); }
+    if (!a.bit && k >= 0.5) {
+      a.bit = true;
+      sound(function () { playNoise(0, 0.2, 1800, 300, 0.5); playTone(0, 0.2, 200, 80, 0.12); });
+      const headY = y + 6;
+      const caught = me.fly && Math.hypot(me.x - x, me.z - z) < 7 && Math.abs(me.flyH + 1 - headY) < 5;
+      if (caught) {
+        // Knocked out of the sky! You splash down at the edge of the lagoon.
+        const turn = stadiumTurn(me.x, me.z);
+        splash(me.x, me.z, 40);
+        const edge = stadiumSpot(turn, 1.07);
+        me.fly = false;
+        me.jets = false;
+        me.x = edge.x;
+        me.z = edge.z;
+        state.jetFuel = 0;
+        lastHurt = -9;
+        hurt(22, null, "");
+        shake = 1;
+        say("CHOMP!!! The mosasaur bursts out of the water and snaps at your feet! It knocks you right out of the sky... you land with a SPLASH at the edge of the lagoon, dripping wet. (Your Jet wings are full of water: they need to refuel.) Now you know why the label said DON'T!", 9);
+      } else {
+        say("CHOMP! The mosasaur's giant jaws snap shut just below you! Phew... that was close. Fly HIGHER!", 5);
+      }
+    }
+    if (!a.splashed && k > 0.88) {
+      a.splashed = true;
+      splash(x, z, 60);
+      sound(function () { playNoise(0, 2, 1800, 80, 0.8); });
+    }
+    if (k >= 1) {
+      mosa.attack = null;
+      mosa.coolUntil = state.time + 8;
+      m.jaw.rotation.x = 0;
+    }
+  }
+  return { x: x, y: y, z: z, yaw: yaw, pitch: pitch };
+}
 function updateMosasaur(dt) {
   const m = mosasaur;
   let x, y, z, yaw, pitch = 0;
+  // Something tasty is flying low over the lagoon...
+  if (!mosa.attack && !mosa.jump && me.fly && stadiumE(me.x, me.z) < 0.92 && me.flyH < 14 && state.time > (mosa.coolUntil || 0)) {
+    const at = mosasaur.group.position;
+    mosa.attack = { t: 0, x0: at.x, z0: at.z, tx: me.x, tz: me.z };
+    sound(function () { playTone(0, 1.2, 80, 60, 0.12); });
+    say("Uh oh... a GIANT shadow is rising up out of the deep, right under you...", 3);
+  }
+  if (mosa.attack) {
+    const p = mosasaurAttack(dt, m);
+    m.group.position.set(p.x, p.y, p.z);
+    m.group.rotation.set(p.pitch, p.yaw, 0, "YXZ");
+    m.tail.rotation.y = Math.sin(wall * 4) * 0.4;
+    if (!mosa.attack) mosa.turn = stadiumTurn(p.x, p.z);
+    return;
+  }
   if (!mosa.jump) {
     // Swimming round the lagoon, sometimes coming up so its back breaks the surface
     mosa.turn += dt * 0.13;
@@ -1717,6 +1812,115 @@ function aviaryWall(x, z) {
   let turn = Math.atan2(z - AVIARY.z, x - AVIARY.x) - AVIARY.door;
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
   return Math.abs(turn) > 4 / AVIARY.r;
+}
+
+
+// ===== Jet wings =====
+// Hidden deep in the Great Aviary. Press V to switch the jets on, hold Space to go up and C to go
+// down. They use up fuel as you fly, and fill up again while you're on the ground. Upgrade them at
+// your workbench to fly for longer... but you can never fly for ever!
+let jetSoundAt = 0;
+function wingsSecs() {
+  return state.wings ? WINGS[state.wings - 1].secs : 0;
+}
+function toggleJets() {
+  if (!state.wings) return say("You have no way to fly... yet. (Some say there's something hidden in the Great Aviary.)", 4);
+  if (me.driving || me.riding !== null || me.zip || me.train) return say("You can't fly from here!", 2);
+  if (!me.fly) {
+    if (state.jetFuel < 1) return say("Your Jet wings are out of fuel. They fill up again while you're on the ground.", 3);
+    // Take off! (From the ground, or straight up off your treehouse.)
+    me.fly = true;
+    me.jets = true;
+    me.flyH = me.y - 1.7 + 0.3;
+    me.up = false; me.grand = false; me.high = false; me.tower = false;
+    zoom = false;
+    sound(function () { playNoise(0, 0.8, 3000, 900, 0.25); playTone(0, 0.6, 200, 600, 0.05); });
+    say("WHOOSH! The Jet wings roar into life! Hold Space to go up, C to go down, and V to switch them off.", 5);
+  } else if (me.jets) {
+    me.jets = false;
+    sound(function () { playTone(0, 0.4, 500, 150, 0.05); });
+  } else if (state.jetFuel >= 0.5) {
+    me.jets = true;
+    sound(function () { playNoise(0, 0.5, 3000, 900, 0.2); });
+  }
+}
+// Is a spot inside the Great Aviary's dome? (You can't fly through the glass... except through the crack!)
+function inDome(x, z, h) {
+  const d = Math.hypot(x - AVIARY.x, z - AVIARY.z);
+  if (d >= AVIARY.r) return false;
+  return h < groundAt(AVIARY.x, AVIARY.z) + AVIARY.high * Math.sqrt(1 - (d / AVIARY.r) * (d / AVIARY.r));
+}
+function domeLets(x0, z0, x1, z1, h) {
+  if (inDome(x0, z0, h) === inDome(x1, z1, h)) return true;
+  const turn = Math.atan2(z1 - AVIARY.z, x1 - AVIARY.x);
+  const nearCrack = Math.abs(Math.atan2(Math.sin(turn - AVIARY.crack), Math.cos(turn - AVIARY.crack))) < 0.3 && h > groundAt(AVIARY.x, AVIARY.z) + AVIARY.high * 0.5;
+  const nearDoor = Math.abs(Math.atan2(Math.sin(turn - AVIARY.door), Math.cos(turn - AVIARY.door))) < 0.11 && h < groundAt(AVIARY.x, AVIARY.z) + 8;
+  return nearCrack || nearDoor;
+}
+function flyMe(dt) {
+  const ahead = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
+  const climb = (keys.Space ? 1 : 0) - (keys.KeyC || keys.ControlLeft ? 1 : 0);
+  me.moving = !!(ahead || side);
+  me.sneak = false;
+  me.running = false;
+  if (me.jets && state.jetFuel <= 0) {
+    me.jets = false;
+    sound(function () { playTone(0, 0.6, 400, 100, 0.06); playNoise(0, 0.4, 800, 200, 0.1); });
+    say("Splutter... cough... your Jet wings are out of fuel! You float gently down.", 4);
+  }
+  if (me.jets) {
+    state.jetFuel = Math.max(0, state.jetFuel - dt);
+    if (wall > jetSoundAt) { jetSoundAt = wall + 0.3; sound(function () { playNoise(0, 0.35, 2600, 1800, 0.05); }); }
+  }
+  // Moving along
+  if (me.moving) {
+    const speed = (me.jets ? ((keys.ShiftLeft || keys.ShiftRight) ? 17 : 11) : 5) * dt;
+    const long = Math.hypot(ahead, side);
+    const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed;
+    const z = me.z + (-Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side) / long * speed;
+    const low = me.flyH - groundAt(x, z) < 3;
+    const ok = function (nx, nz) { return landLets(nx, nz) && domeLets(me.x, me.z, nx, nz, me.flyH) && (!low || groundFree(nx, nz)); };
+    if (ok(x, me.z)) me.x = x;
+    if (ok(me.x, z)) me.z = z;
+  }
+  // Up and down: the jets hover you in the air; with them off you float down
+  const ground = Math.max(groundAt(me.x, me.z), groundAt(me.x, me.z) < -1.5 ? 0.6 : -0.5);
+  const top = Math.max(ground, 0) + 70;
+  const before = me.flyH;
+  if (me.jets) me.flyH += climb * 8 * dt;
+  else me.flyH -= 3 * dt;
+  me.flyH = clamp(me.flyH, ground, top);
+  if (!domeLets(me.x, me.z, me.x, me.z, me.flyH) || inDome(me.x, me.z, before) !== inDome(me.x, me.z, me.flyH) && !domeLets(me.x, me.z, me.x + 0.01, me.z, me.flyH)) me.flyH = before;
+  // Landing
+  if (me.flyH <= ground + 0.02 && (climb <= 0 || !me.jets) && groundAt(me.x, me.z) > -1.5) {
+    me.fly = false;
+    me.jets = false;
+    sound(function () { playNoise(0, 0.25, 600, 150, 0.15); });
+  }
+  me.y = me.flyH + 1.7;
+}
+// Upgrading the Jet wings at the workbench
+function wingsBench() {
+  if (!state.wings) return "";
+  let html = '<h3 class="bench-title">Your Jet wings: level ' + state.wings + " of " + WINGS.length + " (you can fly for " + wingsSecs() + " seconds)</h3>";
+  const next = WINGS[state.wings];
+  if (!next) return html + "<p>Your Jet wings are fully upgraded! But even the best jet wings in the world can't fly for ever.</p>";
+  const needs = Object.keys(next.needs).map(function (type) {
+    return '<span class="' + (state.bag[type] >= next.needs[type] ? "got" : "need") + '">' + ITEMS[type].name + " " + next.needs[type] + "</span>";
+  }).join(", ");
+  return html + '<button data-wings="1"' + (canPay(next.needs) ? "" : " disabled") + "><b>Upgrade to level " + (state.wings + 1) + "</b><br>Bigger fuel tanks: fly for " + next.secs + " seconds.<br>Needs: " + needs + "</button>";
+}
+function upgradeWings() {
+  const next = WINGS[state.wings];
+  if (!next || !canPay(next.needs)) return soundNo();
+  for (const type in next.needs) state.bag[type] -= next.needs[type];
+  state.wings++;
+  state.jetFuel = wingsSecs();
+  sound(playJingle);
+  say("You fit bigger fuel tanks to your Jet wings. Now you can fly for " + wingsSecs() + " seconds!", 5);
+  drawMake();
+  save();
 }
 
 // ===== Monkeys that stay =====
@@ -2146,6 +2350,11 @@ function findNear() {
   // The radio tower, and Builder Bea
   offer(gap(me, RADIO_SET), 1.8, state.radio === "broken" ? "The old radio (it's broken)" : state.radio === "fixed" ? "Use the radio" : "The radio (you called Builder Bea)", useRadio);
   if (beaModels) offer(gap(me, beaSpot()), 2.2, "Talk to Builder Bea", talkToBea);
+  // Logs from trees that stampedes knocked over
+  state.logs.forEach(function (log, n) {
+    const end = { x: log.x + Math.cos(log.dir) * log.high * 0.5, z: log.z + Math.sin(log.dir) * log.high * 0.5 };
+    offer(Math.min(gap(me, log), gap(me, end)), 2.5, "Chop up the fallen tree (wood +3)", function () { chopLog(n); });
+  });
   // Feeding the mosasaur
   const feedAt = stadiumSpot(STADIUM.feedTurn, 1.05);
   offer(gap(me, feedAt), 3, state.bag.fish ? "Feed the mosasaur a fish (you have " + state.bag.fish + ")" : "Feed the mosasaur (you need a fish)", feedMosasaur);
@@ -2531,6 +2740,7 @@ function drawFlares() {
 // ===== 7. Making things at your workbench =====
 function drawMake() {
   let html = festiveBench();         // this month's celebration decorations come first (see extras.js)
+  html += wingsBench();              // and upgrades for your Jet wings, once you've found them
   let decorTitle = false;
   for (const id in MAKES) {
     const item = MAKES[id];
@@ -2856,6 +3066,7 @@ function drawStorm(dt, wall) {
   if (storm > 0.5 && wall > nextFlash) {
     nextFlash = wall + 3 + Math.random() * 6;
     stormFlash = 0.8;
+    if (mode === "play" && Math.random() < 0.3 && startStampede()) return storm;     // (this flash scared a herd!)
     const a = Math.random() * Math.PI * 2, far = 90 + Math.random() * 120;
     const bx = camera.position.x + Math.cos(a) * far, bz = camera.position.z + Math.sin(a) * far;
     addBolt(bx, groundAt(bx, bz), bz, 2.2);
@@ -2883,6 +3094,93 @@ function drawStorm(dt, wall) {
     }
   }
   return storm;
+}
+
+
+// ----- Stampedes! -----
+// A crack of thunder can scare a herd of plant-eaters into a STAMPEDE: they run flat out in a big
+// crowd, knocking you flying if you're in the way, and the big ones flatten trees as they go.
+// A flattened tree lies on the ground as a log: chop it up for wood.
+const logModels = [];
+let treeSaidAt = -99;
+function startStampede() {
+  const s = state.storm;
+  if (!s || (s.stampedes || 0) >= 2) return false;
+  // The nearest herd of plant-eaters to you
+  const herds = new Map();
+  for (const d of dinos) {
+    if (d.isPet || d.stampede || !["shy", "grumpy", "calm"].includes(d.herd.act) || gap(d, me) > 150) continue;
+    const h = herds.get(d.herd) || { list: [], x: 0, z: 0 };
+    h.list.push(d);
+    herds.set(d.herd, h);
+  }
+  let best = null, bestGap = Infinity;
+  herds.forEach(function (h) {
+    h.x = h.list.reduce(function (t, d) { return t + d.x; }, 0) / h.list.length;
+    h.z = h.list.reduce(function (t, d) { return t + d.z; }, 0) / h.list.length;
+    const g = gap(h, me);
+    if (h.list.length >= 2 && g < bestGap) { bestGap = g; best = h; }
+  });
+  if (!best) return false;
+  // Lightning strikes just behind them, and they run (towards you!)
+  const dir = bestGap > 15 ? Math.atan2(me.z - best.z, me.x - best.x) + (Math.random() - 0.5) * 0.4 : Math.random() * Math.PI * 2;
+  const bx = best.x - Math.cos(dir) * 25, bz = best.z - Math.sin(dir) * 25;
+  addBolt(bx, groundAt(bx, bz), bz, 2.2);
+  stormFlash = 0.9;
+  for (const d of best.list) {
+    d.stampede = { dir: dir + (Math.random() - 0.5) * 0.25, until: state.time + 12 + Math.random() * 4, felled: 0 };
+    d.mood = "roam";
+    d.goal = null;
+    d.wait = 0;
+    d.sleepUntil = 0;
+  }
+  s.stampedes = (s.stampedes || 0) + 1;
+  const name = SPECIES[best.list[0].kind].name;
+  const wait = bestGap / 140;
+  sound(function () { playNoise(wait * 0.3, 2.4, 1600, 40, 0.7); playNoise(0.6, 11, 160, 50, 0.4); });
+  say("CRACK! The lightning spooks the " + name + " herd... STAMPEDE!!! They're thundering this way! Get out of the way, or climb up high!", 7);
+  return true;
+}
+// A stampeding dinosaur knocks a tree flat
+function fellTree(tree, dir, d) {
+  tree.gone = true;
+  state.chopped.push(tree.slot);
+  drawTree(tree);
+  const log = { x: tree.x, z: tree.z, dir: dir, r: tree.r, high: tree.high, wide: tree.wide };
+  state.logs.push(log);
+  logModels.push(makeLogModel(log));
+  const far = gap(me, tree);
+  if (far < 120) sound(function () { playNoise(far / 300, 0.8, 900, 60, 0.6); playNoise(far / 300 + 0.3, 0.6, 300, 50, 0.4); });
+  if (far < 90 && state.time - treeSaidAt > 6) {
+    treeSaidAt = state.time;
+    say("CRASH! A stampeding " + SPECIES[d.kind].name + " smashes right through a tree and knocks it flat! (Chop up the log for wood.)", 5);
+  }
+}
+function makeLogModel(log) {
+  const g = new THREE.Group();
+  g.position.set(log.x, groundAt(log.x, log.z), log.z);
+  g.rotation.y = -log.dir;                     // (so it lies the way the dinosaurs were running)
+  const trunk = piece(g, new THREE.CylinderGeometry(log.r * 0.75, log.r, log.high, 7), paint(0x5a3a22), log.high / 2, log.r, 0);
+  trunk.rotation.z = -Math.PI / 2;
+  ball(g, paint(0x3a7a32), log.wide * 0.8, log.wide * 0.45, log.wide * 0.8, log.high + log.wide * 0.4, log.wide * 0.35, 0);
+  ball(g, paint(0x4a8a3a), log.wide * 0.55, log.wide * 0.35, log.wide * 0.6, log.high * 0.75, log.wide * 0.3, log.wide * 0.3);
+  shade(g);
+  scene.add(g);
+  return g;
+}
+function chopLog(n) {
+  scene.remove(logModels[n]);
+  logModels.splice(n, 1);
+  state.logs.splice(n, 1);
+  give("wood", 3);
+  soundChop();
+  sound(function () { playNoise(0.15, 0.1, 900, 300, 0.25); playNoise(0.3, 0.1, 900, 300, 0.25); });
+  say("You chop the fallen tree into logs. Wood +3", 2);
+}
+function rebuildLogs() {
+  for (const g of logModels) scene.remove(g);
+  logModels.length = 0;
+  for (const log of state.logs) logModels.push(makeLogModel(log));
 }
 
 // When lightning has broken a building, its things don't work until Bea fixes it
@@ -3277,6 +3575,8 @@ function drawHud() {
   el("health-fill").style.width = Math.max(0, state.health) + "%";
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
+  el("jet-bar").hidden = el("jet-label").hidden = !state.wings;
+  if (state.wings) el("jet-fill").style.width = (state.jetFuel || 0) / wingsSecs() * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
   setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
   let bag = "";
@@ -3396,6 +3696,7 @@ function draw(dt) {
   for (const spark of monoSparks) spark.visible = Math.sin(wall * 23 + spark.id) > 0.55;
   updateCritters(dt, wall, dark, storm);
   updateAviaryFlyers(dt);
+  if (jetGlint) jetGlint.visible = !state.wings && Math.sin(wall * 1.7) > 0.97;
   drawSplashes(dt);
   fallWater.offset.y += dt * 1.2;
   for (const cap of glowcaps) cap.material.emissiveIntensity = 0.1 + dark * 0.7;
@@ -3576,6 +3877,8 @@ function begin(saved) {
   flares.length = 0;
   makeDinos();
   addPets();
+  if (!Array.isArray(state.logs)) state.logs = [];
+  rebuildLogs();
   makeFlyers();
   rebuildHome();
   goHome();
@@ -3662,7 +3965,9 @@ window.addEventListener("keydown", function (e) {
   }
   if (mode !== "play") return;
   if (e.code === "KeyE" && near) near.act();
+  else if (e.code === "Space" && me.fly) return;          // (Space makes you go up when you're flying)
   else if (e.code === "Space" || e.code === "KeyJ") jab();
+  else if (e.code === "KeyV") toggleJets();
   else if (e.code === "KeyF") throwSpear();
   else if (e.code === "KeyQ") eat();
   else if (e.code === "KeyH") blowHorn();
@@ -3727,6 +4032,7 @@ el("make-list").addEventListener("click", function (e) {
   const button = e.target.closest("button");
   if (button && !button.disabled) {
     if (button.dataset.festive) makeFestive();
+    else if (button.dataset.wings) upgradeWings();
     else make(button.dataset.make);
   }
 });
@@ -3792,7 +4098,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

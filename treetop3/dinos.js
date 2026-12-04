@@ -88,6 +88,31 @@ function roam(d, dt) {
   }
 }
 
+// A stampeding dinosaur runs flat out, straight ahead, and anything in its way gets flattened
+function stampede(d, dt) {
+  const st = d.stampede, size = SPECIES[d.kind].size;
+  const x0 = d.x, z0 = d.z;
+  stepTo(d, d.x + Math.cos(st.dir) * 12, d.z + Math.sin(st.dir) * 12, d.herd.run * 1.25 + 2, dt);
+  if (Math.hypot(d.x - x0, d.z - z0) < 0.001) st.dir += 0.6 + Math.random();      // (water or a wall in the way: it swerves)
+  const far = gap(d, me);
+  if (!me.up && !me.out && far < size * 0.3 + 1.4 && state.time > (d.trampleAt || 0)) {
+    d.trampleAt = state.time + 1.5;
+    hurt(12, d, "A stampeding " + SPECIES[d.kind].name + " knocks you flying! Get out of the way!");
+    shake = 0.8;
+  }
+  if (!me.up && far < 50) shake = Math.max(shake, 0.22 * (1 - far / 50));        // the ground shakes!
+  // The big ones flatten trees (but never the ones round your home)
+  if (size >= 7 && st.felled < (size > 15 ? 3 : 1)) {
+    for (const tree of treesNear(d.x, d.z)) {
+      if (Math.hypot(tree.x - d.x, tree.z - d.z) < tree.r + size * 0.12 + 0.6 && gap(tree, HOME) > 32) {
+        fellTree(tree, st.dir, d);
+        st.felled++;
+        break;
+      }
+    }
+  }
+}
+
 // The Oviraptor mothers in the pen walk from nest to nest, and sit on their eggs for a while
 function sitOnNests(d, dt) {
   if (d.wait > 0) {
@@ -152,6 +177,17 @@ function updateDinos(dt) {
       updatePet(d, dt);
       continue;
     }
+    if (d.stampede) {
+      // Spooked by the thunder: STAMPEDE!
+      if (state.time > d.stampede.until) {
+        d.stampede = null;
+        d.goal = null;
+        d.wait = 2;
+      } else {
+        stampede(d, dt);
+        continue;
+      }
+    }
     if (d.stun > 0) {
       d.stun -= dt;
       continue;
@@ -179,7 +215,7 @@ function updateDinos(dt) {
       stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.run, dt);
       continue;
     }
-    const reach = !me.up && !me.out;                    // can it get at you at all?
+    const reach = !me.up && !me.out && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
     // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
     const lure = flareNear(d, act === "hunter" ? 55 : 14);
     if (lure && act === "hunter") {

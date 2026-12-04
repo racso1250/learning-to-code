@@ -121,6 +121,7 @@ a {
 #health-fill { background: #ff6a5a; }
 #food-fill { background: #ffb84a; }
 #run-fill { background: #8ff3ff; }
+#jet-fill { background: linear-gradient(90deg, #ff6a2a, #ffd23a); }
 
 #clock,
 #keys-line,
