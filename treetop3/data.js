@@ -211,6 +211,7 @@ function visitorSpot(ax, az) {
   BLOCKS.push({ x0: ZOO.x + h - t, z0: ZOO.z + 1.5, x1: ZOO.x + h + t, z1: ZOO.z + h });
 })();
 
+
 // ----- Under the sea (you need the Turbo fins to get there) -----
 const AIR_SECS = 20;         // how long you can hold your breath with the Turbo fins on
 const REEF = { x: Math.cos(1.4) * 212, z: Math.sin(1.4) * 212, r: 20, name: "Rainbow Reef" };
@@ -514,6 +515,8 @@ const ROWS = [
   ["petsteg", "your Stegosaurus", "G", 4.8, 0xd8a83a, 0xf8e8b8, 0xd8442e, "plates thagomizer"],
   ["petdilo", "your Dilophosaurus", "T", 3.2, 0x4ac8a8, 0xd8f0e0, 0xff5a8a, "crest2"],
   ["petovi", "your Oviraptor", "O", 1.8, 0xff8a3a, 0xfff0d8, 0x3a8ad8, "crest1 feathers"],
+  // The hybrid: part T. rex, part Triceratops, part Velociraptor. There's only one in the world.
+  ["pettitan", "your Titan Rex", "T", 9, 0x3a2a4a, 0xb8a8c8, 0xe8301a, "browhorns devilhorns ridge feathers redeyes"],
   // More hunters
   ["allo", "Allosaurus", "T", 9.5, 0xa8784a, 0xe8d0a8, 0xc8402a, "browhorns ridge"],
   ["carno", "Carnotaurus", "T", 8, 0xb8402e, 0xe8c8a0, 0x3a1a1a, "devilhorns"],
@@ -538,7 +541,7 @@ const ROWS = [
 const BIG = 1;
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -607,6 +610,9 @@ const ITEMS = {
   shell: { name: "Seashells" },
   ferrychest: { name: "Treasure" },
   crystal: { name: "Glow crystal" },
+  keycard: { name: "Lab keycard" },
+  titanEgg: { name: "Titan Rex egg" },
+  supply: { name: "Supplies" },
   stegEgg: { name: "Stegosaurus egg" },
   diloEgg: { name: "Dilophosaurus egg" },
   // Things from the new lands
@@ -658,6 +664,9 @@ const FINDS = {
   shell: { count: 14, back: 500, gives: 1, word: "Pick up the seashell" },
   ferrychest: { count: 1, back: 99999, gives: 1, word: "Open the ferry's treasure chest" },
   crystal: { count: 4, back: 600, gives: 1, word: "Pick a glow crystal" },
+  keycard: { count: 1, back: 99999, gives: 1, word: "Take the keycard (it says HYBRID LAB)" },
+  titanEgg: { count: 1, back: 99999, gives: 1, word: "Take the glowing hybrid egg" },
+  supply: { count: 3, back: 600, gives: 1, word: "Open the supply crate" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
   feather: { count: 30, back: 300, gives: 1, word: "Pick up the feather" },
   ice: { count: 18, back: 400, gives: 1, word: "Chip off an ice crystal" },
@@ -730,10 +739,12 @@ const PET_KINDS = {
     power: "Its spiky tail whacks any Compsognathus, spitter or raptor that comes too close" },
   dilo: { name: "Dilophosaurus", egg: "diloEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Frilly", "Spitz", "Squirt", "Zippy"],
     power: "It spreads its frill and spits in the eyes of any hunter that chases you (except the T. rex), so it runs away" },
+  titan: { name: "Titan Rex", egg: "titanEgg", max: 1, eats: ["fish", "meal", "egg"], names: ["Titan", "Thunderclaw", "Goliath", "Doom"],
+    power: "It is the strongest dinosaur on the island! Its roar scares off EVERY hunter (even the wild T. rex), it charges at anything that comes for you, and you can ride it faster than anything" },
   ovi: { name: "Oviraptor", egg: "oviEgg", max: 2, eats: ["berry", "banana", "fish", "egg"], names: ["Omelette", "Squawk", "Nugget", "Pecky"],
     power: "It pecks about in the bushes and brings you berries and bananas" },
 };
-const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg", "oviEgg"];
+const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg", "oviEgg", "titanEgg"];
 function eggKind(egg) {
   return Object.keys(PET_KINDS).find(function (kind) { return PET_KINDS[kind].egg === egg; });
 }
@@ -946,3 +957,64 @@ function nearZipLine(x, z) {
   const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz)));
   return Math.hypot(x - ax - dx * t, z - az - dz * t) < 5;
 }
+
+
+// ===== The underground maintenance tunnels =====
+// Long ago the park's workers used secret tunnels deep under the island, to get about without
+// being eaten. They stretch right across the island: under the forest, the Desert, the Tundra,
+// the Volcano Lands and Lost Park. There are only four ways in, each hidden under a rusty hatch...
+const UNDER_Y = -40;          // how deep the tunnels are
+const TUNNEL_W = 3.2;         // how wide they are
+const UNDER_NODES = {
+  // The four secret hatches (each has a little room at the bottom of its ladder)
+  grove:   { x: GROVE.x + 4, z: GROVE.z + 5, r: 3, hatch: true, where: "under the giant mushrooms of Glowcap Grove" },
+  ranger:  { x: RUINS[0].x + 1, z: RUINS[0].z - 1.8, r: 3, hatch: true, where: "under the floor of the Old Ranger Station" },
+  visitor: Object.assign(visitorSpot(3.6, 0.6), { r: 3, hatch: true, where: "behind the skeleton in the Visitor Centre" }),
+  radio:   { x: RADIO.x + 4.5, z: RADIO.z + 4, r: 3, hatch: true, where: "behind the radio tower, at the top of Rex Ridge" },
+  // Crossings and rooms
+  hub:       { x: 20, z: -40, r: 9, name: "Central Hub" },
+  west:      { x: -60, z: 30, r: 4 },
+  north:     { x: -45, z: -110, r: 4 },
+  east:      { x: 95, z: -45, r: 4 },
+  south:     { x: 20, z: 125, r: 4 },
+  parkj:     Object.assign(parkSpot(255, 30), { r: 4 }),
+  control:   Object.assign(parkSpot(292, 45), { r: 7, name: "Control Room" }),
+  generator: { x: 300, z: 75, r: 9, name: "Generator Room" },
+  cold:      { x: -85, z: -300, r: 8, name: "Cold Storage" },
+  lab:       { x: -255, z: 165, r: 9, name: "Hybrid Lab" },
+};
+const UNDER_LINKS = [["grove", "hub"], ["grove", "west"], ["grove", "north"], ["north", "radio"], ["west", "ranger"], ["west", "lab"], ["hub", "east"],
+  ["east", "parkj"], ["parkj", "visitor"], ["parkj", "control"], ["east", "generator"], ["north", "cold"], ["hub", "south"], ["south", "ranger"]];
+// The Hybrid Lab's door is locked: you need the keycard from the Control Room
+const LAB_DOOR = (function () {
+  const lab = UNDER_NODES.lab, w = UNDER_NODES.west;
+  const a = Math.atan2(w.z - lab.z, w.x - lab.x);
+  return { x: lab.x + Math.cos(a) * (lab.r + 2.5), z: lab.z + Math.sin(a) * (lab.r + 2.5), turn: a };
+})();
+// How far a spot is from the middle of a tunnel (and how far along it)
+function tunnelGap(x, z, a, b) {
+  const dx = b.x - a.x, dz = b.z - a.z;
+  const t = clampN(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz), 0, 1);
+  return Math.hypot(x - a.x - dx * t, z - a.z - dz * t);
+}
+// Can you stand here, down in the tunnels?
+function underFree(x, z, labOpen) {
+  if (!labOpen && Math.hypot(x - LAB_DOOR.x, z - LAB_DOOR.z) < 1.8) return false;
+  for (const id in UNDER_NODES) {
+    const n = UNDER_NODES[id];
+    if (Math.hypot(x - n.x, z - n.z) < n.r - 0.5) return true;
+  }
+  for (const [a, b] of UNDER_LINKS) {
+    if (tunnelGap(x, z, UNDER_NODES[a], UNDER_NODES[b]) < TUNNEL_W / 2 - 0.45) return true;
+  }
+  return false;
+}
+// The name of where you are, down in the tunnels
+function underPlace(x, z) {
+  for (const id in UNDER_NODES) {
+    const n = UNDER_NODES[id];
+    if (n.name && Math.hypot(x - n.x, z - n.z) < n.r + 1) return n.name;
+  }
+  return "The maintenance tunnels";
+}
+

@@ -40,6 +40,8 @@ function freshState() {
     zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
     wings: 0,                // your Jet wings: 0 = you haven't found them, then level 1 to 5
     fins: false,             // have you found the Turbo fins?
+    hatches: {},             // the secret hatches into the tunnels you have found
+    labOpen: false,          // have you opened the Hybrid Lab's door?
     air: 20,                 // how many seconds of breath you have left underwater
     jetFuel: 0,              // how many seconds of flying are left in their tanks
     logs: [],                // trees knocked flat by stampedes, lying on the ground: { x, z, dir, r, high, wide }
@@ -373,17 +375,25 @@ function moveMe(dt) {
   me.running = me.moving && !me.sneak && !me.up && (keys.ShiftLeft || keys.ShiftRight) && me.stamina > 0.02;
   if (me.running) me.stamina = Math.max(0, me.stamina - dt / 9);
   else me.stamina = Math.min(1, me.stamina + dt / (me.moving ? 9 : 4));
-  const eyes = riding ? 3.7 : me.sneak ? 1.15 : 1.7;
+  const eyes = riding ? (state.pets[me.riding].kind === "titan" ? 5 : 3.7) : me.sneak ? 1.15 : 1.7;
   if (me.moving) zoom = false;
   if (me.moving) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
     if (me.swimming) speed = (keys.ShiftLeft || keys.ShiftRight) ? 8.5 : 4.5;          // (Turbo fins!)
     if (riding) speed = ((keys.ShiftLeft || keys.ShiftRight) ? 11 : 7) * (wet ? 0.6 : 1);     // (a Gallimimus is fast!)
+    if (riding && state.pets[me.riding].kind === "titan") speed = ((keys.ShiftLeft || keys.ShiftRight) ? 17 : 10) * (wet ? 0.6 : 1);     // (and the Titan Rex is FASTER)
     const long = Math.hypot(ahead, side);
     const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed * dt;
     const z = me.z + (-Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side) / long * speed * dt;
-    if (me.up) {
+    if (me.under) {
+      if (underFree(x, me.z, state.labOpen)) me.x = x;
+      if (underFree(me.x, z, state.labOpen)) me.z = z;
+      if (wall > stepAt) {
+        stepAt = wall + (me.running ? 0.3 : 0.5);
+        if (!me.sneak) sound(function () { playNoise(0, 0.08, 700, 300, 0.06); playNoise(0.12, 0.08, 500, 250, 0.025); });     // (echoey footsteps)
+      }
+    } else if (me.up) {
       const free = me.high ? lookoutFree : me.tower ? towerFree : me.grand ? grandFree : function (dx, dz) { return deckFree(dx, dz) || bridgeFree(dx, dz) || roomFree(dx, dz); };
       if (free(x - HOME.x, me.z - HOME.z)) me.x = x;
       if (free(me.x - HOME.x, z - HOME.z)) me.z = z;
@@ -414,6 +424,10 @@ function moveMe(dt) {
     }
   }
   // Deep water, with Turbo fins on: swimming!
+  if (me.under) {
+    me.y = UNDER_Y + eyes;
+    return;
+  }
   if (!me.up && state.fins && groundAt(me.x, me.z) < -1.4) {
     if (!me.swimming) { me.swimming = true; me.swimY = 0.3; }
     return swimMe(dt);
@@ -799,11 +813,14 @@ function take(type, find) {
     say("An old training whistle! Somebody once trained animals here. Build a Raptor training yard at your workbench.", 7);
     return;
   }
+  if (takeSeaThing(type, find) || takeUnderThing(type, find)) {
+    drawFinds(type, state.time);
+    return;
+  }
   give(type, rule.gives);
   drawFinds(type, state.time);
   soundPick();
   say(ITEMS[type].name + " +" + rule.gives, 1.5);
-  if (takeSeaThing(type, find)) return;
   if (type === "jetwings") {
     state.wings = 1;
     state.jetFuel = wingsSecs();
@@ -1973,7 +1990,7 @@ function takeSeaThing(type, find) {
     state.fins = true;
     state.air = AIR_SECS;
     sound(playJingle);
-    showCard("On a dusty shelf behind the gift shop counter is a pair of bright orange flippers, with little propellers on the back. The tag says: \"LOST PARK TURBO FINS. Swim with the dinosaurs!\"\\n\\nYou've found the TURBO FINS! Now you can swim in deep water. Hold C to dive down and Space to swim back up. Hold Shift for turbo speed. Watch your Air bar: you can only hold your breath for " + AIR_SECS + " seconds!\\n\\nThere are new places to explore under the sea: Rainbow Reef (off the south coast), the Glowing Grotto (off the west coast), and the Sunken Ferry (off the very tip of Lost Park). They're on your map now.", save);
+    showCard("On a dusty shelf behind the gift shop counter is a pair of bright orange flippers, with little propellers on the back. The tag says: \"LOST PARK TURBO FINS. Swim with the dinosaurs!\"\n\nYou've found the TURBO FINS! Now you can swim in deep water. Hold C to dive down and Space to swim back up. Hold Shift for turbo speed. Watch your Air bar: you can only hold your breath for " + AIR_SECS + " seconds!\n\nThere are new places to explore under the sea: Rainbow Reef (off the south coast), the Glowing Grotto (off the west coast), and the Sunken Ferry (off the very tip of Lost Park). They're on your map now.", save);
     return true;
   }
   if (type === "ferrychest") {
@@ -2126,6 +2143,115 @@ function drawSea(dt) {
     renderer.setClearColor(UNDER_FOG);
   }
   skyDome.visible = !under;
+}
+
+
+// ===== The underground maintenance tunnels =====
+const UNDER_FOG_COLOUR = new THREE.Color(0x14181c);
+const skyLightColour = skyLight.color.clone(), skyLightGround = skyLight.groundColor.clone();
+const underLamp = new THREE.PointLight(0xfff0d0, 0, 22);
+camera.add(underLamp);
+function climbDown(id) {
+  const n = UNDER_NODES[id];
+  const first = !Object.keys(state.hatches).length;
+  state.hatches[id] = true;
+  me.under = true;
+  me.up = false; me.grand = false; me.high = false; me.tower = false;
+  me.x = n.x;
+  me.z = n.z + n.r - 1.6;
+  me.yaw = 0;
+  zoom = false;
+  sound(function () { playNoise(0, 0.4, 600, 200, 0.2); for (let k = 0; k < 6; k++) playNoise(0.4 + k * 0.25, 0.06, 1200, 600, 0.08); });
+  if (first) {
+    showCard("You heave the rusty hatch open. Underneath, a metal ladder goes down, down, DOWN into the dark...\n\nAt the bottom, lamps flicker on. You're in a concrete tunnel with pipes along the walls. A faded sign says: \"LOST PARK MAINTENANCE TUNNELS. STAFF ONLY.\"\n\nThe park's workers used these tunnels to get all over the island without being eaten! They go under the forest, the Desert, the Tundra, the Volcano Lands and Lost Park. Nothing can get you down here. Look for the Central Hub: it has a map.", save);
+  } else say("You climb down the ladder into the tunnels.", 3);
+  save();
+}
+function climbUp(id) {
+  const n = UNDER_NODES[id];
+  me.under = false;
+  me.x = n.x + 1.2;
+  me.z = n.z + 0.6;
+  sound(function () { for (let k = 0; k < 6; k++) playNoise(k * 0.25, 0.06, 1200, 600, 0.08); playNoise(1.5, 0.4, 600, 200, 0.2); });
+  say("You climb all the way up the ladder and push open the hatch. Fresh air!", 3);
+  save();
+}
+// What E does down in the tunnels
+function underOffers(offer) {
+  for (const id in UNDER_NODES) {
+    const n = UNDER_NODES[id];
+    if (n.hatch) offer(gap(me, { x: n.x, z: n.z + n.r - 0.6 }), 1.8, "Climb up the ladder (it comes out " + n.where + ")", function () { climbUp(id); });
+  }
+  if (!state.labOpen) {
+    offer(gap(me, LAB_DOOR) - 1, 2, state.bag.keycard ? "Swipe the keycard" : "A heavy door: HYBRID LAB, KEYCARD ONLY", function () {
+      if (!state.bag.keycard) return say("The door won't budge. A sign says: HYBRID LAB. AUTHORISED STAFF ONLY. KEYCARD REQUIRED. (Maybe there's a keycard in the Control Room?)", 5);
+      state.labOpen = true;
+      sound(function () { playTone(0, 0.15, 880, 880, 0.08); playTone(0.2, 0.3, 1320, 1320, 0.08); playNoise(0.5, 1.2, 400, 150, 0.3); });
+      say("Beep beep! The light turns green, and the heavy door rumbles open...", 4);
+      save();
+    });
+  }
+  offer(gap(me, { x: UNDER_NODES.hub.x, z: UNDER_NODES.hub.z - UNDER_NODES.hub.r + 1.5 }), 2.5, "Look at the tunnel map", function () {
+    const found = Object.keys(state.hatches).length;
+    showCard("THE TUNNEL MAP\n\nThe tunnels go from here out to the Generator Room (under the Desert), Cold Storage (under the Tundra), the Control Room (under Lost Park), and somewhere under the Volcano Lands, marked in red: RESTRICTED.\n\nThere are four ladders up to the surface. You have found " + found + " of them. The others are still a secret!", function () {});
+  });
+  for (const type in finds) {
+    for (const find of finds[type]) {
+      if (!find.under || find.back > state.time) continue;
+      offer(gap(me, find), 2.2, FINDS[type].word, function () { take(type, find); });
+    }
+  }
+}
+// Taking things down in the tunnels
+function takeUnderThing(type, find) {
+  if (type === "keycard") {
+    give("keycard", 1);
+    sound(playJingle);
+    say("A plastic keycard with a red stripe. It says: HYBRID LAB. TITAN PROJECT. (The lab is somewhere under the Volcano Lands...)", 7);
+    return true;
+  }
+  if (type === "supply") {
+    give("scrap", 2);
+    give("rope", 1);
+    soundChop();
+    say("You prise open the frosty crate. Scrap metal +2, rope +1", 3);
+    return true;
+  }
+  if (type === "titanEgg") {
+    give("titanEgg", 1);
+    sound(function () { playTone(0, 1.5, 60, 120, 0.15); playJingle(); });
+    shake = 0.6;
+    showCard("You lift the glass lid of the incubator. Inside is an enormous egg, dark purple with glowing red speckles. It's warm... and something inside it is moving.\n\nA label on the incubator says: \"TITAN PROJECT. HYBRID: TYRANNOSAURUS x TRICERATOPS x VELOCIRAPTOR. ONLY ONE WAS EVER MADE. WARNING: EXTREMELY STRONG.\"\n\nYou have the TITAN REX EGG! Take it home and hatch it in a nest box. There will never be another one.", save);
+    return true;
+  }
+  return false;
+}
+// The underground look: dark, with lamps, and no sky
+function drawUnder(dt) {
+  under.door.visible = !state.labOpen;
+  for (const w of under.wheels) w.rotation.z += dt * 6;
+  under.labGlow.forEach(function (thing, n) {
+    if (thing.isLight) thing.intensity = 1 + Math.sin(wall * 3) * 0.3;
+    else thing.material.emissive.setHex(0x1a6a2a).multiplyScalar(0.8 + 0.4 * Math.sin(wall * 1.5 + n));
+  });
+  underLamp.intensity = me.under ? 0.9 : 0;
+  if (me.under) {
+    scene.fog.color.copy(UNDER_FOG_COLOUR);
+    scene.fog.near = 6;
+    scene.fog.far = 60;
+    renderer.setClearColor(UNDER_FOG_COLOUR);
+    skyDome.visible = false;
+    rain.visible = false;
+    butterflies.visible = fireflies.visible = false;
+    sunLight.intensity = 0;
+    skyLight.intensity = 0.55;
+    skyLight.color.setHex(0xfff4e0);
+    skyLight.groundColor.setHex(0x4a4a48);
+    if (Math.hypot(me.x - UNDER_NODES.generator.x, me.z - UNDER_NODES.generator.z) < 14 && Math.random() < dt * 2) sound(function () { playTone(0, 0.5, 60, 62, 0.04); });
+  } else {
+    skyLight.color.copy(skyLightColour);
+    skyLight.groundColor.copy(skyLightGround);
+  }
 }
 
 // ===== Monkeys that stay =====
@@ -2440,6 +2566,10 @@ function findNear() {
     offer(0, 1, "Get out of the jeep", getOutOfJeep);
     return best;
   }
+  if (me.under) {
+    underOffers(offer);
+    return best;
+  }
   if (me.riding !== null) {
     // Riding: E gets you off again
     const p = state.pets[me.riding];
@@ -2626,7 +2756,7 @@ function findNear() {
     if (d.isPet && state.locked) continue;
     // (Your hungry pets come first)
     if (d.isPet && petHungry(state.pets[d.pet])) offer(gap(me, d) - 2.6, 1.6, "Feed " + state.pets[d.pet].name, function () { feedPet(state.pets[d.pet]); });
-    else if (d.isPet && state.pets[d.pet].kind === "galli" && state.pets[d.pet].grow >= 1 && d.course === undefined) {
+    else if (d.isPet && (state.pets[d.pet].kind === "galli" || state.pets[d.pet].kind === "titan") && state.pets[d.pet].grow >= 1 && d.course === undefined) {
       offer(gap(me, d) - 2, 1.4, "Ride " + state.pets[d.pet].name, function () {
         me.riding = d.pet;
         me.x = d.x;
@@ -2640,9 +2770,16 @@ function findNear() {
     const post = yardPost();
     offer(gap(me, { x: HOME.x + post.x, z: HOME.z + post.z }) - 0.5, 1.6, "Train your raptor (it costs a treat)", trainRaptor);
   }
+  // The secret hatches into the tunnels (you have to be standing right on one to notice it!)
+  if (!me.up) {
+    for (const id in UNDER_NODES) {
+      const n = UNDER_NODES[id];
+      if (n.hatch) offer(gap(me, n), 1.1, state.hatches[id] ? "Climb down into the tunnels" : "Hmm... there's a rusty hatch hidden here! Open it", function () { climbDown(id); });
+    }
+  }
   for (const type in finds) {
     for (const find of finds[type]) {
-      if (find.back > state.time) continue;
+      if (find.under || find.back > state.time) continue;
       offer(gap(me, find), type === "fish" ? 4.4 : 2.5, FINDS[type].word, function () { take(type, find); });
     }
   }
@@ -3539,7 +3676,7 @@ function tick(dt) {
   // Finding the new places
   if (wall - (tick.placeAt || 0) > 0.5) {
     tick.placeAt = wall;
-    const here = !me.up && placeAt(me.x, me.z);
+    const here = me.under ? underPlace(me.x, me.z) : !me.up && placeAt(me.x, me.z);
     if (here === "The Radio Tower" && !state.sawRadio) {
       state.sawRadio = true;
       say("At the very top of Rex Ridge stands an old radio tower, its red light blinking. There's a radio set by the hut door!", 7);
@@ -3548,6 +3685,11 @@ function tick(dt) {
     const parkWords = {
       "Lost Park": "Long ago this was a dinosaur park. Look out for the Great Aviary and the Mosasaur Stadium!",
       "The Great Aviary": "A gigantic glass dome, as tall as a skyscraper, full of pterosaurs! Some fly in and out through a huge crack near the top.",
+      "Central Hub": "Tunnels lead off in every direction. There's a big map on the wall.",
+      "Generator Room": "Three gigantic generators, still humming after all these years. There's electrical wire lying about!",
+      "Cold Storage": "Brrr! Frosty crates of old supplies.",
+      "Control Room": "Rows of old computer screens. One says HYBRID LAB: KEYCARD ONLY. Is there a keycard on one of the desks?",
+      "Hybrid Lab": "Tanks of bubbling green liquid... and in the middle, an incubator, glowing red. There's an EGG inside!",
       "Lost Park Visitor Centre": "There's a giant skeleton in the middle, and an old gift shop in the corner. Is there anything left on the shelves?",
       "Petting Zoo": "Baby dinosaurs! Go and pet them (gently).",
       "Dino Carousel": "An old merry-go-round with dinosaurs to ride. It still works!",
@@ -3699,6 +3841,19 @@ mapBase.width = mapBase.height = 150;
   pen.fillStyle = "#2a7aa8";
   pen.beginPath(); pen.ellipse(STADIUM.x / MAP_SCALE + 75.5, STADIUM.z / MAP_SCALE + 75.5, STADIUM.rx / MAP_SCALE, STADIUM.rz / MAP_SCALE, PARK_ARM.a, 0, Math.PI * 2); pen.fill();
   pen.stroke();
+  // The tunnels (once you've found a way in)
+  if (Object.keys(state.hatches).length) {
+    pen.strokeStyle = me.under ? "rgba(255, 140, 60, 0.95)" : "rgba(255, 140, 60, 0.45)";
+    pen.lineWidth = me.under ? 2 : 1;
+    for (const [a, b] of UNDER_LINKS) {
+      pen.beginPath();
+      pen.moveTo(UNDER_NODES[a].x / MAP_SCALE + 75.5, UNDER_NODES[a].z / MAP_SCALE + 75.5);
+      pen.lineTo(UNDER_NODES[b].x / MAP_SCALE + 75.5, UNDER_NODES[b].z / MAP_SCALE + 75.5);
+      pen.stroke();
+    }
+    pen.lineWidth = 1;
+    for (const id in state.hatches) { pen.fillStyle = "#ff8a3a"; pen.fillRect(UNDER_NODES[id].x / MAP_SCALE + 74, UNDER_NODES[id].z / MAP_SCALE + 74, 3, 3); }
+  }
   for (const spot of [VISITOR, ZOO, CAROUSEL]) {
     pen.fillStyle = "#000";
     pen.fillRect(spot.x / MAP_SCALE + 73, spot.z / MAP_SCALE + 73, 5, 5);
@@ -3817,7 +3972,7 @@ function drawHud() {
   if (state.fins) el("air-fill").style.width = state.air / AIR_SECS * 100 + "%";
   if (state.wings) el("jet-fill").style.width = (state.jetFuel || 0) / wingsSecs() * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : me.under ? underPlace(me.x, me.z) : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -3936,6 +4091,7 @@ function draw(dt) {
   updateCritters(dt, wall, dark, storm);
   updateAviaryFlyers(dt);
   drawSea(dt);
+  drawUnder(dt);
   if (jetGlint) jetGlint.visible = !state.wings && Math.sin(wall * 1.7) > 0.97;
   drawSplashes(dt);
   fallWater.offset.y += dt * 1.2;
@@ -4045,6 +4201,8 @@ function save() {
     const off = monoWorld(MONORAIL[me.train.to], -3, -4.6);
     state.monoAt = me.train.to;
     state.at = { x: off.x, z: off.z, yaw: me.yaw, up: false, high: false, grand: false };
+  } else if (me.under) {
+    state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, under: true };
   } else state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
@@ -4062,6 +4220,7 @@ function load() {
 
 function begin(saved) {
   me.zip = null;
+  me.under = false;
   me.carousel = null;
   me.swimming = false;
   me.fly = false;
@@ -4133,6 +4292,7 @@ function begin(saved) {
     me.high = !!state.at.high && !!state.built.lookout;
     me.grand = !!state.at.grand && !!state.built.grand;
     me.tower = !!state.at.tower && me.grand && state.castle === "done";
+    me.under = !!state.at.under;
   }
   packReady = 0;
   me.riding = null;
@@ -4342,7 +4502,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, climbDown: climbDown, climbUp: climbUp, underFree: underFree, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

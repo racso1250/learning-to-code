@@ -383,7 +383,13 @@ function wadeLine(angle) {
   finds.shell = SHELL_SPOTS.map(function (p) { return { x: p.x, z: p.z, y: groundAt(p.x, p.z) + 0.15, back: 0 }; });
   finds.ferrychest = [{ x: FERRY.x + 6, z: FERRY.z, y: groundAt(FERRY.x, FERRY.z) + 0.8, back: 0 }];
   finds.crystal = [0, 1.6, 3.2, 4.8].map(function (a) { const x = GROTTO.x + Math.cos(a) * 5, z = GROTTO.z + Math.sin(a) * 5; return { x: x, z: z, y: groundAt(GROTTO.x, GROTTO.z) + 0.5, back: 0 }; });
+  // Down in the tunnels: the lab keycard, the hybrid egg, supply crates, and more wire by the generators
+  const ctl = UNDER_NODES.control, labRoom = UNDER_NODES.lab, cold = UNDER_NODES.cold, gen = UNDER_NODES.generator;
+  finds.keycard = [{ x: ctl.x + 2, z: ctl.z, y: UNDER_Y + 1.05, back: 0, under: true }];
+  finds.titanEgg = [{ x: labRoom.x, z: labRoom.z, y: UNDER_Y + 1.25, back: 0, under: true }];
+  finds.supply = [0, 1, 2].map(function (n) { return { x: cold.x - 3 + n * 3, z: cold.z + 3, y: UNDER_Y + 0.4, back: 0, under: true }; });
   finds.jetwings = [{ x: AVIARY.secret.x, z: AVIARY.secret.z, y: groundAt(AVIARY.secret.x, AVIARY.secret.z) + 0.2, back: 0 }];
+  for (const a of [1.5, 3.6, 5.6]) finds.wire.push({ x: gen.x + Math.cos(a) * 6.5, z: gen.z + Math.sin(a) * 6.5, y: UNDER_Y + 0.3, back: 0, under: true });
   finds.oviEgg = OVI_NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
   // Old crates in the ruins, and the training whistle on the ranger's desk
@@ -466,6 +472,9 @@ const FIND_LOOKS = {
   shell: { shape: new THREE.ConeGeometry(0.2, 0.25, 7), colour: 0xffd8e8, each: 1 },
   ferrychest: { shape: new THREE.BoxGeometry(1.2, 0.8, 0.8), colour: 0x8a5a2a, each: 1 },
   crystal: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x6ae8ff, each: 1, glow: 0x2a8aaa },
+  keycard: { shape: new THREE.BoxGeometry(0.3, 0.02, 0.2), colour: 0xd8e8ff, each: 1, glow: 0x2a3a5a },
+  titanEgg: { shape: new THREE.SphereGeometry(1, 12, 9), colour: 0x6a2a8a, each: 1, size: 2.2, glow: 0x5a0a1a },
+  supply: { shape: new THREE.BoxGeometry(1, 0.8, 0.8), colour: 0x6a7a4a, each: 1 },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
   ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
   frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
@@ -3483,6 +3492,205 @@ const reefFish = (function () {
   mesh.frustumCulled = false;
   scene.add(mesh);
   return mesh;
+})();
+
+
+// ===== The underground maintenance tunnels =====
+// Concrete tunnels with pipes along the walls and lamps in the ceiling, round rooms where they
+// meet, ladders up to the four secret hatches, and some special rooms.
+const under = (function () {
+  const Y = UNDER_Y, W = TUNNEL_W, H = 3.4;
+  const g = new THREE.Group();
+  const concrete = paint(0x8a8880), floorPaint = paint(0x5a5a58), dark = paint(0x4a4a4c), stripe = paint(0xffc81a);
+  const pipe = paint(0x6a8a6a), pipe2 = paint(0xa8603a);
+  const lampSpots = [];
+  // Which way each tunnel leaves each room
+  const exits = {};
+  for (const [a, b] of UNDER_LINKS) {
+    const na = UNDER_NODES[a], nb = UNDER_NODES[b];
+    (exits[a] = exits[a] || []).push(Math.atan2(nb.z - na.z, nb.x - na.x));
+    (exits[b] = exits[b] || []).push(Math.atan2(na.z - nb.z, na.x - nb.x));
+  }
+  // The tunnels
+  for (const [a, b] of UNDER_LINKS) {
+    const na = UNDER_NODES[a], nb = UNDER_NODES[b];
+    const dx = nb.x - na.x, dz = nb.z - na.z, long = Math.hypot(dx, dz);
+    const start = na.r - 0.4, end = long - nb.r + 0.4, len = end - start;
+    const t = new THREE.Group();
+    t.position.set(na.x + dx / long * (start + len / 2), Y, na.z + dz / long * (start + len / 2));
+    t.rotation.y = -Math.atan2(dz, dx);
+    box(t, floorPaint, len, 0.2, W, 0, -0.1, 0);
+    box(t, concrete, len, 0.3, W + 0.6, 0, H + 0.15, 0);
+    for (const s of [-1, 1]) {
+      box(t, concrete, len, H, 0.3, 0, H / 2, s * (W / 2 + 0.15));
+      box(t, stripe, len, 0.02, 0.12, 0, 0.01, s * (W / 2 - 0.25));
+      const p = piece(t, new THREE.CylinderGeometry(0.12, 0.12, len, 6), s > 0 ? pipe : pipe2, 0, H - 0.5, s * (W / 2 - 0.2));
+      p.rotation.z = Math.PI / 2;
+    }
+    t.updateMatrixWorld();
+    for (let d = 4; d < len; d += 9) lampSpots.push(t.localToWorld(new THREE.Vector3(d - len / 2, H - 0.05, 0)));
+    g.add(t);
+  }
+  // The rooms where tunnels meet: a floor, a ceiling, and a ring of wall with gaps for the tunnels
+  for (const id in UNDER_NODES) {
+    const n = UNDER_NODES[id];
+    const wallPaint = id === "cold" ? paint(0xb8d0e0) : id === "lab" ? paint(0xd8e0d8) : concrete;
+    piece(g, new THREE.CylinderGeometry(n.r, n.r, 0.2, 24), floorPaint, n.x, Y - 0.1, n.z);
+    piece(g, new THREE.CylinderGeometry(n.r + 0.3, n.r + 0.3, 0.3, 24), concrete, n.x, Y + H + 0.15, n.z);
+    const count = Math.ceil(n.r * Math.PI * 2 / 1.1);
+    const gapTurn = Math.asin(Math.min(1, (W / 2 + 0.15) / n.r));
+    for (let k = 0; k < count; k++) {
+      const a = (k + 0.5) / count * Math.PI * 2;
+      if ((exits[id] || []).some(function (e) { return Math.abs(Math.atan2(Math.sin(a - e), Math.cos(a - e))) < gapTurn + Math.PI / count; })) continue;
+      const panel = box(g, wallPaint, 0.3, H, n.r * Math.PI * 2 / count + 0.05, n.x + Math.cos(a) * (n.r + 0.15), Y + H / 2, n.z + Math.sin(a) * (n.r + 0.15));
+      panel.rotation.y = -a;
+    }
+    lampSpots.push(new THREE.Vector3(n.x, Y + H - 0.05, n.z));
+    if (n.hatch) {
+      // A ladder going up into a dark shaft
+      for (const s of [-0.3, 0.3]) post(g, dark, 0.04, 0.04, H + 4, n.x + s, Y + (H + 4) / 2, n.z + n.r - 0.6);
+      for (let y = 0.3; y < H + 4; y += 0.35) box(g, dark, 0.6, 0.04, 0.04, n.x, Y + y, n.z + n.r - 0.6);
+      const shaft = piece(g, new THREE.CylinderGeometry(0.8, 0.8, 6, 10, 1, true), paint(0x1a1a1c), n.x, Y + H + 3, n.z + n.r - 0.6);
+      shaft.material = shaft.material.clone();
+      shaft.material.side = THREE.BackSide;
+    }
+  }
+  // Lamps along the ceilings (all in one instanced mesh)
+  const lamps = new THREE.InstancedMesh(new THREE.BoxGeometry(0.8, 0.08, 0.25), new THREE.MeshBasicMaterial({ color: 0xfff2c8 }), lampSpots.length);
+  lampSpots.forEach(function (p, n) {
+    helper.position.copy(p);
+    helper.rotation.set(0, 0, 0);
+    helper.scale.setScalar(1);
+    helper.updateMatrix();
+    lamps.setMatrixAt(n, helper.matrix);
+  });
+  g.add(lamps);
+
+  // ----- The special rooms -----
+  const room = function (id) { const n = UNDER_NODES[id]; const r = new THREE.Group(); r.position.set(n.x, Y, n.z); g.add(r); return r; };
+  const screen = function (lines, colour) {
+    const c = document.createElement("canvas");
+    c.width = 256; c.height = 160;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#0a141a"; pen.fillRect(0, 0, 256, 160);
+    pen.fillStyle = colour || "#4aff8a"; pen.font = "bold 22px monospace";
+    lines.forEach(function (l, n) { pen.fillText(l, 12, 36 + n * 30); });
+    return new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+  };
+  // The Central Hub: a big map of the tunnels, and benches
+  (function () {
+    const r = room("hub");
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const pen = c.getContext("2d");
+    pen.fillStyle = "#1a2a3a"; pen.fillRect(0, 0, 256, 256);
+    pen.fillStyle = "#ffd23a"; pen.font = "bold 18px sans-serif"; pen.fillText("TUNNEL MAP", 74, 24);
+    pen.strokeStyle = "#ff8a3a"; pen.lineWidth = 3;
+    const m = function (n) { return [128 + n.x / 3.6, 140 + n.z / 3.6]; };
+    for (const [a, b] of UNDER_LINKS) { const p = m(UNDER_NODES[a]), q = m(UNDER_NODES[b]); pen.beginPath(); pen.moveTo(p[0], p[1]); pen.lineTo(q[0], q[1]); pen.stroke(); }
+    pen.fillStyle = "#ffffff";
+    for (const id in UNDER_NODES) { const p = m(UNDER_NODES[id]); pen.fillRect(p[0] - 3, p[1] - 3, 6, 6); }
+    pen.fillStyle = "#ff4a4a"; pen.font = "bold 12px sans-serif";
+    const lab = m(UNDER_NODES.lab); pen.fillText("RESTRICTED", lab[0] - 30, lab[1] - 8);
+    const face = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });
+    const board = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.1), [dark, dark, dark, dark, face, face]);
+    board.position.set(0, 2, -UNDER_NODES.hub.r + 0.5);
+    r.add(board);
+    for (const a of [0.6, 2.5, 4.0]) box(r, paint(0x7a5a3a), 2.4, 0.12, 0.6, Math.cos(a) * 6, 0.5, Math.sin(a) * 6).rotation.y = -a + Math.PI / 2;
+  })();
+  // The Generator Room: three huge humming generators with spinning wheels
+  const wheels = [];
+  (function () {
+    const r = room("generator");
+    for (let n = 0; n < 3; n++) {
+      const a = n * 2.1 + 0.4, x = Math.cos(a) * 5, z = Math.sin(a) * 5;
+      piece(r, new THREE.CylinderGeometry(1.4, 1.6, 2.8, 14), paint(0x3a6a8a), x, 1.4, z);
+      box(r, stripe, 3.4, 0.2, 3.4, x, 0.1, z);
+      const wheel = piece(r, new THREE.TorusGeometry(0.9, 0.18, 6, 16), paint(0xd8d8d8), x, 3.1, z);
+      wheel.rotation.x = Math.PI / 2;
+      wheels.push(wheel);
+      ball(r, new THREE.MeshBasicMaterial({ color: n === 1 ? 0xff4a3a : 0x4aff6a }), 0.12, 0.12, 0.12, x + 1.5, 2, z);
+    }
+  })();
+  // Cold Storage: frosty crates and icicles
+  (function () {
+    const r = room("cold");
+    for (let n = 0; n < 9; n++) {
+      const a = n * 0.7, far = 3 + (n % 3) * 1.5;
+      piece(r, new THREE.ConeGeometry(0.15, 0.8, 5), paint(0xd8f4ff), Math.cos(a) * far, H - 0.4, Math.sin(a) * far).rotation.x = Math.PI;
+    }
+    for (let n = 0; n < 5; n++) box(r, paint(0x6a7a5a), 1, 0.9, 1, -4 + n * 2, 0.45, -5.5 + (n % 2) * 0.6);
+  })();
+  // The Control Room: desks of old computer screens (the keycard is on one desk)
+  (function () {
+    const r = room("control");
+    const lines = [["SECURITY: OFF", "CAMERAS: 0/48", "POWER: LOW"], ["HYBRID LAB", "TITAN PROJECT", "KEYCARD ONLY"], ["MONORAIL: ???", "AVIARY: CRACKED", "MOSASAUR: FED?"]];
+    for (let n = 0; n < 3; n++) {
+      const a = Math.PI + (n - 1) * 0.7;
+      const desk = new THREE.Group();
+      desk.position.set(Math.cos(a) * 4, 0, Math.sin(a) * 4);
+      desk.rotation.y = -a - Math.PI / 2;
+      box(desk, dark, 2.4, 0.1, 1, 0, 0.95, 0);
+      box(desk, dark, 0.1, 0.9, 0.9, -1.1, 0.45, 0);
+      box(desk, dark, 0.1, 0.9, 0.9, 1.1, 0.45, 0);
+      const mon = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.8, 0.08), [dark, dark, dark, dark, screen(lines[n], n === 1 ? "#ff6a4a" : "#4aff8a"), dark]);
+      mon.position.set(0, 1.5, -0.3);
+      desk.add(mon);
+      r.add(desk);
+    }
+    box(r, dark, 2, 0.1, 1, 2, 0.95, 0);                  // (the desk the keycard is on)
+    box(r, dark, 0.1, 0.9, 0.9, 1.1, 0.45, 0);
+    box(r, dark, 0.1, 0.9, 0.9, 2.9, 0.45, 0);
+  })();
+  // The Hybrid Lab: tanks of glowing green liquid, warning signs, and the incubator with the egg
+  const labGlow = [];
+  (function () {
+    const r = room("lab");
+    for (let n = 0; n < 5; n++) {
+      const a = n / 5 * Math.PI * 2 + 0.3;
+      const x = Math.cos(a) * 6.5, z = Math.sin(a) * 6.5;
+      piece(r, new THREE.CylinderGeometry(0.9, 0.9, 0.4, 12), dark, x, 0.2, z);
+      const tank = piece(r, new THREE.CylinderGeometry(0.85, 0.85, 2.6, 12), new THREE.MeshPhongMaterial({ color: 0x4aff8a, emissive: 0x1a6a2a, transparent: true, opacity: 0.55, shininess: 100 }), x, 1.7, z);
+      labGlow.push(tank);
+      ball(r, paint(0x2a3a2a), 0.4, 0.6, 0.3, x, 1.6, z);         // a shadowy shape floating inside...
+      piece(r, new THREE.CylinderGeometry(0.9, 0.9, 0.3, 12), dark, x, 3.1, z);
+    }
+    // The incubator in the middle
+    piece(r, new THREE.CylinderGeometry(1, 1.2, 0.9, 14), paint(0xc8ccd0), 0, 0.45, 0);
+    const dome = piece(r, new THREE.SphereGeometry(0.9, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0xffd8d8, transparent: true, opacity: 0.25 }), 0, 0.9, 0);
+    dome.renderOrder = 3;
+    const eggLight = new THREE.PointLight(0xff4a2a, 1.2, 9);
+    eggLight.position.set(0, 1.6, 0);
+    r.add(eggLight);
+    labGlow.push(eggLight);
+    // Warning signs
+    const sign = screen(["!! DANGER !!", "HYBRID", "TITAN PROJECT"], "#ffd23a");
+    const s = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 0.08), [dark, dark, dark, dark, sign, sign]);
+    s.position.set(0, 2.4, -UNDER_NODES.lab.r + 0.4);
+    r.add(s);
+  })();
+  // The Hybrid Lab's locked door (it slides away when you swipe the keycard)
+  const door = new THREE.Group();
+  door.position.set(LAB_DOOR.x, Y, LAB_DOOR.z);
+  door.rotation.y = -LAB_DOOR.turn;
+  box(door, paint(0xb8bcc0), 0.3, H, W + 0.4, 0, H / 2, 0);
+  for (let n = 0; n < 5; n++) box(door, n % 2 ? stripe : dark, 0.32, 0.3, W + 0.42, 0, 0.4 + n * 0.3, 0);
+  box(door, new THREE.MeshBasicMaterial({ color: 0xff3a2a }), 0.34, 0.25, 0.25, 0, 1.5, W / 2 - 0.3);
+  g.add(door);
+  shade(g);
+  scene.add(g);
+  return { group: g, wheels: wheels, labGlow: labGlow, door: door };
+})();
+// The four secret hatches up on the surface: small, rusty, and half hidden in the grass
+(function () {
+  for (const id in UNDER_NODES) {
+    const n = UNDER_NODES[id];
+    if (!n.hatch) continue;
+    const y = groundAt(n.x, n.z) + (id === "visitor" ? 0.31 : 0.02);
+    box(scene, paint(0x5a4a3a), 0.9, 0.05, 0.9, n.x, y, n.z);
+    box(scene, paint(0x3a2e24), 0.7, 0.06, 0.08, n.x, y + 0.01, n.z);
+    piece(scene, new THREE.TorusGeometry(0.1, 0.025, 4, 8), paint(0x3a3a3a), n.x + 0.25, y + 0.04, n.z).rotation.x = Math.PI / 2;
+  }
 })();
 
 // ----- The Sky Lodge -----

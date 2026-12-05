@@ -215,7 +215,7 @@ function updateDinos(dt) {
       stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.run, dt);
       continue;
     }
-    const reach = !me.up && !me.out && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
+    const reach = !me.up && !me.out && !me.under && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
     // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
     const lure = flareNear(d, act === "hunter" ? 55 : 14);
     if (lure && act === "hunter") {
@@ -332,6 +332,16 @@ function updateDinos(dt) {
         say(state.pets[spitter.pet].name + " spreads its frill and spits in the " + SPECIES[d.kind].name + "'s eyes! It runs off, blinking.", 4);
         continue;
       }
+      const titanGuard = petNear("titan", d, 35);
+      if (titanGuard) {
+        // Your Titan Rex charges. NOTHING stands up to it.
+        titanGuard.goal = { x: d.x, z: d.z };
+        titanGuard.goalUntil = state.time + 5;
+        scare(d, titanGuard, 60);
+        soundRoar();
+        say(state.pets[titanGuard.pet].name + " the Titan Rex charges, horns lowered and jaws wide! The " + SPECIES[d.kind].name + " doesn't stand a chance, and flees!", 4);
+        continue;
+      }
       const tri = petNear("tri", d, 22);
       if (tri) {
         // Your Triceratops charges, horns first. Even a T. rex backs off!
@@ -378,6 +388,21 @@ function updateDinos(dt) {
 }
 
 function startChase(d) {
+  // Your grown-up Titan Rex: its roar sends EVERY hunter running, even the wild T. rex
+  const titan = !me.up && petNear("titan", me, 45);
+  if (titan) {
+    let count = 0;
+    for (const other of dinos) {
+      if (!other.isPet && other.herd.act === "hunter" && gap(other, me) < 70) { scare(other, titan, 45); count++; }
+    }
+    if (state.time > (titan.roarAt || 0)) {
+      titan.roarAt = state.time + 12;
+      soundRoar();
+      shake = 0.9;
+      say(state.pets[titan.pet].name + " the Titan Rex lets out a ROAR so loud the ground shakes! " + (count === 1 ? "The " + SPECIES[d.kind].name + " runs" : count + " hunters run") + " for their lives!", 5);
+    }
+    return;
+  }
   // Your grown-up T. rex roars, and the hunters think twice
   const roarer = d.kind !== "rex" && !me.up && petNear("rex", me, 30);
   if (roarer && state.time > (roarer.roarAt || 0)) {
