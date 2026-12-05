@@ -172,6 +172,69 @@ const WINGS = [
   { secs: 27, needs: { scrap: 14, wire: 7, obsidian: 4, sandstone: 4 } },
   { secs: 36, needs: { scrap: 18, wire: 9, obsidian: 6, rope: 4 } },
 ];
+
+// ----- More of Lost Park -----
+// The Visitor Centre: a big old building with a giant skeleton inside, and a gift shop
+// (where the Turbo fins are). Its door faces the monorail station.
+const VISITOR = Object.assign(parkSpot(280, 75), { w: 24, d: 16, name: "Lost Park Visitor Centre" });
+VISITOR.turn = PARK_ARM.a;                   // (its long side runs along the arm)
+// The Petting Zoo (baby dinosaurs!), the Dino Carousel, and an ice cream stand
+const ZOO = Object.assign(parkSpot(262, -80), { half: 9, name: "Petting Zoo" });
+const CAROUSEL = Object.assign(parkSpot(412, -10), { r: 6.5, name: "Dino Carousel" });
+const ICECREAM = Object.assign(parkSpot(300, -15), { name: "Ice cream stand" });
+// A spot in a building's own directions: "ax" along its length, "az" across it
+function visitorSpot(ax, az) {
+  const t = VISITOR.turn;
+  return { x: VISITOR.x + Math.cos(t) * ax - Math.sin(t) * az, z: VISITOR.z + Math.sin(t) * ax + Math.cos(t) * az };
+}
+// The Visitor Centre's walls (with a doorway in the side facing the station), and the zoo's fence (with a gate)
+(function () {
+  const t = 0.3, hw = VISITOR.w / 2, hd = VISITOR.d / 2;
+  // The building is turned, so its walls are made of lots of little square blocks
+  const wall = function (ax0, az0, ax1, az1) {
+    const long = Math.hypot(ax1 - ax0, az1 - az0), count = Math.ceil(long / 0.5);
+    for (let n = 0; n <= count; n++) {
+      const p = visitorSpot(ax0 + (ax1 - ax0) * n / count, az0 + (az1 - az0) * n / count);
+      BLOCKS.push({ x0: p.x - t, z0: p.z - t, x1: p.x + t, z1: p.z + t });
+    }
+  };
+  wall(-hw, -hd, hw, -hd);
+  wall(-hw, hd, -2, hd);                    // (the doorway is in this side: the side facing the station)
+  wall(2, hd, hw, hd);
+  wall(-hw, -hd, -hw, hd);
+  wall(hw, -hd, hw, hd);
+  const h = ZOO.half;
+  BLOCKS.push({ x0: ZOO.x - h - t, z0: ZOO.z - h - t, x1: ZOO.x + h + t, z1: ZOO.z - h + t });
+  BLOCKS.push({ x0: ZOO.x - h - t, z0: ZOO.z + h - t, x1: ZOO.x + h + t, z1: ZOO.z + h + t });
+  BLOCKS.push({ x0: ZOO.x - h - t, z0: ZOO.z - h, x1: ZOO.x - h + t, z1: ZOO.z + h });
+  BLOCKS.push({ x0: ZOO.x + h - t, z0: ZOO.z - h, x1: ZOO.x + h + t, z1: ZOO.z - 1.5 });
+  BLOCKS.push({ x0: ZOO.x + h - t, z0: ZOO.z + 1.5, x1: ZOO.x + h + t, z1: ZOO.z + h });
+})();
+
+// ----- Under the sea (you need the Turbo fins to get there) -----
+const AIR_SECS = 20;         // how long you can hold your breath with the Turbo fins on
+const REEF = { x: Math.cos(1.4) * 212, z: Math.sin(1.4) * 212, r: 20, name: "Rainbow Reef" };
+const GROTTO = { x: Math.cos(3.49) * 236, z: Math.sin(3.49) * 236, r: 9, name: "The Glowing Grotto" };
+GROTTO.door = Math.atan2(-GROTTO.z, -GROTTO.x);     // (its way in faces the island)
+const FERRY = Object.assign(parkSpot(468, -20), { long: 30, wide: 8, name: "The Sunken Ferry" });
+// The ferry lies along the "x" direction, with a big hole in its side facing the island
+(function () {
+  const t = 0.3, hl = FERRY.long / 2, hw = FERRY.wide / 2;
+  BLOCKS.push({ x0: FERRY.x - hl, z0: FERRY.z - hw - t, x1: FERRY.x + hl, z1: FERRY.z - hw + t });
+  BLOCKS.push({ x0: FERRY.x - hl, z0: FERRY.z + hw - t, x1: FERRY.x - 2.5, z1: FERRY.z + hw + t });
+  BLOCKS.push({ x0: FERRY.x + 2.5, z0: FERRY.z + hw - t, x1: FERRY.x + hl, z1: FERRY.z + hw + t });
+  BLOCKS.push({ x0: FERRY.x - hl - t, z0: FERRY.z - hw, x1: FERRY.x - hl + t, z1: FERRY.z + hw });
+  BLOCKS.push({ x0: FERRY.x + hl - t, z0: FERRY.z - hw, x1: FERRY.x + hl + t, z1: FERRY.z + hw });
+})();
+// Seashells on the sea floor (they're for a new decoration)
+const SHELL_SPOTS = (function () {
+  const list = [];
+  for (let n = 0; n < 8; n++) list.push({ x: REEF.x + Math.cos(n * 0.8) * (6 + (n % 3) * 5), z: REEF.z + Math.sin(n * 0.8) * (6 + (n % 3) * 5) });
+  for (let n = 0; n < 3; n++) list.push({ x: GROTTO.x + Math.cos(n * 2.1) * 4, z: GROTTO.z + Math.sin(n * 2.1) * 4 });
+  for (let n = 0; n < 3; n++) list.push({ x: FERRY.x - 10 + n * 9, z: FERRY.z + FERRY.wide / 2 + 3 + n });
+  return list;
+})();
+
 // The Mosasaur Stadium: a deep lagoon with stands of seats all round it, where a giant mosasaur swims
 const STADIUM = Object.assign(parkSpot(345, -50), { rx: 30, rz: 18, name: "Mosasaur Stadium" });
 // How far out from the middle of the stadium a spot is: below 1 is the lagoon, then the walkway, then the stands
@@ -411,6 +474,9 @@ function placeAt(x, z) {
     if (gap(here, st) < MONO_R + 2) return st.name;
   }
   if (stadiumE(x, z) < 1.9) return STADIUM.name;
+  for (const spot of [VISITOR, ZOO, CAROUSEL, REEF, GROTTO, FERRY]) {
+    if (gap(here, spot) < (spot.r || spot.half || 13) + 3) return spot.name;
+  }
   if (gap(here, AVIARY) < AVIARY.r + 3) return AVIARY.name;
   if (Math.hypot(x, z) > 255 && Math.abs(turnGap(Math.atan2(z, x), PARK_ARM.a)) < 0.45) return PARK_ARM.name;
   for (const place of [OVI_PEN, MONKEY_WOOD, LAKE, MARSH, MEADOW, WOODS, RIDGE]) {
@@ -537,6 +603,10 @@ const ITEMS = {
   oviEgg: { name: "Oviraptor egg" },
   wire: { name: "Electrical wire" },
   jetwings: { name: "Jet wings" },
+  fins: { name: "Turbo fins" },
+  shell: { name: "Seashells" },
+  ferrychest: { name: "Treasure" },
+  crystal: { name: "Glow crystal" },
   stegEgg: { name: "Stegosaurus egg" },
   diloEgg: { name: "Dilophosaurus egg" },
   // Things from the new lands
@@ -584,6 +654,10 @@ const FINDS = {
   diloEgg: { count: 1, back: 500, gives: 1, word: "Take the Dilophosaurus egg" },
   wire: { count: 9, back: 400, gives: 1, word: "Pull out some electrical wire" },
   jetwings: { count: 1, back: 99999, gives: 1, word: "Something shiny is wedged in the rock... pull it out!" },
+  fins: { count: 1, back: 99999, gives: 1, word: "Take the Turbo fins from the shelf" },
+  shell: { count: 14, back: 500, gives: 1, word: "Pick up the seashell" },
+  ferrychest: { count: 1, back: 99999, gives: 1, word: "Open the ferry's treasure chest" },
+  crystal: { count: 4, back: 600, gives: 1, word: "Pick a glow crystal" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
   feather: { count: 30, back: 300, gives: 1, word: "Pick up the feather" },
   ice: { count: 18, back: 400, gives: 1, word: "Chip off an ice crystal" },
@@ -680,6 +754,8 @@ const DECOR = {
   fossilwall: { name: "Fossil on the wall", needs: { fossil: 1, wood: 1 }, what: "One of your fossils, on a wooden plaque on the wall of your hut" },
   pearllamp: { name: "Pearl lamp", needs: { pearl: 1, scrap: 1, vine: 1 }, what: "The Waterfall pearl in a little hanging lamp by your door. It glows softly at night" },
   idolstand: { name: "Golden idol", needs: { idol: 1, stone: 3 }, what: "The golden idol from the Old Stone Temple, on a stone stand on your deck" },
+  shells:    { name: "Seashell garland", needs: { shell: 6, vine: 2 }, what: "A string of pretty seashells from Rainbow Reef, hung along your railing" },
+  glowjar:   { name: "Glow crystal jar", needs: { crystal: 2, scrap: 1 }, what: "Glow crystals from the Glowing Grotto, in a jar by your door. They shine blue all night" },
   wheel:     { name: "Ship's wheel", needs: { shipwheel: 1, wood: 1 }, what: "The wheel from the shipwreck, fixed to your railing. Ahoy!" },
 };
 

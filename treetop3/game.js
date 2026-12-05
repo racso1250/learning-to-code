@@ -39,6 +39,8 @@ function freshState() {
     monkeys: {},             // how many bananas you have given each monkey (3 makes a friend)
     zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
     wings: 0,                // your Jet wings: 0 = you haven't found them, then level 1 to 5
+    fins: false,             // have you found the Turbo fins?
+    air: 20,                 // how many seconds of breath you have left underwater
     jetFuel: 0,              // how many seconds of flying are left in their tanks
     logs: [],                // trees knocked flat by stampedes, lying on the ground: { x, z, dir, r, high, wide }
     mono: "broken",          // the old monorail: broken, or fixed
@@ -336,6 +338,7 @@ function groundFree(x, z) {
 
 // ===== 4. Moving about =====
 function canWalk(x, z) {
+  if (state.fins && !me.driving && me.riding === null) return Math.hypot(x, z) < 490;       // (with Turbo fins you can swim anywhere, out to the edge of the world)
   return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
 }
 
@@ -375,6 +378,7 @@ function moveMe(dt) {
   if (me.moving) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
+    if (me.swimming) speed = (keys.ShiftLeft || keys.ShiftRight) ? 8.5 : 4.5;          // (Turbo fins!)
     if (riding) speed = ((keys.ShiftLeft || keys.ShiftRight) ? 11 : 7) * (wet ? 0.6 : 1);     // (a Gallimimus is fast!)
     const long = Math.hypot(ahead, side);
     const x = me.x + (-Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side) / long * speed * dt;
@@ -409,6 +413,12 @@ function moveMe(dt) {
       }
     }
   }
+  // Deep water, with Turbo fins on: swimming!
+  if (!me.up && state.fins && groundAt(me.x, me.z) < -1.4) {
+    if (!me.swimming) { me.swimming = true; me.swimY = 0.3; }
+    return swimMe(dt);
+  }
+  if (me.swimming) { me.swimming = false; state.air = AIR_SECS; }
   me.y = (me.up ? homeY + DECK + (me.high ? LOOK_UP : me.tower ? GRAND.up + CASTLE.tower : me.grand ? GRAND.up : 0) : Math.max(groundAt(me.x, me.z), -0.5)) + eyes;
 }
 
@@ -793,6 +803,7 @@ function take(type, find) {
   drawFinds(type, state.time);
   soundPick();
   say(ITEMS[type].name + " +" + rule.gives, 1.5);
+  if (takeSeaThing(type, find)) return;
   if (type === "jetwings") {
     state.wings = 1;
     state.jetFuel = wingsSecs();
@@ -1600,14 +1611,14 @@ function mosasaurAttack(dt, m) {
   let x, y, z, yaw, pitch = 0;
   if (a.t < 1.4) {
     // It rushes along under the water to get right beneath you
-    if (me.fly && stadiumE(me.x, me.z) < 0.9) { a.tx = me.x; a.tz = me.z; }
+    if ((me.fly || me.swimming) && stadiumE(me.x, me.z) < 0.9) { a.tx = me.x; a.tz = me.z; }
     const k = a.t / 1.4;
     x = a.x0 + (a.tx - a.x0) * k;
     z = a.z0 + (a.tz - a.z0) * k;
     y = -3 - Math.sin(k * Math.PI) * 1.5;
     yaw = Math.atan2(a.tx - a.x0, a.tz - a.z0);
     a.yaw = yaw;
-    a.peak = clamp((me.fly ? me.flyH : 0) + 1, 5, 14);
+    a.peak = me.swimming ? 4 : clamp((me.fly ? me.flyH : 0) + 1, 5, 14);
     m.jaw.rotation.x = 0;
   } else {
     // ...and LEAPS straight up at you with its jaws wide open
@@ -1623,21 +1634,24 @@ function mosasaurAttack(dt, m) {
       a.bit = true;
       sound(function () { playNoise(0, 0.2, 1800, 300, 0.5); playTone(0, 0.2, 200, 80, 0.12); });
       const headY = y + 6;
-      const caught = me.fly && Math.hypot(me.x - x, me.z - z) < 7 && Math.abs(me.flyH + 1 - headY) < 5;
+      const caught = (me.swimming && Math.hypot(me.x - x, me.z - z) < 8) || (me.fly && Math.hypot(me.x - x, me.z - z) < 7 && Math.abs(me.flyH + 1 - headY) < 5);
       if (caught) {
         // Knocked out of the sky! You splash down at the edge of the lagoon.
         const turn = stadiumTurn(me.x, me.z);
         splash(me.x, me.z, 40);
         const edge = stadiumSpot(turn, 1.07);
+        const wasSwimming = me.swimming;
         me.fly = false;
         me.jets = false;
+        me.swimming = false;
         me.x = edge.x;
         me.z = edge.z;
         state.jetFuel = 0;
         lastHurt = -9;
         hurt(22, null, "");
         shake = 1;
-        say("CHOMP!!! The mosasaur bursts out of the water and snaps at your feet! It knocks you right out of the sky... you land with a SPLASH at the edge of the lagoon, dripping wet. (Your Jet wings are full of water: they need to refuel.) Now you know why the label said DON'T!", 9);
+        if (wasSwimming) say("WHOOSH! The mosasaur shoots up underneath you and flips you right out of its lagoon! You land in a soggy heap on the walkway. This is ITS pool!", 8);
+        else say("CHOMP!!! The mosasaur bursts out of the water and snaps at your feet! It knocks you right out of the sky... you land with a SPLASH at the edge of the lagoon, dripping wet. (Your Jet wings are full of water: they need to refuel.) Now you know why the label said DON'T!", 9);
       } else {
         say("CHOMP! The mosasaur's giant jaws snap shut just below you! Phew... that was close. Fly HIGHER!", 5);
       }
@@ -1659,7 +1673,7 @@ function updateMosasaur(dt) {
   const m = mosasaur;
   let x, y, z, yaw, pitch = 0;
   // Something tasty is flying low over the lagoon...
-  if (!mosa.attack && !mosa.jump && me.fly && stadiumE(me.x, me.z) < 0.92 && me.flyH < 14 && state.time > (mosa.coolUntil || 0)) {
+  if (!mosa.attack && !mosa.jump && ((me.fly && me.flyH < 14) || me.swimming) && stadiumE(me.x, me.z) < 0.92 && state.time > (mosa.coolUntil || 0)) {
     const at = mosasaur.group.position;
     mosa.attack = { t: 0, x0: at.x, z0: at.z, tx: me.x, tz: me.z };
     sound(function () { playTone(0, 1.2, 80, 60, 0.12); });
@@ -1921,6 +1935,197 @@ function upgradeWings() {
   say("You fit bigger fuel tanks to your Jet wings. Now you can fly for " + wingsSecs() + " seconds!", 5);
   drawMake();
   save();
+}
+
+
+// ===== Turbo fins: swimming underwater =====
+// Found in the Lost Park Visitor Centre's gift shop. With them on you can swim in deep water:
+// C dives, Space comes back up, Shift is turbo speed. You can only hold your breath for a bit!
+const UNDER_FOG = new THREE.Color(0x1a5a7a);
+const FOG_NEAR = scene.fog.near;
+let breathAt = 0;
+function swimMe(dt) {
+  const climb = (keys.Space ? 1 : 0) - (keys.KeyC || keys.ControlLeft ? 1 : 0);
+  const floor = groundAt(me.x, me.z) + 0.6;
+  if (state.air <= 0) {
+    // Out of breath: you float back up, gasping
+    me.swimY += 2.5 * dt;
+    if (state.time - breathAt > 1) { breathAt = state.time; lastHurt = -9; hurt(4, null, "You need AIR! Swim up to the surface!"); }
+  } else {
+    me.swimY += climb * 3.2 * dt;
+  }
+  me.swimY = clamp(me.swimY, floor, 0.3);
+  const under = me.swimY < -0.2;
+  if (under) state.air = Math.max(0, state.air - dt);
+  else state.air = Math.min(AIR_SECS, state.air + dt * 5);
+  if (under && Math.random() < dt * 3) sound(function () { playTone(0, 0.08, 500 + Math.random() * 400, 900, 0.02); });     // bloop
+  me.y = me.swimY;
+}
+// What happens when you take the Turbo fins, or things from under the sea
+function takeSeaThing(type, find) {
+  if ((type === "shell" || type === "crystal" || type === "ferrychest") && me.y > find.y + 3) {
+    find.back = 0;
+    say("It's down on the sea floor. Dive down to reach it! (Hold C)", 3);
+    return true;
+  }
+  if (type === "fins") {
+    give("fins", 1);
+    state.fins = true;
+    state.air = AIR_SECS;
+    sound(playJingle);
+    showCard("On a dusty shelf behind the gift shop counter is a pair of bright orange flippers, with little propellers on the back. The tag says: \"LOST PARK TURBO FINS. Swim with the dinosaurs!\"\\n\\nYou've found the TURBO FINS! Now you can swim in deep water. Hold C to dive down and Space to swim back up. Hold Shift for turbo speed. Watch your Air bar: you can only hold your breath for " + AIR_SECS + " seconds!\\n\\nThere are new places to explore under the sea: Rainbow Reef (off the south coast), the Glowing Grotto (off the west coast), and the Sunken Ferry (off the very tip of Lost Park). They're on your map now.", save);
+    return true;
+  }
+  if (type === "ferrychest") {
+    give("wire", 5);
+    give("scrap", 5);
+    give("rope", 3);
+    give("pearl", 1);
+    sound(playJingle);
+    say("You heave open the old chest... it's the ferry's spare parts box! Electrical wire +5, scrap metal +5, rope +3... and a shining pearl!", 7);
+    return true;
+  }
+  return false;
+}
+
+// ----- The Dino Carousel -----
+function rideCarousel() {
+  me.carousel = { t: 0 };
+  zoom = false;
+  // a jolly tune
+  const tune = [523, 659, 784, 659, 523, 659, 784, 1047, 880, 784, 659, 784, 523, 587, 659, 523];
+  sound(function () {
+    for (let r = 0; r < 3; r++) tune.forEach(function (f, n) { playTone(r * 4.4 + n * 0.27, 0.24, f, f, 0.05); });
+  });
+  say("You climb on a little green dinosaur and hold on to the pole. Round and round you go! Wheee!", 4);
+}
+function updateCarousel(dt) {
+  const c = me.carousel;
+  c.t += dt;
+  const seat = carousel.riders[0];
+  const p = seat.getWorldPosition(new THREE.Vector3());
+  me.x = p.x; me.z = p.z; me.y = p.y + 1.25;
+  const turn = carousel.spin.rotation.y;
+  me.yaw = turn + Math.PI;                    // (looking the way you're going round)
+  if (c.t > 13) {
+    me.carousel = null;
+    const out = Math.atan2(me.z - CAROUSEL.z, me.x - CAROUSEL.x);
+    me.x = CAROUSEL.x + Math.cos(out) * (CAROUSEL.r + 2);
+    me.z = CAROUSEL.z + Math.sin(out) * (CAROUSEL.r + 2);
+    say("The carousel slows down and stops. You hop off, a little bit dizzy!", 3);
+  }
+}
+
+// ----- The Petting Zoo: baby dinosaurs that toddle about. Pet them! -----
+const babies = [];
+function makeBabies() {
+  [["tri", "Triceratops"], ["steg", "Stegosaurus"], ["para", "Parasaurolophus"], ["brach", "Brachiosaurus"], ["galli", "Gallimimus"]].forEach(function (b, n) {
+    const model = makeDino(b[0]);
+    model.group.scale.setScalar(b[0] === "brach" ? 0.12 : 0.28);
+    model.group.rotation.order = "YXZ";
+    scene.add(model.group);
+    babies.push({ kind: b[0], name: b[1], model: model, x: ZOO.x + (n - 2) * 2.5, z: ZOO.z + (n % 2) * 2, yaw: n, tx: ZOO.x, tz: ZOO.z, wait: n, hop: 0, heart: null });
+  });
+}
+function petBaby(b) {
+  b.hop = 1;
+  b.wait = 2;
+  if (!b.heart) {
+    b.heart = new THREE.Sprite(SIGNS.love);
+    scene.add(b.heart);
+  }
+  b.heartT = 1.6;
+  sound(function () { playTone(0, 0.12, 900, 1300, 0.05); playTone(0.15, 0.15, 1100, 1500, 0.05); });
+  say(["The baby " + b.name + " squeaks happily and nuzzles your hand!", "You scratch the baby " + b.name + " behind the ears. It wiggles its tail!", "The baby " + b.name + " does a little happy hop!"][Math.floor(Math.random() * 3)], 3);
+}
+function updateBabies(dt) {
+  const far = Math.hypot(me.x - ZOO.x, me.z - ZOO.z);
+  for (const b of babies) {
+    b.model.group.visible = far < 150;
+    if (!b.model.group.visible) continue;
+    b.wait -= dt;
+    let moving = false;
+    if (b.wait <= 0) {
+      const dx = b.tx - b.x, dz = b.tz - b.z, d = Math.hypot(dx, dz);
+      if (d < 0.3) {
+        b.wait = 1 + Math.random() * 3;
+        b.tx = ZOO.x + (Math.random() - 0.5) * (ZOO.half * 2 - 3);
+        b.tz = ZOO.z + (Math.random() - 0.5) * (ZOO.half * 2 - 3);
+      } else {
+        const step = Math.min(d, 1.2 * dt);
+        b.x += dx / d * step;
+        b.z += dz / d * step;
+        b.yaw = Math.atan2(-dx, -dz);
+        moving = true;
+      }
+    }
+    b.hop = Math.max(0, b.hop - dt * 2);
+    const m = b.model;
+    m.group.position.set(b.x, groundAt(b.x, b.z) + Math.abs(Math.sin(b.hop * Math.PI * 2)) * 0.4, b.z);
+    m.group.rotation.set(0, b.yaw, 0);
+    const stride = moving ? Math.sin(wall * 9 + b.yaw) * 0.6 : 0;
+    m.legs.forEach(function (leg, n) { leg.rotation.x = stride * (n % 4 === 0 || n % 4 === 3 ? 1 : -1); });
+    m.tail.rotation.y = Math.sin(wall * 3 + b.x) * 0.35;
+    if (b.heart) {
+      b.heartT -= dt;
+      b.heart.visible = b.heartT > 0;
+      b.heart.position.set(b.x, groundAt(b.x, b.z) + 1.6 + (1.6 - b.heartT) * 0.8, b.z);
+      b.heart.scale.setScalar(0.8);
+    }
+  }
+}
+
+// ----- Moving things under the sea and in Lost Park (every frame) -----
+const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(0.05, 6, 4), new THREE.MeshBasicMaterial({ color: 0xdff6ff, transparent: true, opacity: 0.7 }), 24);
+bubbles.frustumCulled = false;
+bubbles.count = 0;
+scene.add(bubbles);
+const bubbleList = [];
+function drawSea(dt) {
+  // The fish swim round the reef in a big shoal
+  const close = Math.hypot(camera.position.x - REEF.x, camera.position.z - REEF.z) < 140;
+  reefFish.visible = close;
+  if (close) {
+    for (let n = 0; n < reefFish.count; n++) {
+      const ring = 4 + (n % 5) * 3, speed = 0.3 + (n % 3) * 0.08, a = wall * speed + n * 0.7;
+      helper.position.set(REEF.x + Math.cos(a) * ring, groundAt(REEF.x, REEF.z) + 1 + (n % 4) * 1.2 + Math.sin(wall + n) * 0.3, REEF.z + Math.sin(a) * ring);
+      helper.rotation.set(Math.PI / 2, 0, -a);
+      helper.scale.setScalar(1);
+      helper.updateMatrix();
+      reefFish.setMatrixAt(n, helper.matrix);
+    }
+    reefFish.instanceMatrix.needsUpdate = true;
+  }
+  grottoGlows.forEach(function (c, n) { c.material.emissive.setScalar(0); c.material.emissive.setHex(0x2a8aaa).multiplyScalar(0.7 + 0.5 * Math.sin(wall * 2 + n)); c.rotation.y += dt * 0.3; });
+  // Bubbles float up from you when you're underwater
+  if (camera.position.y < -0.2 && Math.random() < dt * 6) bubbleList.push({ x: camera.position.x + (Math.random() - 0.5) * 0.6, y: camera.position.y - 0.3, z: camera.position.z + (Math.random() - 0.5) * 0.6 - 0.4, life: 2 });
+  let n = 0;
+  for (let i = bubbleList.length - 1; i >= 0; i--) {
+    const b = bubbleList[i];
+    b.y += dt * 1.2; b.life -= dt;
+    b.x += Math.sin(wall * 5 + i) * dt * 0.2;
+    if (b.y > 0 || b.life <= 0 || n >= 24) { bubbleList.splice(i, 1); continue; }
+    helper.position.set(b.x, b.y, b.z);
+    helper.rotation.set(0, 0, 0);
+    helper.updateMatrix();
+    bubbles.setMatrixAt(n++, helper.matrix);
+  }
+  bubbles.count = n;
+  bubbles.instanceMatrix.needsUpdate = true;
+  // The carousel turns slowly when nobody's on it, and fast when you are
+  carousel.spin.rotation.y += dt * (me.carousel ? 0.9 * Math.min(1, me.carousel.t / 2, (13 - me.carousel.t) / 2 + 0.15) : 0.15);
+  carousel.riders.forEach(function (seat, k) { seat.position.y = 1.4 + Math.sin(wall * 2.5 + k * 1.3) * 0.3; });
+  updateBabies(dt);
+  // Under the water everything goes blue and murky
+  const under = camera.position.y < -0.05;
+  el("water").style.opacity = under ? 1 : 0;
+  scene.fog.near = under ? 1 : FOG_NEAR;
+  if (under) {
+    scene.fog.color.copy(UNDER_FOG);
+    scene.fog.far = 45;
+    renderer.setClearColor(UNDER_FOG);
+  }
+  skyDome.visible = !under;
 }
 
 // ===== Monkeys that stay =====
@@ -2354,6 +2559,16 @@ function findNear() {
   state.logs.forEach(function (log, n) {
     const end = { x: log.x + Math.cos(log.dir) * log.high * 0.5, z: log.z + Math.sin(log.dir) * log.high * 0.5 };
     offer(Math.min(gap(me, log), gap(me, end)), 2.5, "Chop up the fallen tree (wood +3)", function () { chopLog(n); });
+  });
+  // Lost Park: the carousel, the baby dinosaurs, and the ice cream stand
+  if (!me.carousel) offer(gap(me, CAROUSEL) - CAROUSEL.r, 2, "Ride the Dino Carousel", rideCarousel);
+  for (const b of babies) offer(gap(me, b), 1.8, "Pet the baby " + b.name, function () { petBaby(b); });
+  offer(gap(me, ICECREAM), 2.6, "Make an ice cream (2 berries)", function () {
+    if (state.bag.berry < 2) return say("The old ice cream machine still works! Put in 2 berries and it makes berry ice cream.", 4);
+    state.bag.berry -= 2;
+    state.food = Math.min(100, state.food + 30);
+    sound(function () { playNoise(0, 0.6, 1200, 600, 0.08); playTone(0.7, 0.15, 900, 1200, 0.05); });
+    say("Whirr, whirr... the old machine squirts out a big swirly berry ice cream. Mmmm! (Food +30)", 4);
   });
   // Feeding the mosasaur
   const feedAt = stadiumSpot(STADIUM.feedTurn, 1.05);
@@ -3309,7 +3524,8 @@ function tick(dt) {
 
   updateMonoMove(dt);
   updateMosasaur(dt);
-  if (me.train) updateTrain(dt);
+  if (me.carousel) updateCarousel(dt);
+  else if (me.train) updateTrain(dt);
   else if (me.zip) updateZip(dt);
   else moveMe(dt);
   updateMonkeys(dt);
@@ -3332,6 +3548,12 @@ function tick(dt) {
     const parkWords = {
       "Lost Park": "Long ago this was a dinosaur park. Look out for the Great Aviary and the Mosasaur Stadium!",
       "The Great Aviary": "A gigantic glass dome, as tall as a skyscraper, full of pterosaurs! Some fly in and out through a huge crack near the top.",
+      "Lost Park Visitor Centre": "There's a giant skeleton in the middle, and an old gift shop in the corner. Is there anything left on the shelves?",
+      "Petting Zoo": "Baby dinosaurs! Go and pet them (gently).",
+      "Dino Carousel": "An old merry-go-round with dinosaurs to ride. It still works!",
+      "Rainbow Reef": "Corals of every colour, and shoals of fish! Look for seashells on the sea floor.",
+      "The Glowing Grotto": "A cave under a rocky island, full of glowing blue crystals!",
+      "The Sunken Ferry": "The old Lost Park ferry, lying on the sea floor. Swim in through the hole in its side... is that a chest?",
       "Mosasaur Stadium": "Rows and rows of seats round a deep blue lagoon... and something ENORMOUS is swimming in it! Bring a fish to the feeding platform.",
     };
     if (parkWords[here] && !state.visited[here]) {
@@ -3477,6 +3699,21 @@ mapBase.width = mapBase.height = 150;
   pen.fillStyle = "#2a7aa8";
   pen.beginPath(); pen.ellipse(STADIUM.x / MAP_SCALE + 75.5, STADIUM.z / MAP_SCALE + 75.5, STADIUM.rx / MAP_SCALE, STADIUM.rz / MAP_SCALE, PARK_ARM.a, 0, Math.PI * 2); pen.fill();
   pen.stroke();
+  for (const spot of [VISITOR, ZOO, CAROUSEL]) {
+    pen.fillStyle = "#000";
+    pen.fillRect(spot.x / MAP_SCALE + 73, spot.z / MAP_SCALE + 73, 5, 5);
+    pen.fillStyle = "#ffd23a";
+    pen.fillRect(spot.x / MAP_SCALE + 74, spot.z / MAP_SCALE + 74, 3, 3);
+  }
+  if (state.fins) {
+    // Under the sea
+    for (const spot of [REEF, GROTTO, FERRY]) {
+      pen.strokeStyle = "#7ae8ff";
+      pen.lineWidth = 1.5;
+      pen.beginPath(); pen.arc(spot.x / MAP_SCALE + 75.5, spot.z / MAP_SCALE + 75.5, 3, 0, Math.PI * 2); pen.stroke();
+    }
+    pen.lineWidth = 1;
+  }
   const label = parkSpot(300, 0);
   pen.fillStyle = "#000";
   pen.fillText("Lost Park", label.x / MAP_SCALE + 66, label.z / MAP_SCALE + 72);
@@ -3576,6 +3813,8 @@ function drawHud() {
   el("food-fill").style.width = state.food + "%";
   el("run-fill").style.width = me.stamina * 100 + "%";
   el("jet-bar").hidden = el("jet-label").hidden = !state.wings;
+  el("air-bar").hidden = el("air-label").hidden = !state.fins;
+  if (state.fins) el("air-fill").style.width = state.air / AIR_SECS * 100 + "%";
   if (state.wings) el("jet-fill").style.width = (state.jetFuel || 0) / wingsSecs() * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
   setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : placeAt(me.x, me.z)));
@@ -3696,6 +3935,7 @@ function draw(dt) {
   for (const spark of monoSparks) spark.visible = Math.sin(wall * 23 + spark.id) > 0.55;
   updateCritters(dt, wall, dark, storm);
   updateAviaryFlyers(dt);
+  drawSea(dt);
   if (jetGlint) jetGlint.visible = !state.wings && Math.sin(wall * 1.7) > 0.97;
   drawSplashes(dt);
   fallWater.offset.y += dt * 1.2;
@@ -3822,6 +4062,9 @@ function load() {
 
 function begin(saved) {
   me.zip = null;
+  me.carousel = null;
+  me.swimming = false;
+  me.fly = false;
   me.train = null;
   monoMove = null;
   if (monoCar) monoCar.visible = true;
@@ -3965,7 +4208,7 @@ window.addEventListener("keydown", function (e) {
   }
   if (mode !== "play") return;
   if (e.code === "KeyE" && near) near.act();
-  else if (e.code === "Space" && me.fly) return;          // (Space makes you go up when you're flying)
+  else if (e.code === "Space" && (me.fly || me.swimming)) return;          // (Space makes you go up when you're flying or swimming)
   else if (e.code === "Space" || e.code === "KeyJ") jab();
   else if (e.code === "KeyV") toggleJets();
   else if (e.code === "KeyF") throwSpear();
@@ -4072,6 +4315,7 @@ el("won-close").addEventListener("click", function () {
 makeDinos();
 makeMonkeys();
 makeAviaryFlyers();
+makeBabies();
 makeFlyers();
 rebuildHome();
 for (const type in finds) drawFinds(type, 0);
@@ -4098,7 +4342,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

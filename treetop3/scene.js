@@ -123,6 +123,7 @@ function forestAt(x, z) {
   const inDome = Math.hypot(x - AVIARY.x, z - AVIARY.z);
   if (inDome < AVIARY.r + 5) return inDome < AVIARY.r * 0.6 && Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z) > 11 ? 0.35 : 0;
   if (gap(here, parkSpot(262, 0)) < 12) return 0;
+  if (gap(here, VISITOR) < 18 || gap(here, ZOO) < ZOO.half + 5 || gap(here, CAROUSEL) < CAROUSEL.r + 6 || gap(here, ICECREAM) < 5) return 0;      // (the Visitor Centre, the Petting Zoo, the carousel and the ice cream stand)
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
   if (gap(here, { x: HOME.x + CASTLE.x, z: HOME.z + CASTLE.z }) < CASTLE.r + 4) return 0;      // (the Treetop Castle is HUGE)                  // (and so does its zip line, so you don't crash into the leaves!)
@@ -186,7 +187,7 @@ const monoSparks = [];       // sparks fizzing on the old monorail's broken wire
 const monoGroup = new THREE.Group();       // everything of the monorail (drawMonorail builds it)
 scene.add(monoGroup);
 let monoCar = null, monoBlocked = false, carBlock = null;
-const sea = piece(scene, new THREE.PlaneGeometry(5000, 5000), new THREE.MeshPhongMaterial({ color: 0x2f9ac8, transparent: true, opacity: 0.8, shininess: 120, specular: 0xfff4d8 }), 0, 0, 0);
+const sea = piece(scene, new THREE.PlaneGeometry(5000, 5000), new THREE.MeshPhongMaterial({ color: 0x2f9ac8, transparent: true, opacity: 0.8, shininess: 120, specular: 0xfff4d8, side: THREE.DoubleSide }), 0, 0, 0);     // (double-sided, so you see the surface from underneath too)
 sea.rotation.x = -Math.PI / 2;
 
 // The sun, the moon and the stars (game.js moves them round the sky)
@@ -375,6 +376,13 @@ function wadeLine(angle) {
       finds.wire.push({ x: x, z: z, y: groundAt(st.x, st.z) + 0.6, back: 0 });
     }
   }
+  // The Turbo fins on a shelf in the Visitor Centre's gift shop, seashells on the sea floor,
+  // the ferry's treasure chest, and glow crystals in the grotto
+  const fin = visitorSpot(VISITOR.w / 2 - 4, VISITOR.d / 2 - 4);
+  finds.fins = [{ x: fin.x, z: fin.z, y: groundAt(VISITOR.x, VISITOR.z) + 1.2, back: 0 }];
+  finds.shell = SHELL_SPOTS.map(function (p) { return { x: p.x, z: p.z, y: groundAt(p.x, p.z) + 0.15, back: 0 }; });
+  finds.ferrychest = [{ x: FERRY.x + 6, z: FERRY.z, y: groundAt(FERRY.x, FERRY.z) + 0.8, back: 0 }];
+  finds.crystal = [0, 1.6, 3.2, 4.8].map(function (a) { const x = GROTTO.x + Math.cos(a) * 5, z = GROTTO.z + Math.sin(a) * 5; return { x: x, z: z, y: groundAt(GROTTO.x, GROTTO.z) + 0.5, back: 0 }; });
   finds.jetwings = [{ x: AVIARY.secret.x, z: AVIARY.secret.z, y: groundAt(AVIARY.secret.x, AVIARY.secret.z) + 0.2, back: 0 }];
   finds.oviEgg = OVI_NESTS.map(function (nest) { return { x: nest.x, z: nest.z, y: groundAt(nest.x, nest.z) + 0.25, back: 0 }; });
   finds.tooth = [{ x: RIDGE.x + 6, z: RIDGE.z + 4, y: groundAt(RIDGE.x + 6, RIDGE.z + 4), back: 0 }];
@@ -454,6 +462,10 @@ const FIND_LOOKS = {
   oviEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ad0e8, each: 1, size: 0.8 },
   wire: { shape: new THREE.TorusGeometry(0.22, 0.07, 6, 12), colour: 0xff6a2a, each: 1, glow: 0x3a1000 },
   jetwings: { shape: new THREE.BoxGeometry(0.8, 0.08, 0.3), colour: 0xc8d0d8, each: 1 },
+  fins: { shape: new THREE.BoxGeometry(0.35, 0.08, 0.7), colour: 0xff8a1a, each: 1 },
+  shell: { shape: new THREE.ConeGeometry(0.2, 0.25, 7), colour: 0xffd8e8, each: 1 },
+  ferrychest: { shape: new THREE.BoxGeometry(1.2, 0.8, 0.8), colour: 0x8a5a2a, each: 1 },
+  crystal: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x6ae8ff, each: 1, glow: 0x2a8aaa },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
   ice: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x9ae8ff, each: 1, glow: 0x2a6a8a },
   frostberry: { shape: new THREE.SphereGeometry(0.14, 6, 5), colour: 0x5a7aff, each: 4 },
@@ -2500,6 +2512,22 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     ball(g, bright(0xf4f8ff), 0.15, lx, DECK + 2.05, lz).castShadow = false;
     moving.pearlGlow = glow(g, 0xd8e8ff, 1.2, lx, DECK + 2.05, lz);
   }
+  if (built.shells) {
+    // seashells strung all the way round the railing
+    const tones = [0xffd8e8, 0xfff0c8, 0xd8f0ff, 0xffe0c0];
+    for (let n = 0; n < 28; n++) {
+      const a = n / 28 * Math.PI * 2;
+      const sh = piece(g, new THREE.ConeGeometry(0.07, 0.12, 6), paint(tones[n % 4]), Math.cos(a) * (DECK_R - 0.05), DECK + 0.85 - Math.abs(Math.sin(n * 1.7)) * 0.1, Math.sin(a) * (DECK_R - 0.05));
+      sh.rotation.x = Math.PI;
+    }
+  }
+  if (built.glowjar) {
+    const a = Math.PI / 2 + 0.5;
+    const jx = Math.cos(a) * (R + 0.5), jz = Math.sin(a) * (R + 0.5);
+    piece(g, new THREE.CylinderGeometry(0.18, 0.18, 0.4, 10), new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.45 }), jx, DECK + 0.2, jz);
+    ball(g, bright(0x6ae8ff), 0.1, 0.12, 0.1, jx, DECK + 0.18, jz);
+    glow(g, 0x6ae8ff, 1.3, jx, DECK + 0.25, jz);
+  }
   if (built.idolstand) {
     const ix = Math.cos(0.25) * 4.3, iz = Math.sin(0.25) * 4.3;
     box(g, paint(0x9a9282), 0.6, 0.8, 0.6, ix, DECK + 0.4, iz);
@@ -3178,6 +3206,283 @@ scene.add(mosasaur.group);
   g.add(sign);
   shade(g);
   scene.add(g);
+})();
+
+
+// ===== More of Lost Park =====
+// A canvas sign with words on it
+function signFace(lines, back, front, big) {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 128;
+  const pen = c.getContext("2d");
+  pen.fillStyle = back; pen.fillRect(0, 0, 512, 128);
+  pen.fillStyle = front; pen.textAlign = "center";
+  pen.font = "bold " + (big || 54) + "px sans-serif";
+  if (lines.length === 1) pen.fillText(lines[0], 256, 84);
+  else { pen.fillText(lines[0], 256, 58); pen.font = "bold 34px sans-serif"; pen.fillText(lines[1], 256, 106); }
+  return new THREE.MeshLambertMaterial({ map: new THREE.CanvasTexture(c) });
+}
+// The Visitor Centre: a big building with a glass front, a rotunda with a cracked dome, a giant
+// skeleton, and a gift shop where the Turbo fins sit on a shelf
+(function () {
+  const V = VISITOR, hw = V.w / 2, hd = V.d / 2;
+  const g = new THREE.Group();
+  g.position.set(V.x, groundAt(V.x, V.z), V.z);
+  g.rotation.y = -V.turn;
+  const wallPaint = paint(0xe0d8c8), trim = paint(0x7a6a52), glassPaint = new THREE.MeshPhongMaterial({ color: 0x9ad0e8, transparent: true, opacity: 0.35, shininess: 90 });
+  box(g, paint(0xb8b0a0), V.w, 0.3, V.d, 0, 0.15, 0);
+  box(g, wallPaint, V.w, 6, 0.4, 0, 3, -hd);
+  box(g, wallPaint, 0.4, 6, V.d, -hw, 3, 0);
+  box(g, wallPaint, 0.4, 6, V.d, hw, 3, 0);
+  // The front: big windows, and a doorway in the middle
+  box(g, glassPaint, hw - 2, 5, 0.15, -(hw + 2) / 2, 2.8, hd);
+  box(g, glassPaint, hw - 2, 5, 0.15, (hw + 2) / 2, 2.8, hd);
+  box(g, trim, V.w, 1, 0.5, 0, 5.8, hd);
+  box(g, trim, 0.4, 5.5, 0.5, -2, 2.75, hd);
+  box(g, trim, 0.4, 5.5, 0.5, 2, 2.75, hd);
+  // The roof, with a big hole fallen in (so light gets in)
+  box(g, paint(0x8a7a62), V.w + 0.6, 0.4, V.d * 0.45, 0, 6.2, -V.d * 0.28);
+  box(g, paint(0x8a7a62), V.w * 0.4, 0.4, V.d * 0.55, -V.w * 0.3, 6.2, V.d * 0.22);
+  const fallen = box(g, paint(0x8a7a62), V.w * 0.35, 0.4, V.d * 0.4, V.w * 0.25, 1.5, V.d * 0.15);
+  fallen.rotation.set(0.5, 0.2, 0.3);
+  // The rotunda in the middle, with a cracked glass dome on top
+  // (a ring of tall pillars, so you can see the skeleton inside)
+  for (let n = 0; n < 10; n++) {
+    const a = n / 10 * Math.PI * 2;
+    post(g, wallPaint, 0.35, 0.4, 8, Math.cos(a) * 5, 4, -2 + Math.sin(a) * 5);
+  }
+  piece(g, new THREE.TorusGeometry(5, 0.4, 6, 24), trim, 0, 8, -2).rotation.x = Math.PI / 2;
+  const dome = piece(g, new THREE.SphereGeometry(5.2, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), glassPaint, 0, 8, -2);
+  dome.material = glassPaint.clone();
+  dome.material.side = THREE.DoubleSide;
+  // The big sign over the door
+  const face = signFace(["LOST PARK", "VISITOR CENTRE"], "#2a5a3a", "#ffd23a");
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(10, 2.4, 0.2), [trim, trim, trim, trim, face, face]);
+  sign.position.set(0, 7.6, hd + 0.3);
+  sign.rotation.z = -0.05;
+  g.add(sign);
+  // A giant skeleton in the rotunda: a T. rex made of bones
+  const bone = paint(0xf0e8d4), sk = new THREE.Group();
+  sk.position.set(0, 0.3, -2);
+  sk.rotation.y = 0.6;
+  for (const s of [-1, 1]) {
+    post(sk, bone, 0.15, 0.18, 2.6, s * 0.7, 1.3, 0.6);
+    post(sk, bone, 0.15, 0.18, 2.4, s * 0.7, 3.4, 0.4).rotation.x = 0.4;
+  }
+  for (let n = 0; n < 10; n++) ball(sk, bone, 0.3, 0.3, 0.3, 0, 4.6 + Math.sin(n * 0.3) * 0.3, 1.8 - n * 0.55);       // the backbone
+  for (let n = 0; n < 6; n++) {
+    const rib = piece(sk, new THREE.TorusGeometry(0.75, 0.06, 4, 10, Math.PI), bone, 0, 4.4, 0.6 - n * 0.35);
+    rib.rotation.set(0, Math.PI / 2, Math.PI);
+  }
+  for (let n = 0; n < 8; n++) ball(sk, bone, 0.22 - n * 0.02, 0.22 - n * 0.02, 0.3, 0, 4.3 - n * 0.35, 2.2 + n * 0.55);  // the tail
+  const skull = new THREE.Group();
+  skull.position.set(0, 4.9, -3.6);
+  ball(skull, bone, 0.6, 0.55, 1.1, 0, 0, 0);
+  ball(skull, paint(0x2a2620), 0.15, 0.15, 0.15, 0.45, 0.2, -0.2);
+  ball(skull, paint(0x2a2620), 0.15, 0.15, 0.15, -0.45, 0.2, -0.2);
+  for (let n = 0; n < 6; n++) piece(skull, new THREE.ConeGeometry(0.06, 0.25, 4), bone, (n % 2 ? 0.4 : -0.4), -0.5, -0.9 + n * 0.25).rotation.x = Math.PI;
+  sk.add(skull);
+  g.add(sk);
+  // The gift shop corner: a counter, shelves of toy dinosaurs, and a rack of old snorkels and fins
+  box(g, trim, 5, 1.1, 1.2, hw - 4, 0.55, hd - 4);
+  box(g, trim, 0.3, 3.5, 4, hw - 0.6, 1.75, -hd + 3.5);
+  for (let n = 0; n < 3; n++) {
+    box(g, trim, 0.9, 0.08, 4, hw - 0.9, 0.8 + n * 1.1, -hd + 3.5);
+    for (let k = 0; k < 5; k++) ball(g, paint([0x4ab84a, 0xff8a3a, 0x3a8ad8, 0xd84a8a, 0xffd23a][(n + k) % 5]), 0.18, 0.15, 0.25, hw - 0.9, 1.0 + n * 1.1, -hd + 1.9 + k * 0.8);
+  }
+  shade(g);
+  scene.add(g);
+})();
+
+// The Petting Zoo: a low fence, some hay, a trough and a sign (game.js makes the babies walk about)
+(function () {
+  const Z = ZOO, h = Z.half;
+  const wood = paint(0xc8843a), dark = paint(0x8a5a2a);
+  const y0 = groundAt(Z.x, Z.z);
+  const sides = [[[-h, -h], [h, -h]], [[-h, h], [h, h]], [[-h, -h], [-h, h]], [[h, -h], [h, -1.5]], [[h, 1.5], [h, h]]];
+  for (const [[ax, az], [bx, bz]] of sides) {
+    const long = Math.hypot(bx - ax, bz - az), count = Math.round(long / 1.5);
+    for (let n = 0; n <= count; n++) post(scene, dark, 0.08, 0.1, 1.2, Z.x + ax + (bx - ax) * n / count, y0 + 0.6, Z.z + az + (bz - az) * n / count);
+    for (const high of [0.4, 0.9]) box(scene, wood, Math.abs(bx - ax) + 0.1, 0.1, Math.abs(bz - az) + 0.1, Z.x + (ax + bx) / 2, y0 + high, Z.z + (az + bz) / 2);
+  }
+  piece(scene, new THREE.CylinderGeometry(h * 1.15, h * 1.15, 0.05, 16), paint(0xe0c878), Z.x, y0 + 0.03, Z.z);
+  for (let n = 0; n < 3; n++) box(scene, paint(0xd8b85a), 1.2, 0.8, 0.8, Z.x - 5 + n * 1.3, y0 + 0.4, Z.z - 6.5);
+  box(scene, dark, 2.4, 0.5, 0.8, Z.x - 5, y0 + 0.25, Z.z + 6);
+  box(scene, paint(0x5ab8e8), 2.1, 0.05, 0.55, Z.x - 5, y0 + 0.5, Z.z + 6);
+  const face = signFace(["PETTING ZOO", "BE GENTLE!"], "#ffd23a", "#6a3a1a");
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(3, 0.75, 0.1), [dark, dark, dark, dark, face, face]);
+  sign.position.set(Z.x + h + 0.8, y0 + 2.1, Z.z + 2.6);
+  sign.rotation.y = Math.PI / 2;
+  scene.add(sign);
+  post(scene, dark, 0.06, 0.06, 2, Z.x + h + 0.8, y0 + 1, Z.z + 2.6);
+})();
+
+// The Dino Carousel: a spinning roundabout with dinosaurs to ride, under a stripy roof
+const carousel = (function () {
+  const C = CAROUSEL;
+  const g = new THREE.Group();
+  g.position.set(C.x, groundAt(C.x, C.z), C.z);
+  piece(g, new THREE.CylinderGeometry(C.r + 0.5, C.r + 0.7, 0.5, 24), paint(0xd8d0c0), 0, 0.25, 0);
+  const spin = new THREE.Group();
+  spin.position.y = 0.5;
+  g.add(spin);
+  piece(spin, new THREE.CylinderGeometry(C.r, C.r, 0.3, 24), paint(0xc84a5a), 0, 0.15, 0);
+  piece(spin, new THREE.CylinderGeometry(0.5, 0.5, 5, 10), paint(0xffd23a), 0, 2.8, 0);
+  // the stripy roof
+  const stripes = [0xff5a5a, 0xffffff];
+  for (let n = 0; n < 12; n++) {
+    const wedge = piece(spin, new THREE.ConeGeometry(C.r + 0.8, 2.2, 3, 1, true, n / 12 * Math.PI * 2, Math.PI * 2 / 12), paint(stripes[n % 2]), 0, 6.4, 0);
+    wedge.material.side = THREE.DoubleSide;
+  }
+  const riders = [];
+  const colours = [0x4ab84a, 0xff8a3a, 0x3a8ad8, 0xd84a8a, 0xffd23a, 0x8a5ac8];
+  for (let n = 0; n < 6; n++) {
+    const a = n / 6 * Math.PI * 2;
+    const seat = new THREE.Group();
+    seat.position.set(Math.cos(a) * (C.r - 1.4), 1.4, Math.sin(a) * (C.r - 1.4));
+    seat.rotation.y = -a;
+    post(seat, paint(0xf0e0a0), 0.05, 0.05, 4.4, 0, 1.6, 0);
+    // a chunky little toy dinosaur
+    const col = paint(colours[n]);
+    ball(seat, col, 0.45, 0.4, 0.8, 0, 0, 0);
+    ball(seat, col, 0.25, 0.25, 0.35, 0, 0.55, -0.85);
+    post(seat, col, 0.12, 0.18, 0.6, 0, 0.3, -0.55).rotation.x = 0.7;
+    ball(seat, col, 0.12, 0.12, 0.6, 0, 0.1, 0.9);
+    for (const s of [-1, 1]) post(seat, col, 0.08, 0.1, 0.6, s * 0.25, -0.4, 0);
+    spin.add(seat);
+    riders.push(seat);
+  }
+  const face = signFace(["DINO CAROUSEL"], "#c84a5a", "#ffffff", 50);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(5, 1.2, 0.1), [paint(0xffd23a), paint(0xffd23a), paint(0xffd23a), paint(0xffd23a), face, face]);
+  const front = Math.atan2(parkSpot(285, 0).z - C.z, parkSpot(285, 0).x - C.x);
+  sign.position.set(Math.cos(front) * (C.r + 2), 2.8, Math.sin(front) * (C.r + 2));
+  sign.rotation.y = Math.PI / 2 - front;
+  g.add(sign);
+  post(g, paint(0x8a5a2a), 0.07, 0.07, 2.4, Math.cos(front) * (C.r + 2), 1.2, Math.sin(front) * (C.r + 2));
+  shade(g);
+  scene.add(g);
+  return { group: g, spin: spin, riders: riders };
+})();
+
+// The ice cream stand: a little cart with a stripy umbrella
+(function () {
+  const I = ICECREAM, y0 = groundAt(I.x, I.z);
+  const g = new THREE.Group();
+  g.position.set(I.x, y0, I.z);
+  box(g, paint(0xffc8e0), 2.4, 1.2, 1.2, 0, 0.9, 0);
+  box(g, paint(0xffffff), 2.5, 0.12, 1.3, 0, 1.55, 0);
+  for (const s of [-1, 1]) piece(g, new THREE.TorusGeometry(0.35, 0.08, 6, 12), paint(0x3a3a3a), s * 0.9, 0.35, 0.65);
+  post(g, paint(0xd8d8d8), 0.05, 0.05, 2.4, 0, 2.6, 0);
+  for (let n = 0; n < 8; n++) {
+    const w = piece(g, new THREE.ConeGeometry(1.8, 0.7, 3, 1, true, n / 8 * Math.PI * 2, Math.PI / 4), paint(n % 2 ? 0xff8ac8 : 0xffffff), 0, 3.9, 0);
+    w.material.side = THREE.DoubleSide;
+  }
+  for (let n = 0; n < 3; n++) {
+    piece(g, new THREE.ConeGeometry(0.12, 0.35, 6), paint(0xd8a060), -0.6 + n * 0.6, 1.8, 0).rotation.x = Math.PI;
+    ball(g, paint([0xff8ac8, 0xfff0c8, 0x8a5a3a][n]), 0.15, 0.15, 0.15, -0.6 + n * 0.6, 2.0, 0);
+  }
+  shade(g);
+  scene.add(g);
+})();
+
+// ===== Under the sea =====
+// Rainbow Reef: corals of every colour, swaying kelp, and a giant clam
+(function () {
+  const roll = seeded(321);
+  const colours = [0xff6a8a, 0xffa03a, 0xffd23a, 0x9a5ae8, 0x3ac8d8, 0xff4a4a, 0x6ae86a];
+  for (let n = 0; n < 70; n++) {
+    const a = roll() * Math.PI * 2, far = Math.sqrt(roll()) * REEF.r;
+    const x = REEF.x + Math.cos(a) * far, z = REEF.z + Math.sin(a) * far, y = groundAt(x, z);
+    const col = paint(colours[n % colours.length], new THREE.Color(colours[n % colours.length]).multiplyScalar(0.25).getHex());
+    const kind = n % 4;
+    if (kind === 0) {
+      // branchy coral
+      for (let k = 0; k < 4; k++) post(scene, col, 0.08, 0.14, 1 + roll() * 1.5, x + (roll() - 0.5) * 0.6, y + 0.6, z + (roll() - 0.5) * 0.6).rotation.set((roll() - 0.5) * 0.8, 0, (roll() - 0.5) * 0.8);
+    } else if (kind === 1) {
+      ball(scene, col, 0.6 + roll() * 0.6, 0.4 + roll() * 0.4, 0.6 + roll() * 0.6, x, y + 0.2, z);          // brain coral
+    } else if (kind === 2) {
+      // tall kelp
+      piece(scene, new THREE.CylinderGeometry(0.06, 0.1, 3 + roll() * 3, 4), paint(0x3a8a3a), x, y + 2, z).rotation.z = (roll() - 0.5) * 0.3;
+    } else {
+      piece(scene, new THREE.ConeGeometry(0.4, 1.2, 6, 1, true), col, x, y + 0.6, z).material.side = THREE.DoubleSide;    // tube coral
+    }
+  }
+  // A giant clam
+  const cy = groundAt(REEF.x, REEF.z);
+  ball(scene, paint(0x9a8ab8), 1.4, 0.4, 1.1, REEF.x, cy + 0.3, REEF.z);
+  const lid = ball(scene, paint(0xb8a8d8), 1.4, 0.35, 1.1, REEF.x, cy + 0.8, REEF.z - 0.6);
+  lid.rotation.x = -0.6;
+})();
+// The Sunken Ferry: the old park ferry, lying on the sea floor, with a hole in its side
+(function () {
+  const F = FERRY, y0 = groundAt(F.x, F.z);
+  const hull = paint(0xe8e8e0), red = paint(0xb83a2a), rust = paint(0x8a5a3a), dark = paint(0x3a4a4a);
+  const g = new THREE.Group();
+  g.position.set(F.x, y0, F.z);
+  g.rotation.z = 0.08;
+  box(g, red, F.long, 0.4, F.wide, 0, 0.2, 0);                                   // the bottom
+  box(g, hull, F.long, 3.2, 0.3, 0, 1.8, -F.wide / 2);
+  box(g, hull, F.long / 2 - 2.5, 3.2, 0.3, -F.long / 4 - 1.25, 1.8, F.wide / 2);  // (the side with the hole)
+  box(g, hull, F.long / 2 - 2.5, 3.2, 0.3, F.long / 4 + 1.25, 1.8, F.wide / 2);
+  box(g, hull, 0.3, 3.2, F.wide, -F.long / 2, 1.8, 0);
+  box(g, hull, 0.3, 3.2, F.wide, F.long / 2, 1.8, 0);
+  box(g, red, F.long, 0.4, 0.4, 0, 3.4, F.wide / 2);
+  box(g, red, F.long, 0.4, 0.4, 0, 3.4, -F.wide / 2);
+  // The cabin on top, tipped over a bit, and a funnel
+  const cabin = box(g, hull, 9, 2.4, 5, -3, 4.6, 0);
+  cabin.rotation.z = -0.1;
+  for (let n = 0; n < 4; n++) box(g, dark, 1.2, 0.8, 5.05, -6 + n * 2, 4.9, 0);
+  piece(g, new THREE.CylinderGeometry(0.8, 0.9, 2.2, 10), red, 4, 5, 0).rotation.z = 0.3;
+  for (let n = 0; n < 6; n++) box(g, rust, 0.6 + n * 0.2, 0.3, 0.05, -12 + n * 4, 1 + (n % 2), -F.wide / 2 - 0.17);
+  const face = signFace(["LOST PARK FERRY"], "#e8e8e0", "#2a5a8a", 46);
+  const name = new THREE.Mesh(new THREE.BoxGeometry(8, 1.2, 0.05), [hull, hull, hull, hull, face, face]);
+  name.position.set(-8, 2.6, -F.wide / 2 - 0.2);
+  name.rotation.y = Math.PI;
+  g.add(name);
+  shade(g);
+  scene.add(g);
+})();
+// The Glowing Grotto: a rocky islet with a cave underneath, full of glowing blue crystals
+const grottoGlows = [];
+(function () {
+  const G = GROTTO, y0 = groundAt(G.x, G.z);
+  const rock = paint(0x5a5a62);
+  const g = new THREE.Group();
+  g.position.set(G.x, y0, G.z);
+  // a ring of big rocks, with a gap for the way in, and a rocky roof that pokes out of the water
+  for (let n = 0; n < 16; n++) {
+    const a = n / 16 * Math.PI * 2;
+    let off = a - G.door;
+    off = Math.atan2(Math.sin(off), Math.cos(off));
+    if (Math.abs(off) < 0.32) continue;
+    const r = piece(g, new THREE.DodecahedronGeometry(2.4 + (n % 3) * 0.5, 0), rock, Math.cos(a) * G.r, 3.5, Math.sin(a) * G.r);
+    r.scale.set(1, 2, 1);
+    r.rotation.set(n, n * 2, 0);
+  }
+  const roof = piece(g, new THREE.SphereGeometry(G.r + 2, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), rock, 0, 6, 0);
+  roof.scale.y = 0.45;
+  roof.material = rock.clone();
+  roof.material.side = THREE.DoubleSide;
+  // glowing crystals inside
+  for (let n = 0; n < 9; n++) {
+    const a = n * 0.7, far = 3 + (n % 3) * 2;
+    const c = piece(g, new THREE.OctahedronGeometry(0.5 + (n % 2) * 0.3, 0), new THREE.MeshPhongMaterial({ color: 0x6ae8ff, emissive: 0x2a8aaa, shininess: 120 }), Math.cos(a) * far, 0.6, Math.sin(a) * far);
+    c.scale.y = 2;
+    grottoGlows.push(c);
+  }
+  shade(g);
+  scene.add(g);
+})();
+// Little fish that swim round and round the reef (game.js moves them)
+const reefFish = (function () {
+  const many = 60;
+  const mesh = new THREE.InstancedMesh(new THREE.ConeGeometry(0.15, 0.5, 5), new THREE.MeshLambertMaterial({ color: 0xffffff }), many);
+  const tint = new THREE.Color();
+  const palette = [0xffd23a, 0xff6a3a, 0x3ac8ff, 0xff8ac8, 0x8aff6a];
+  for (let n = 0; n < many; n++) mesh.setColorAt(n, tint.setHex(palette[n % palette.length]));
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return mesh;
 })();
 
 // ----- The Sky Lodge -----

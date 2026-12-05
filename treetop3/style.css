@@ -79,6 +79,18 @@ a {
   transition: box-shadow 0.25s;
 }
 
+/* Underwater: everything looks blue, with rippling light */
+#water {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s;
+  background:
+    radial-gradient(ellipse at 50% -20%, rgba(160, 230, 255, 0.35), transparent 60%),
+    linear-gradient(rgba(30, 110, 150, 0.25), rgba(10, 50, 90, 0.5));
+}
+
 #splat {
   opacity: 0;
   background:
@@ -122,6 +134,7 @@ a {
 #food-fill { background: #ffb84a; }
 #run-fill { background: #8ff3ff; }
 #jet-fill { background: linear-gradient(90deg, #ff6a2a, #ffd23a); }
+#air-fill { background: linear-gradient(90deg, #3a8ad8, #9ae8ff); }
 
 #clock,
 #keys-line,
