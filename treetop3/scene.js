@@ -123,6 +123,7 @@ function forestAt(x, z) {
   const inDome = Math.hypot(x - AVIARY.x, z - AVIARY.z);
   if (inDome < AVIARY.r + 5) return inDome < AVIARY.r * 0.6 && Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z) > 11 ? 0.35 : 0;
   if (gap(here, parkSpot(262, 0)) < 12) return 0;
+  if (gap(here, dockSpot(-6, 0)) < 12) return 0;      // (the start of the dock)
   if (gap(here, VISITOR) < 18 || gap(here, ZOO) < ZOO.half + 5 || gap(here, CAROUSEL) < CAROUSEL.r + 6 || gap(here, ICECREAM) < 5) return 0;      // (the Visitor Centre, the Petting Zoo, the carousel and the ice cream stand)
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
@@ -3691,6 +3692,80 @@ const under = (function () {
     box(scene, paint(0x3a2e24), 0.7, 0.06, 0.08, n.x, y + 0.01, n.z);
     piece(scene, new THREE.TorusGeometry(0.1, 0.025, 4, 8), paint(0x3a3a3a), n.x + 0.25, y + 0.04, n.z).rotation.x = Math.PI / 2;
   }
+})();
+
+
+// ===== Treetop Dock and its motorboat =====
+(function () {
+  const plank = paint(0xa87a4a), dark = paint(0x6a4a2a), rope = paint(0xd8c890);
+  const g = new THREE.Group();
+  g.position.set(DOCK.x, 0, DOCK.z);
+  g.rotation.y = -DOCK.turn;                          // (so "x" runs out along the dock)
+  const Y = DOCK.y;
+  // The walkway and the wide end, plank by plank
+  for (let u = -7; u < DOCK.long; u += 0.55) {
+    const wide = u > DOCK.long - 5 ? 12 : DOCK.wide;
+    box(g, (Math.round(u / 0.55) % 3) ? plank : paint(0x9a6e42), 0.5, 0.12, wide, u + 0.25, Y - 0.06, 0);
+  }
+  // Posts going down into the water
+  for (let u = -4; u < DOCK.long; u += 3.5) {
+    for (const v of [-1, 1]) post(g, dark, 0.14, 0.16, 9, u, Y - 4.5, v * (DOCK.wide / 2 + 0.1));
+  }
+  for (const v of [-6, -3, 3, 6]) post(g, dark, 0.14, 0.16, 9, DOCK.long - 0.3, Y - 4.5, v);
+  // Bollards with ropes, tyres hanging off the side, and lamp posts at the end
+  for (const v of [-5.5, 5.5]) {
+    post(g, dark, 0.18, 0.2, 0.6, DOCK.long - 4.5, Y + 0.3, v);
+    piece(g, new THREE.TorusGeometry(0.22, 0.05, 5, 10), rope, DOCK.long - 4.5, Y + 0.45, v).rotation.x = Math.PI / 2;
+    post(g, paint(0x3a3a3a), 0.06, 0.06, 3, DOCK.long - 0.5, Y + 1.5, v);
+    ball(g, paint(0xfff2b0, 0xffd860), 0.22, 0.22, 0.22, DOCK.long - 0.5, Y + 3.1, v);
+  }
+  for (let u = 2; u < DOCK.long - 6; u += 6) {
+    const tyre = piece(g, new THREE.TorusGeometry(0.35, 0.12, 6, 12), paint(0x1a1a1a), u, Y - 0.6, DOCK.wide / 2 + 0.25);
+    tyre.rotation.y = Math.PI / 2;
+  }
+  // The sign where the dock starts
+  const face = signFace(["TREETOP DOCK"], "#2a6a9a", "#ffffff", 56);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.9, 0.1), [dark, dark, dark, dark, face, face]);
+  sign.position.set(-6.5, Y + 2.2, 2.4);
+  sign.rotation.y = Math.PI / 2;
+  g.add(sign);
+  post(g, dark, 0.07, 0.07, 2.4, -6.5, Y + 1, 2.4);
+  // A bench to sit and watch the sea, and a box of fishing rods
+  box(g, plank, 2, 0.1, 0.5, DOCK.long - 2, Y + 0.45, -4.6);
+  box(g, dark, 1, 0.5, 0.6, DOCK.long - 2.5, Y + 0.25, 4.6);
+  for (let n = 0; n < 3; n++) post(g, paint(0x8a6a3a), 0.02, 0.02, 2.2, DOCK.long - 2.8 + n * 0.3, Y + 1.3, 4.6).rotation.z = 0.25;
+  shade(g);
+  scene.add(g);
+})();
+// Buoys bobbing in the water round the dock (game.js bobs them)
+const buoys = [];
+for (let n = 0; n < 5; n++) {
+  const p = dockSpot(DOCK.long + 8 + n * 9, (n % 2 ? 1 : -1) * (8 + n * 3));
+  const b = new THREE.Group();
+  b.position.set(p.x, 0, p.z);
+  ball(b, paint(n % 2 ? 0xff4a3a : 0xffffff), 0.5, 0.5, 0.5, 0, 0.1, 0);
+  post(b, paint(0xff4a3a), 0.05, 0.05, 1, 0, 0.8, 0);
+  scene.add(b);
+  buoys.push(b);
+}
+// The motorboat: a white hull with a red stripe, a windscreen, seats and an outboard motor at the back.
+// Its front points along -z (the way you look when you sit in it).
+const boatModel = (function () {
+  const g = new THREE.Group();
+  const white = paint(0xf4f4f0), red = paint(0xd8442e);
+  box(g, white, 2.2, 0.9, 5, 0, 0.25, 0.3);
+  const nose = piece(g, new THREE.ConeGeometry(1.15, 2, 4), white, 0, 0.25, -3.1);
+  nose.rotation.set(-Math.PI / 2, Math.PI / 4, 0);
+  nose.scale.set(1, 1, 0.6);
+  box(g, red, 2.25, 0.18, 5, 0, 0.45, 0.3);
+  box(g, paint(0x8a6a4a), 1.9, 0.08, 4.4, 0, 0.62, 0.4);                // the floor inside
+  box(g, new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.4 }), 1.8, 0.6, 0.06, 0, 1.0, -1.2).rotation.x = -0.4;
+  box(g, paint(0x3a5a8a), 1.6, 0.4, 0.6, 0, 0.85, 0.6);                  // the seat
+  box(g, paint(0x2a2a2a), 0.5, 0.9, 0.6, 0, 0.7, 3);                     // the outboard motor
+  box(g, paint(0x2a2a2a), 0.12, 0.8, 0.12, 0, 0.0, 3.1);
+  shade(g);
+  scene.add(g);
+  return g;
 })();
 
 // ----- The Sky Lodge -----

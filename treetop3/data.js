@@ -475,6 +475,7 @@ function placeAt(x, z) {
     if (gap(here, st) < MONO_R + 2) return st.name;
   }
   if (stadiumE(x, z) < 1.9) return STADIUM.name;
+  if (gap(here, dockSpot(10, 0)) < 20) return DOCK.name;
   for (const spot of [VISITOR, ZOO, CAROUSEL, REEF, GROTTO, FERRY]) {
     if (gap(here, spot) < (spot.r || spot.half || 13) + 3) return spot.name;
   }
@@ -1018,3 +1019,24 @@ function underPlace(x, z) {
   return "The maintenance tunnels";
 }
 
+
+// ===== Treetop Dock =====
+// A wooden dock out into the sea, next to the Old Boathouse, with a motorboat you can drive
+const DOCK = (function () {
+  const a = 1.0;
+  let r = 150;
+  while (r < 400 && groundAt(Math.cos(a) * r, Math.sin(a) * r) > 0.3) r += 1;
+  return { x: Math.cos(a) * r, z: Math.sin(a) * r, turn: a, long: 28, wide: 3.4, y: 1.4, name: "Treetop Dock" };
+})();
+// A spot on the dock: "u" is how far out along it (0 = where the beach ends), "v" how far to the side
+function dockSpot(u, v) {
+  const t = DOCK.turn;
+  return { x: DOCK.x + Math.cos(t) * u - Math.sin(t) * v, z: DOCK.z + Math.sin(t) * u + Math.cos(t) * v };
+}
+// Are you standing on the dock? (It's T-shaped: a long walkway with a wide end.)
+function onDock(x, z) {
+  const dx = x - DOCK.x, dz = z - DOCK.z, t = DOCK.turn;
+  const u = dx * Math.cos(t) + dz * Math.sin(t), v = -dx * Math.sin(t) + dz * Math.cos(t);
+  if (u > -7 && u < DOCK.long && Math.abs(v) < DOCK.wide / 2) return true;
+  return u > DOCK.long - 5 && u < DOCK.long && Math.abs(v) < 6;
+}

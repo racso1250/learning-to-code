@@ -40,6 +40,7 @@ function freshState() {
     zips: {},                // the zip line stations you have built: { 0: true, 3: true ... }
     wings: 0,                // your Jet wings: 0 = you haven't found them, then level 1 to 5
     fins: false,             // have you found the Turbo fins?
+    boat: null,              // where the motorboat is: { x, z, yaw } (it starts at Treetop Dock)
     hatches: {},             // the secret hatches into the tunnels you have found
     labOpen: false,          // have you opened the Hybrid Lab's door?
     air: 20,                 // how many seconds of breath you have left underwater
@@ -340,6 +341,7 @@ function groundFree(x, z) {
 
 // ===== 4. Moving about =====
 function canWalk(x, z) {
+  if (onDock(x, z)) return true;
   if (state.fins && !me.driving && me.riding === null) return Math.hypot(x, z) < 490;       // (with Turbo fins you can swim anywhere, out to the edge of the world)
   return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
 }
@@ -366,6 +368,7 @@ function moveMe(dt) {
   if (!me.fly && state.wings) state.jetFuel = Math.min(wingsSecs(), (state.jetFuel || 0) + dt * 0.5);     // (Jet wings refuel on the ground)
   if (me.fly) return flyMe(dt);
   if (me.driving) return driveJeep(dt);
+  if (me.boat) return driveBoat(dt);
   const ahead = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const riding = me.riding !== null;
@@ -426,6 +429,11 @@ function moveMe(dt) {
   // Deep water, with Turbo fins on: swimming!
   if (me.under) {
     me.y = UNDER_Y + eyes;
+    return;
+  }
+  if (!me.up && onDock(me.x, me.z)) {
+    me.swimming = false;
+    me.y = Math.max(groundAt(me.x, me.z), DOCK.y) + eyes;
     return;
   }
   if (!me.up && state.fins && groundAt(me.x, me.z) < -1.4) {
@@ -2254,6 +2262,114 @@ function drawUnder(dt) {
   }
 }
 
+
+// ===== Treetop Dock: the motorboat, and fishing =====
+// W goes faster, S slows down (then backs up), A and D steer. Shift for full speed!
+let boatSpeed = 0, wakeAt = 0;
+function boatHome() {
+  const p = dockSpot(DOCK.long - 2.5, 8);          // (in the water, beside the wide end of the dock)
+  return { x: p.x, z: p.z, yaw: -DOCK.turn - Math.PI / 2 };
+}
+function getInBoat() {
+  me.boat = true;
+  boatSpeed = 0;
+  zoom = false;
+  me.yaw = state.boat.yaw;
+  sound(function () { playNoise(0, 0.3, 500, 200, 0.12); playTone(0.3, 0.8, 60, 120, 0.06); });
+  if (!state.boated) say("You climb into the motorboat and pull the cord... BRRRUM! W to go, S to slow down, A and D to steer, Shift for full speed. Steer back to the dock or a beach to get out.", 8);
+  state.boated = true;
+}
+function getOutOfBoat(x, z, words) {
+  me.boat = false;
+  boatSpeed = 0;
+  me.x = x;
+  me.z = z;
+  if (words) say(words, 3);
+  save();
+}
+// Where you could step out of the boat: on to the dock, or on to a beach
+function boatExit() {
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2;
+    for (const far of [2, 3, 4]) {
+      const x = state.boat.x + Math.cos(a) * far, z = state.boat.z + Math.sin(a) * far;
+      if (onDock(x, z)) return { x: x, z: z, dock: true };
+    }
+  }
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2;
+    const x = state.boat.x + Math.cos(a) * 3.5, z = state.boat.z + Math.sin(a) * 3.5;
+    if (groundAt(x, z) > 0.1 && groundFree(x, z) && landLets(x, z)) return { x: x, z: z, dock: false };
+  }
+  return null;
+}
+function boatCanGo(x, z) {
+  return groundAt(x, z) < -0.5 && !onDock(x, z) && Math.hypot(x, z) < 485 && !blockedAt(x, z, 1.2);
+}
+function driveBoat(dt) {
+  const b = state.boat;
+  const throttle = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+  const top = (keys.ShiftLeft || keys.ShiftRight) ? 20 : 13;
+  boatSpeed += throttle * 9 * dt;
+  boatSpeed -= boatSpeed * (throttle ? 0.15 : 0.6) * dt;
+  boatSpeed = clamp(boatSpeed, -4, top);
+  b.yaw += steer * dt * 1.3 * clamp(Math.abs(boatSpeed) / 6, 0.25, 1) * (boatSpeed < 0 ? -1 : 1);
+  const x = b.x - Math.sin(b.yaw) * boatSpeed * dt, z = b.z - Math.cos(b.yaw) * boatSpeed * dt;
+  if (boatCanGo(x, z) && boatCanGo(x - Math.sin(b.yaw) * 2.5 * Math.sign(boatSpeed || 1), z - Math.cos(b.yaw) * 2.5 * Math.sign(boatSpeed || 1))) {
+    b.x = x;
+    b.z = z;
+  } else if (Math.abs(boatSpeed) > 3) {
+    boatSpeed = -boatSpeed * 0.3;
+    shake = 0.4;
+    sound(function () { playNoise(0, 0.25, 500, 150, 0.25); });
+  } else boatSpeed = 0;
+  me.x = b.x + Math.sin(b.yaw) * 0.6;
+  me.z = b.z + Math.cos(b.yaw) * 0.6;
+  me.y = 1.75 + Math.sin(wall * 1.6) * 0.06;
+  me.yaw = b.yaw;
+  me.pitch = clamp(me.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.3, 1.3);
+  // the engine hums, and white water churns up behind you
+  if (Math.abs(boatSpeed) > 1 && wall > wakeAt) {
+    wakeAt = wall + 0.12;
+    sound(function () { playNoise(0, 0.14, 300 + Math.abs(boatSpeed) * 30, 200, 0.04); });
+    if (boatSpeed > 4) {
+      const bx = b.x + Math.sin(b.yaw) * 3.2, bz = b.z + Math.cos(b.yaw) * 3.2;
+      for (let n = 0; n < 3; n++) splashes.push({ x: bx + (Math.random() - 0.5), y: 0.2, z: bz + (Math.random() - 0.5), vx: (Math.random() - 0.5) * 2, vy: 1.5 + Math.random() * 2, vz: (Math.random() - 0.5) * 2, life: 0.8 });
+    }
+  }
+}
+function drawBoat() {
+  const b = state.boat;
+  if (!b) return;
+  boatModel.position.set(b.x, Math.sin(wall * 1.6) * 0.06 - 0.25, b.z);
+  boatModel.rotation.set(me.boat ? -boatSpeed * 0.006 : 0, b.yaw, Math.sin(wall * 1.1) * 0.03);
+  buoys.forEach(function (buoy, n) { buoy.position.y = Math.sin(wall * 1.3 + n) * 0.15; buoy.rotation.z = Math.sin(wall + n) * 0.1; });
+}
+// Fishing off the end of the dock: cast your line, wait for a bite...
+function goFishing() {
+  if (me.fishing) return;
+  me.fishing = { t: 0, bite: 3 + Math.random() * 4 };
+  sound(function () { playNoise(0, 0.3, 2000, 600, 0.08); playNoise(0.5, 0.15, 900, 300, 0.1); });
+  say("You cast your line into the sea... and wait for a bite.", 3);
+}
+function updateFishing(dt) {
+  const f = me.fishing;
+  if (!f) return;
+  f.t += dt;
+  if (!onDock(me.x, me.z) || me.moving) {
+    me.fishing = null;
+    return say("You reel your line back in.", 2);
+  }
+  if (f.t < f.bite) return;
+  me.fishing = null;
+  const luck = Math.random();
+  sound(function () { playNoise(0, 0.3, 1500, 500, 0.15); playJingle(); });
+  if (luck < 0.7) { give("fish", 1); say("Tug, tug... you've caught a fish! Fish +1", 3); }
+  else if (luck < 0.85) { give("shell", 1); say("You reel in... a pretty seashell, stuck on your hook! Seashells +1", 3); }
+  else { give("scrap", 1); say("You reel in something heavy... an old rusty can. Well, it's scrap metal! Scrap +1", 3); }
+}
+
 // ===== Monkeys that stay =====
 // Press M and your monkey friends sit down and wait where they are. Press M again (or E beside one)
 // to call them back.
@@ -2570,6 +2686,14 @@ function findNear() {
     underOffers(offer);
     return best;
   }
+  if (me.boat) {
+    // In the boat: get out on to the dock or a beach (or dive in, with Turbo fins)
+    const out = boatExit();
+    if (out) offer(0, 1, out.dock ? "Climb out on to the dock" : "Jump out on to the beach", function () { getOutOfBoat(out.x, out.z, out.dock ? "You tie the boat up and climb out on to the dock." : "You jump out on to the beach."); });
+    else if (state.fins) offer(0, 1, "Dive into the sea (with your Turbo fins)", function () { getOutOfBoat(state.boat.x + Math.cos(state.boat.yaw) * 2.5, state.boat.z - Math.sin(state.boat.yaw) * 2.5, "SPLASH! You dive over the side of the boat."); });
+    else offer(0, 1, "(Steer to the dock or a beach to get out)", function () { say("Steer the boat to the dock or to a beach to get out.", 3); });
+    return best;
+  }
   if (me.riding !== null) {
     // Riding: E gets you off again
     const p = state.pets[me.riding];
@@ -2690,6 +2814,11 @@ function findNear() {
     const end = { x: log.x + Math.cos(log.dir) * log.high * 0.5, z: log.z + Math.sin(log.dir) * log.high * 0.5 };
     offer(Math.min(gap(me, log), gap(me, end)), 2.5, "Chop up the fallen tree (wood +3)", function () { chopLog(n); });
   });
+  // Treetop Dock: the motorboat, and fishing off the end
+  if (!me.up) {
+    if (state.boat) offer(gap(me, state.boat) - 1.5, 3.2, "Drive the motorboat", getInBoat);
+    if (!me.fishing) offer(gap(me, dockSpot(DOCK.long - 0.8, 0)), 3, "Fish off the end of the dock", goFishing);
+  }
   // Lost Park: the carousel, the baby dinosaurs, and the ice cream stand
   if (!me.carousel) offer(gap(me, CAROUSEL) - CAROUSEL.r, 2, "Ride the Dino Carousel", rideCarousel);
   for (const b of babies) offer(gap(me, b), 1.8, "Pet the baby " + b.name, function () { petBaby(b); });
@@ -3661,6 +3790,7 @@ function tick(dt) {
 
   updateMonoMove(dt);
   updateMosasaur(dt);
+  updateFishing(dt);
   if (me.carousel) updateCarousel(dt);
   else if (me.train) updateTrain(dt);
   else if (me.zip) updateZip(dt);
@@ -3854,6 +3984,15 @@ mapBase.width = mapBase.height = 150;
     pen.lineWidth = 1;
     for (const id in state.hatches) { pen.fillStyle = "#ff8a3a"; pen.fillRect(UNDER_NODES[id].x / MAP_SCALE + 74, UNDER_NODES[id].z / MAP_SCALE + 74, 3, 3); }
   }
+  // Treetop Dock, and the boat (wherever you left it)
+  pen.fillStyle = "#000";
+  pen.fillRect(DOCK.x / MAP_SCALE + 73, DOCK.z / MAP_SCALE + 73, 5, 5);
+  pen.fillStyle = "#c89a5a";
+  pen.fillRect(DOCK.x / MAP_SCALE + 74, DOCK.z / MAP_SCALE + 74, 3, 3);
+  if (state.boat) {
+    pen.fillStyle = "#ffffff";
+    pen.fillRect(state.boat.x / MAP_SCALE + 74.5, state.boat.z / MAP_SCALE + 74.5, 2, 2);
+  }
   for (const spot of [VISITOR, ZOO, CAROUSEL]) {
     pen.fillStyle = "#000";
     pen.fillRect(spot.x / MAP_SCALE + 73, spot.z / MAP_SCALE + 73, 5, 5);
@@ -3972,7 +4111,7 @@ function drawHud() {
   if (state.fins) el("air-fill").style.width = state.air / AIR_SECS * 100 + "%";
   if (state.wings) el("jet-fill").style.width = (state.jetFuel || 0) / wingsSecs() * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : me.under ? underPlace(me.x, me.z) : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.boat ? "In the motorboat" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : me.under ? underPlace(me.x, me.z) : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -4091,6 +4230,7 @@ function draw(dt) {
   updateCritters(dt, wall, dark, storm);
   updateAviaryFlyers(dt);
   drawSea(dt);
+  drawBoat();
   drawUnder(dt);
   if (jetGlint) jetGlint.visible = !state.wings && Math.sin(wall * 1.7) > 0.97;
   drawSplashes(dt);
@@ -4203,6 +4343,8 @@ function save() {
     state.at = { x: off.x, z: off.z, yaw: me.yaw, up: false, high: false, grand: false };
   } else if (me.under) {
     state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, under: true };
+  } else if (me.boat) {
+    state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, boat: true };
   } else state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
@@ -4221,6 +4363,8 @@ function load() {
 function begin(saved) {
   me.zip = null;
   me.under = false;
+  me.boat = false;
+  me.fishing = null;
   me.carousel = null;
   me.swimming = false;
   me.fly = false;
@@ -4256,6 +4400,7 @@ function begin(saved) {
       p.fetchAt = 0;
     });
   }
+  if (!state.boat) state.boat = boatHome();
   // Put the island back the way the save says: trees that were cut down, and things that were picked
   for (const tree of trees) {
     const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
@@ -4293,6 +4438,7 @@ function begin(saved) {
     me.grand = !!state.at.grand && !!state.built.grand;
     me.tower = !!state.at.tower && me.grand && state.castle === "done";
     me.under = !!state.at.under;
+    me.boat = !!state.at.boat;
   }
   packReady = 0;
   me.riding = null;
@@ -4502,7 +4648,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, climbDown: climbDown, climbUp: climbUp, underFree: underFree, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, getInBoat: getInBoat, driveBoat: driveBoat, boatSpeed: function () { return boatSpeed; }, goFishing: goFishing, climbDown: climbDown, climbUp: climbUp, underFree: underFree, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

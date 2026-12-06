@@ -215,7 +215,7 @@ function updateDinos(dt) {
       stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.run, dt);
       continue;
     }
-    const reach = !me.up && !me.out && !me.under && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
+    const reach = !me.up && !me.out && !me.under && !me.boat && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
     // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
     const lure = flareNear(d, act === "hunter" ? 55 : 14);
     if (lure && act === "hunter") {
