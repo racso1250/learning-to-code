@@ -41,6 +41,7 @@ function freshState() {
     wings: 0,                // your Jet wings: 0 = you haven't found them, then level 1 to 5
     fins: false,             // have you found the Turbo fins?
     boat: null,              // where the motorboat is: { x, z, yaw } (it starts at Treetop Dock)
+    gyro: null,              // where your gyrosphere is: { x, z, yaw } (it starts at the Gyrosphere Station)
     hatches: {},             // the secret hatches into the tunnels you have found
     labOpen: false,          // have you opened the Hybrid Lab's door?
     air: 20,                 // how many seconds of breath you have left underwater
@@ -369,6 +370,7 @@ function moveMe(dt) {
   if (me.fly) return flyMe(dt);
   if (me.driving) return driveJeep(dt);
   if (me.boat) return driveBoat(dt);
+  if (me.gyro) return driveGyro(dt);
   const ahead = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
   const side = (keys.KeyD ? 1 : 0) - (keys.KeyA ? 1 : 0);
   const riding = me.riding !== null;
@@ -2370,6 +2372,392 @@ function updateFishing(dt) {
   else { give("scrap", 1); say("You reel in something heavy... an old rusty can. Well, it's scrap metal! Scrap +1", 3); }
 }
 
+
+// ===== Dinosaur hunters: they want your Titan Rex! =====
+// Ten days after your Titan Rex is fully grown, people who hunt dinosaurs hear about it. Every few
+// days a black helicopter lands, and they sneak up to fire sleepy darts at it. Chase them away with
+// your spear before they put it to sleep and lock it in a cage! (It's safe in the barn.)
+const raiders = [];
+let raidHeli = null, raidCage = null;
+function titanPet() {
+  const n = state.pets.findIndex(function (p) { return p.kind === "titan"; });
+  if (n < 0) return null;
+  return { p: state.pets[n], d: dinos.find(function (d) { return d.isPet && d.pet === n; }) };
+}
+function planTitanHunters(day) {
+  const t = titanPet();
+  if (!t) return;
+  if (t.p.away) {
+    // It always comes home in the end
+    t.p.away = false;
+    showCard("In the middle of the night there's an enormous CRASH far out to sea...\n\nIn the morning, " + t.p.name + " the Titan Rex comes stomping out of the waves, soaking wet, with a bent cage door hanging off one horn! It smashed out of the hunters' cage and swam all the way home.\n\n" + t.p.name + " is very happy to see you.", save);
+  }
+  if (t.p.grow < 1) return;
+  if (!state.titanGrownDay) state.titanGrownDay = day;
+  if (day < state.titanGrownDay + 10 || state.raid || day < (state.nextRaid || 0)) return;
+  state.raid = { start: (day - 1) * DAY + DAY * (0.15 + Math.random() * 0.35), on: false };
+  state.nextRaid = day + 3 + Math.floor(Math.random() * 3);
+}
+function makeRaider() {
+  const g = new THREE.Group();
+  const coat = paint(0x5a5a3a), dark = paint(0x2a2a24), skin = paint(0xe0b090);
+  const legs = [];
+  for (const s of [-1, 1]) {
+    const leg = new THREE.Group();
+    leg.position.set(s * 0.15, 0.9, 0);
+    box(leg, dark, 0.2, 0.9, 0.22, 0, -0.45, 0);
+    g.add(leg);
+    legs.push(leg);
+  }
+  box(g, coat, 0.55, 0.7, 0.32, 0, 1.25, 0);
+  ball(g, skin, 0.17, 0.2, 0.17, 0, 1.78, 0);
+  piece(g, new THREE.CylinderGeometry(0.22, 0.22, 0.05, 10), dark, 0, 1.92, 0);
+  piece(g, new THREE.CylinderGeometry(0.13, 0.15, 0.15, 10), dark, 0, 2.0, 0);
+  const gun = box(g, dark, 0.08, 0.08, 1.1, 0.25, 1.3, -0.4);          // a dart gun
+  gun.rotation.x = 0.1;
+  shade(g);
+  scene.add(g);
+  return { group: g, legs: legs };
+}
+function startRaid(t) {
+  const r = state.raid;
+  r.on = true;
+  r.sleepy = 0;
+  r.cageT = 0;
+  r.asleep = false;
+  // The helicopter lands on open ground, about 45 metres from your Titan Rex
+  let land = null;
+  for (let k = 0; k < 24 && !land; k++) {
+    const a = k * 0.9, x = t.d.x + Math.cos(a) * 45, z = t.d.z + Math.sin(a) * 45;
+    if (groundAt(x, z) > 1 && !biomeAt(x, z)) land = { x: x, z: z };
+  }
+  land = land || { x: t.d.x + 30, z: t.d.z };
+  r.land = land;
+  raidHeli = makeHelicopter();
+  raidHeli.position.set(land.x, groundAt(land.x, land.z) + 40, land.z);
+  scene.add(raidHeli);
+  r.heliY = 40;
+  for (let n = 0; n < 3; n++) {
+    const m = makeRaider();
+    raiders.push({ model: m, x: land.x + (n - 1) * 2.5, z: land.z + 3, yaw: 0, hp: 2, mode: "wait", shootAt: state.time + 3 + n, step: 0 });
+  }
+  sound(function () { playNoise(0, 4, 300, 120, 0.3); });
+  say("Thwup-thwup-thwup... a black helicopter is coming down! DINOSAUR HUNTERS! They're after " + t.p.name + " the Titan Rex! Chase them away with your spear (Space) before they dart and cage " + t.p.name + "!", 9);
+}
+function endRaid(won) {
+  const t = titanPet();
+  for (const r of raiders) scene.remove(r.model.group);
+  raiders.length = 0;
+  if (raidCage) { scene.remove(raidCage); raidCage = null; }
+  state.raid.flyOff = true;
+  state.raid.won = won;
+  if (won) {
+    give("scrap", 3);
+    give("wire", 2);
+    sound(playJingle);
+    say("You chased off every last hunter! They scramble into their helicopter and fly away. They left a crate behind: scrap metal +3, electrical wire +2. " + (t ? t.p.name + " gives a happy rumble." : ""), 8);
+  } else if (t) {
+    t.p.away = true;
+    sound(function () { playTone(0, 1, 300, 100, 0.08); });
+    say("Oh no! The hunters fly away with " + t.p.name + " locked in a cage! ...But a Titan Rex is VERY strong. Maybe it will find a way to escape?", 8);
+  }
+  if (t && t.d) t.d.napping = false;
+  save();
+}
+function updateRaid(dt) {
+  const r = state.raid;
+  if (!r) return;
+  // The helicopter coming down, and flying away at the end
+  if (raidHeli) {
+    if (r.flyOff) r.heliY += dt * 8;
+    else r.heliY = Math.max(0, r.heliY - dt * 8);
+    raidHeli.position.y = groundAt(r.land.x, r.land.z) + r.heliY;
+    if (r.flyOff && r.heliY > 80) { scene.remove(raidHeli); raidHeli = null; state.raid = null; }
+    return r.flyOff ? null : moveRaiders(dt);
+  }
+  const t = titanPet();
+  if (!t || !t.d || t.p.away) { state.raid = null; return; }
+  if (r.on || state.time < r.start) return;
+  if (state.locked) {
+    state.raid = null;
+    return say("You hear a helicopter circling round and round the island... but " + t.p.name + " is safe and sound, locked in the barn. The hunters give up and fly away!", 7);
+  }
+  startRaid(t);
+}
+function moveRaiders(dt) {
+  const r = state.raid, t = titanPet();
+  if (!t || !t.d) return;
+  if (r.heliY > 0) return;                      // (still landing)
+  let left = 0;
+  for (const h of raiders) {
+    if (h.mode === "gone") continue;
+    left++;
+    const to = h.mode === "flee" ? r.land : t.d;
+    const dx = to.x - h.x, dz = to.z - h.z, far = Math.hypot(dx, dz);
+    const want = h.mode === "flee" ? 0.5 : r.asleep ? 3 : 13;
+    let moving = false;
+    if (h.mode === "wait") h.mode = "walk";
+    if (far > want) {
+      const speed = h.mode === "flee" ? 5.5 : 2.6;
+      h.x += dx / far * speed * dt;
+      h.z += dz / far * speed * dt;
+      moving = true;
+    } else if (h.mode === "flee") {
+      h.mode = "gone";
+      h.model.group.visible = false;
+    }
+    h.yaw = Math.atan2(-dx, -dz);
+    if (h.mode === "flee") h.yaw += Math.PI;
+    // Shooting sleepy darts at the Titan Rex
+    if (h.mode === "walk" && far < 18 && !r.asleep && state.time > h.shootAt) {
+      h.shootAt = state.time + 2.5 + Math.random() * 1.5;
+      r.sleepy = Math.min(1, r.sleepy + 0.12);
+      sound(function () { playNoise(0, 0.1, 3000, 1500, 0.15); });
+      if (r.sleepy >= 1) {
+        r.asleep = true;
+        t.d.napping = true;
+        say(t.p.name + " sways... and slumps to the ground, fast asleep! The hunters are bringing a CAGE! Stop them, quick!", 6);
+      } else say("Pfft! A sleepy dart hits " + t.p.name + "! (" + Math.round(r.sleepy * 100) + "% sleepy) Chase those hunters away!", 3);
+    }
+    // A wide-awake Titan Rex stomps at any hunter who comes too close
+    if (!r.asleep && h.mode === "walk" && far < 7) {
+      h.mode = "flee";
+      soundRoar();
+      say(t.p.name + " ROARS right in a hunter's face! He drops everything and runs!", 4);
+    }
+    const g = h.model.group;
+    g.position.set(h.x, groundAt(h.x, h.z), h.z);
+    g.rotation.y = h.yaw;
+    h.step += dt * (moving ? 9 : 0);
+    h.model.legs[0].rotation.x = Math.sin(h.step) * 0.6;
+    h.model.legs[1].rotation.x = -Math.sin(h.step) * 0.6;
+  }
+  if (!left) return endRaid(true);
+  // Caging the sleeping Titan Rex
+  if (r.asleep) {
+    const near = raiders.filter(function (h) { return h.mode !== "gone" && h.mode !== "flee" && gap(h, t.d) < 5; }).length;
+    if (near) {
+      r.cageT += dt * near;
+      if (!raidCage) {
+        raidCage = new THREE.Group();
+        const bar = paint(0x3a3a3a);
+        for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; post(raidCage, bar, 0.06, 0.06, 5, Math.cos(a) * 4, 2.5, Math.sin(a) * 4); }
+        scene.add(raidCage);
+      }
+      raidCage.position.set(t.d.x, groundAt(t.d.x, t.d.z), t.d.z);
+      raidCage.scale.y = Math.min(1, r.cageT / 30);
+      if (r.cageT >= 30) endRaid(false);
+    }
+  }
+}
+// Poking a hunter with your spear (called when you jab)
+function jabRaider() {
+  for (const h of raiders) {
+    if (h.mode === "gone" || h.mode === "flee") continue;
+    let turn = Math.atan2(-(h.x - me.x), -(h.z - me.z)) - me.yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (gap(h, me) < 2.8 && Math.abs(turn) < 1) {
+      h.hp--;
+      if (h.hp <= 0) {
+        h.mode = "flee";
+        say("You poke the hunter with your spear. \"OW! OW! I'm out of here!\" He drops his dart gun and runs back to the helicopter!", 4);
+      } else say("You poke the hunter with your spear! \"Hey! Ow!\" (Once more!)", 2);
+      sound(function () { playNoise(0, 0.15, 1500, 400, 0.2); });
+      return true;
+    }
+  }
+  return false;
+}
+
+// ===== The Treetop Island theme tune =====
+// An original, big adventure-film style theme: slow horn melody, warm string chords and drums.
+// It plays when you start the game. Press N to play it again (or stop it).
+let theme = null;
+function playTheme() {
+  if (theme) return stopTheme();
+  const ac = getAudio();
+  const t0 = ac.currentTime + 0.15;
+  const master = ac.createGain();
+  master.gain.value = 0.55;
+  master.connect(ac.destination);
+  theme = { master: master, until: t0 + 34 };
+  const beat = 0.78;
+  const hz = function (name) {
+    const notes = { C: 0, D: 2, Eb: 3, E: 4, F: 5, G: 7, A: 9, Bb: 10, B: 11 };
+    const m = /^([A-G]b?)(\d)$/.exec(name);
+    return 440 * Math.pow(2, (notes[m[1]] + (Number(m[2]) + 1) * 12 - 69) / 12);
+  };
+  const voice = function (freq, start, long, type, vol, cutoff, attack) {
+    const o = ac.createOscillator(), f = ac.createBiquadFilter(), g = ac.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    f.type = "lowpass";
+    f.frequency.value = cutoff;
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(vol, start + attack);
+    g.gain.setValueAtTime(vol, start + Math.max(attack, long - 0.25));
+    g.gain.exponentialRampToValueAtTime(0.0001, start + long + 0.4);
+    o.connect(f); f.connect(g); g.connect(master);
+    o.start(start);
+    o.stop(start + long + 0.5);
+  };
+  // The tune (played by "horns")
+  const tune = [
+    ["F4", 1], ["Bb4", 1], ["C5", 1], ["D5", 2.5], ["C5", 0.5], ["Bb4", 1], ["G4", 1], ["F4", 3],
+    ["Eb5", 1], ["D5", 1], ["Bb4", 1], ["C5", 2.5], ["Bb4", 0.5], ["A4", 1], ["F4", 1], ["G4", 3],
+    ["F4", 1], ["Bb4", 1], ["D5", 1], ["F5", 2.5], ["Eb5", 0.5], ["D5", 1], ["C5", 1], ["D5", 2], ["Bb4", 1],
+    ["Eb5", 1], ["D5", 1], ["C5", 1], ["Bb4", 4],
+  ];
+  let at = t0;
+  for (const [name, beats] of tune) {
+    const f = hz(name);
+    voice(f, at, beats * beat * 0.95, "sawtooth", 0.05, 1400, 0.12);
+    voice(f / 2, at, beats * beat * 0.95, "triangle", 0.05, 900, 0.1);
+    at += beats * beat;
+  }
+  // The chords underneath (played by "strings"), and a big drum on each new chord
+  const chords = [
+    [0, 5.5, ["Bb2", "F3", "Bb3", "D4"]], [5.5, 5.5, ["Eb3", "G3", "Bb3", "Eb4"]],
+    [11, 5.5, ["C3", "G3", "C4", "Eb4"]], [16.5, 5.5, ["F2", "C3", "F3", "A3"]],
+    [22, 5.5, ["Bb2", "F3", "Bb3", "D4"]], [27.5, 5.5, ["G2", "D3", "G3", "Bb3"]],
+    [33, 1.5, ["Eb3", "G3", "Bb3", "Eb4"]], [34.5, 1.5, ["F2", "C3", "F3", "A3"]], [36, 4, ["Bb2", "F3", "Bb3", "D4"]],
+  ];
+  for (const [start, beats, notes] of chords) {
+    const s = t0 + start * beat;
+    for (const n of notes) {
+      voice(hz(n), s, beats * beat, "triangle", 0.035, 1200, 0.5);
+      voice(hz(n) * 1.004, s, beats * beat, "sawtooth", 0.012, 800, 0.6);
+    }
+    voice(55, s, 0.6, "sine", 0.25, 300, 0.01);            // boom!
+  }
+  for (let k = 0; k < 8; k++) voice(55, t0 + (36 + k * 0.25) * beat, 0.3, "sine", 0.12 + k * 0.02, 300, 0.01);    // a drum roll at the end
+  say("♪ The Treetop Island theme ♪ (press N to stop it)", 4);
+}
+function stopTheme() {
+  if (!theme) return;
+  const ac = getAudio();
+  theme.master.gain.setTargetAtTime(0, ac.currentTime, 0.3);
+  const old = theme.master;
+  setTimeout(function () { old.disconnect(); }, 2000);
+  theme = null;
+}
+
+
+// ===== The Genetics Lab, the Gondola and the Gyrosphere =====
+// A spot in a Lost Park building's own directions (they all face the same way as the park's arm)
+function parkLocal(base, lx, lz) {
+  const a = PARK_ARM.a;
+  return { x: base.x + lx * Math.cos(a) - lz * Math.sin(a), z: base.z + lx * Math.sin(a) + lz * Math.cos(a) };
+}
+// The DNA machine: put in 2 fossils, and it makes a dinosaur egg of your choice
+function useDNAMachine() {
+  if (state.bag.fossil < 2) return say("The DNA machine hums. A screen says: INSERT 2 FOSSILS TO MAKE AN EGG. (You have " + state.bag.fossil + ". Dig fossils up in the Desert: look for an X in the sand.)", 6);
+  const list = Object.keys(PET_KINDS).filter(function (k) { return k !== "titan"; }).map(function (k) {
+    return { id: k, name: PET_KINDS[k].name + " egg", words: PET_KINDS[k].power.split(".")[0] };
+  });
+  openChoice("Which dinosaur egg should the DNA machine make? (2 fossils)", list, function (kind) {
+    state.bag.fossil -= 2;
+    give(PET_KINDS[kind].egg, 1);
+    sound(function () { playTone(0, 0.6, 200, 800, 0.06); playNoise(0.6, 1.2, 2000, 400, 0.15); playJingle(); });
+    say("Whirr... beep... BING! The machine reads the DNA in your fossils, and a little door opens. Inside is a brand new " + PET_KINDS[kind].name + " egg! Hatch it in a nest box at home.", 7);
+    save();
+  });
+}
+// The gondola cabins go round and round: up one cable, round the wheel, down the other
+const GONDOLA_LONG = (function () { let l = 0; for (let n = 1; n < GONDOLA.path.length; n++) l += Math.hypot(GONDOLA.path[n].x - GONDOLA.path[n - 1].x, GONDOLA.path[n].y - GONDOLA.path[n - 1].y, GONDOLA.path[n].z - GONDOLA.path[n - 1].z); return l; })();
+function gondolaSpot(u) {
+  // u from 0 to 2: 0..1 is going up (on one side), 1..2 is coming back (on the other side)
+  const up = u < 1, k = up ? u : 2 - u;
+  const p = alongPath(GONDOLA.path, k * GONDOLA_LONG);
+  const s = up ? 2.2 : -2.2;
+  return { x: p.x + gondola.side.x * s, y: p.y + 0.5, z: p.z + gondola.side.z * s };
+}
+let gondolaU = 0;
+function rideGondola(fromTop) {
+  me.gondola = { t: 0, up: !fromTop, dur: 42 };
+  zoom = false;
+  sound(function () { playTone(0, 0.4, 600, 900, 0.05); });
+  say("You climb the stairs and step into a little cabin. The doors slide shut, and up you go...", 4);
+}
+function updateGondola(dt) {
+  const g = me.gondola;
+  g.t += dt;
+  const k = clamp(g.t / g.dur, 0, 1);
+  const u = g.up ? k : 1 + k;
+  const p = gondolaSpot(u);
+  me.x = p.x; me.z = p.z; me.y = p.y - 2.6;
+  const q = gondolaSpot(Math.min(1.999, u + 0.01));
+  if (Math.abs(q.x - p.x) + Math.abs(q.z - p.z) > 0.001) {
+    let want = Math.atan2(-(q.x - p.x), -(q.z - p.z)), turn = want - me.yaw;
+    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+    if (g.t < 0.1) me.yaw = want; else me.yaw += turn * Math.min(1, dt);
+  }
+  const c = gondola.cabins[0];
+  c.position.set(p.x, p.y, p.z);
+  if (k >= 1) {
+    const end = g.up ? GONDOLA.b : GONDOLA.a;
+    me.gondola = null;
+    me.x = end.x + 6; me.z = end.z + 6;
+    say("The cabin glides into " + end.name + ", and you climb down the stairs. What a view!", 4);
+  }
+}
+function drawGondola(dt) {
+  if (genlabDNA) genlabDNA.rotation.y += dt * 0.5;
+  gondolaU = (gondolaU + dt / 90) % 2;
+  gondola.cabins.forEach(function (c, n) {
+    if (n === 0 && me.gondola) return;
+    const p = gondolaSpot((gondolaU + n / 3) % 2);
+    c.position.set(p.x, p.y, p.z);
+    c.rotation.z = Math.sin(wall * 0.8 + n) * 0.03;
+  });
+}
+// The gyrosphere: drive it with W, A, S and D (Shift to go faster). Nothing can hurt you inside!
+let gyroSpeed = 0;
+function gyroHome() {
+  const p = parkLocal(GYRO, 0, -7);
+  return { x: p.x, z: p.z, yaw: Math.atan2(-(GYRO.x - p.x), -(GYRO.z - p.z)) + Math.PI };
+}
+function getInGyro() {
+  me.gyro = true;
+  gyroSpeed = 0;
+  me.yaw = state.gyro.yaw;
+  sound(function () { playTone(0, 0.5, 300, 700, 0.06); });
+  if (!state.gyroed) say("You climb into the glass gyrosphere and the door hisses shut. W to roll, A and D to turn, Shift to go faster. Nothing can hurt you in here! Press E to get out.", 8);
+  state.gyroed = true;
+}
+function gyroCanGo(x, z) {
+  if (groundAt(x, z) < -0.3 || !groundFree(x, z) || !landLets(x, z) || onDock(x, z)) return false;
+  for (const tree of treesNear(x, z)) if (Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.5) return false;
+  return Math.hypot(x - HOME.x, z - HOME.z) > 3.5;
+}
+function driveGyro(dt) {
+  const gy = state.gyro;
+  const throttle = (keys.KeyW ? 1 : 0) - (keys.KeyS ? 1 : 0);
+  const steer = (keys.KeyA || keys.ArrowLeft ? 1 : 0) - (keys.KeyD || keys.ArrowRight ? 1 : 0);
+  const top = (keys.ShiftLeft || keys.ShiftRight) ? 14 : 9;
+  gyroSpeed += throttle * 10 * dt;
+  gyroSpeed -= gyroSpeed * (throttle ? 0.2 : 1.5) * dt;
+  gyroSpeed = clamp(gyroSpeed, -5, top);
+  gy.yaw += steer * 2 * dt;
+  const x = gy.x - Math.sin(gy.yaw) * gyroSpeed * dt, z = gy.z - Math.cos(gy.yaw) * gyroSpeed * dt;
+  if (gyroCanGo(x, z)) { gy.x = x; gy.z = z; }
+  else if (Math.abs(gyroSpeed) > 2) { gyroSpeed = -gyroSpeed * 0.4; shake = 0.3; sound(function () { playTone(0, 0.15, 200, 100, 0.08); }); }
+  else gyroSpeed = 0;
+  gyroModel.userData.roll.rotation.x -= gyroSpeed * dt / 1.5;
+  me.x = gy.x; me.z = gy.z;
+  me.y = groundAt(gy.x, gy.z) + 1.6;
+  me.yaw = gy.yaw;
+  me.pitch = clamp(me.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.3, 1.3);
+  me.moving = Math.abs(gyroSpeed) > 0.5;
+}
+function drawGyro() {
+  const gy = state.gyro;
+  if (!gy) return;
+  gyroModel.position.set(gy.x, groundAt(gy.x, gy.z) + 1.5, gy.z);
+  gyroModel.rotation.y = gy.yaw;
+  gyroModel.userData.roll.visible = !me.gyro;          // (the rolling rings would get in your way inside)
+}
+
 // ===== Monkeys that stay =====
 // Press M and your monkey friends sit down and wait where they are. Press M again (or E beside one)
 // to call them back.
@@ -2686,6 +3074,21 @@ function findNear() {
     underOffers(offer);
     return best;
   }
+  if (me.gondola) {
+    offer(0, 1, "(Enjoy the view!)", function () { say("You're riding the gondola. Look down at the aviary and the stadium!", 3); });
+    return best;
+  }
+  if (me.gyro) {
+    offer(0, 1, "Climb out of the gyrosphere", function () {
+      me.gyro = false;
+      gyroSpeed = 0;
+      me.x = state.gyro.x + Math.cos(state.gyro.yaw) * 2.2;
+      me.z = state.gyro.z - Math.sin(state.gyro.yaw) * 2.2;
+      say("The door hisses open, and you climb out of the gyrosphere.", 3);
+      save();
+    });
+    return best;
+  }
   if (me.boat) {
     // In the boat: get out on to the dock or a beach (or dive in, with Turbo fins)
     const out = boatExit();
@@ -2814,6 +3217,13 @@ function findNear() {
     const end = { x: log.x + Math.cos(log.dir) * log.high * 0.5, z: log.z + Math.sin(log.dir) * log.high * 0.5 };
     offer(Math.min(gap(me, log), gap(me, end)), 2.5, "Chop up the fallen tree (wood +3)", function () { chopLog(n); });
   });
+  // The Genetics Lab's DNA machine, the gondola stations, and your gyrosphere
+  if (!me.up) {
+    offer(gap(me, parkLocal(GENLAB, 0, -1)) - 1.2, 2.2, "Use the DNA machine (2 fossils make a dinosaur egg)", useDNAMachine);
+    offer(gap(me, GONDOLA.a), 6.5, "Ride the gondola up to the Summit Station", function () { rideGondola(false); });
+    offer(gap(me, GONDOLA.b), 6.5, "Ride the gondola back down to the Gondola Station", function () { rideGondola(true); });
+    if (state.gyro) offer(gap(me, state.gyro) - 1.5, 2.2, "Drive the gyrosphere", getInGyro);
+  }
   // Treetop Dock: the motorboat, and fishing off the end
   if (!me.up) {
     if (state.boat) offer(gap(me, state.boat) - 1.5, 3.2, "Drive the motorboat", getInBoat);
@@ -2933,6 +3343,7 @@ function jab() {
   jabReady = state.time + 0.45;
   jabAt = wall;
   sound(function () { playNoise(0, 0.08, 2000, 800, 0.12); });
+  if (jabRaider()) return;            // (poking a dinosaur hunter)
   // A pterosaur swooping close by?
   for (const f of flyers) {
     let turn = Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw;
@@ -2947,7 +3358,7 @@ function jab() {
   let hit = null;
   let hitFar = 99;
   for (const d of dinos) {
-    if (d.isPet) continue;
+    if (d.isPet || d.gone) continue;
     const far = gap(d, me) - SPECIES[d.kind].size * 0.22;
     let turn = Math.atan2(-(d.x - me.x), -(d.z - me.z)) - me.yaw;
     while (turn > Math.PI) turn -= Math.PI * 2;
@@ -3680,6 +4091,7 @@ function newDay(day) {
   state.nights++;
   festiveMorning(day);               // a new month? celebration presents? (see extras.js)
   maybeStorm(day);                   // a thunderstorm today?
+  planTitanHunters(day);             // are the dinosaur hunters coming for your Titan Rex?
   // Builder Bea: she flies in the morning after you call, and finishes building overnight
   if (state.bea === "coming") {
     state.bea = "here";
@@ -3791,7 +4203,10 @@ function tick(dt) {
   updateMonoMove(dt);
   updateMosasaur(dt);
   updateFishing(dt);
-  if (me.carousel) updateCarousel(dt);
+  updateRaid(dt);
+  if (theme && getAudio().currentTime > theme.until) theme = null;
+  if (me.gondola) updateGondola(dt);
+  else if (me.carousel) updateCarousel(dt);
   else if (me.train) updateTrain(dt);
   else if (me.zip) updateZip(dt);
   else moveMe(dt);
@@ -4111,7 +4526,7 @@ function drawHud() {
   if (state.fins) el("air-fill").style.width = state.air / AIR_SECS * 100 + "%";
   if (state.wings) el("jet-fill").style.width = (state.jetFuel || 0) / wingsSecs() * 100 + "%";
   const part = tod < 0.2 ? "morning" : tod < 0.45 ? "midday" : tod < DUSK ? "afternoon" : tod < DARK ? "sunset" : "night";
-  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.boat ? "In the motorboat" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : me.under ? underPlace(me.x, me.z) : placeAt(me.x, me.z)));
+  setText("clock", "Day " + state.day + " · " + monthLabel() + " · " + part + " · " + (me.train ? "On the monorail" : me.boat ? "In the motorboat" : me.gondola ? "On the gondola" : me.gyro ? "In the gyrosphere" : me.high ? "The lookout" : me.grand ? (me.tower ? "The castle tower" : inCastle() ? "Treetop Castle" : onLodge() ? "Sky Lodge" : "Grand Treehouse") : me.up ? state.design.name : me.under ? underPlace(me.x, me.z) : placeAt(me.x, me.z)));
   let bag = "";
   for (const type in ITEMS) {
     if (state.bag[type]) bag += "<span>" + ITEMS[type].name + " " + state.bag[type] + "</span>";
@@ -4231,6 +4646,8 @@ function draw(dt) {
   updateAviaryFlyers(dt);
   drawSea(dt);
   drawBoat();
+  drawGondola(dt);
+  drawGyro();
   drawUnder(dt);
   if (jetGlint) jetGlint.visible = !state.wings && Math.sin(wall * 1.7) > 0.97;
   drawSplashes(dt);
@@ -4345,6 +4762,11 @@ function save() {
     state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, under: true };
   } else if (me.boat) {
     state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, boat: true };
+  } else if (me.gyro) {
+    state.at = { x: me.x, z: me.z, yaw: me.yaw, up: false, gyro: true };
+  } else if (me.gondola) {
+    const end = me.gondola.up ? GONDOLA.b : GONDOLA.a;
+    state.at = { x: end.x + 6, z: end.z + 6, yaw: me.yaw, up: false };
   } else state.at = me.zip ? (me.zip.land === "lodge" ? { x: HOME.x + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).x, z: HOME.z + lodgeSpot(LODGE_SPOTS.zip[0], LODGE.r - 1.6).z, yaw: me.yaw, up: true, high: false, grand: true } : { x: me.zip.x1, z: me.zip.z1, yaw: me.yaw, up: false, high: false, grand: false }) : { x: me.x, z: me.z, yaw: me.yaw, up: me.up, high: me.high, grand: me.grand, tower: me.tower };
   for (const type in finds) state.back[type] = finds[type].map(function (find) { return Math.round(find.back); });
   try {
@@ -4362,8 +4784,14 @@ function load() {
 
 function begin(saved) {
   me.zip = null;
+  for (const r of raiders) scene.remove(r.model.group);
+  raiders.length = 0;
+  if (raidHeli) { scene.remove(raidHeli); raidHeli = null; }
+  if (raidCage) { scene.remove(raidCage); raidCage = null; }
   me.under = false;
   me.boat = false;
+  me.gyro = false;
+  me.gondola = null;
   me.fishing = null;
   me.carousel = null;
   me.swimming = false;
@@ -4401,6 +4829,8 @@ function begin(saved) {
     });
   }
   if (!state.boat) state.boat = boatHome();
+  if (!state.gyro) state.gyro = gyroHome();
+  if (state.raid && state.raid.on) state.raid = null;            // (a raid can't carry on after loading)
   // Put the island back the way the save says: trees that were cut down, and things that were picked
   for (const tree of trees) {
     const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
@@ -4439,6 +4869,7 @@ function begin(saved) {
     me.tower = !!state.at.tower && me.grand && state.castle === "done";
     me.under = !!state.at.under;
     me.boat = !!state.at.boat;
+    me.gyro = !!state.at.gyro;
   }
   packReady = 0;
   me.riding = null;
@@ -4522,6 +4953,7 @@ window.addEventListener("keydown", function (e) {
   else if (e.code === "KeyH") blowHorn();
   else if (e.code === "KeyR") toggleStay();
   else if (e.code === "KeyM") toggleMonkeys();
+  else if (e.code === "KeyN") playTheme();
   else if (e.code === "KeyX") throwFlare();
   else if (e.code === "KeyB") placeScarer();
   else if (e.code === "KeyZ") fireDart();
@@ -4608,9 +5040,11 @@ el("name-done").addEventListener("click", function () {
 });
 el("start").addEventListener("click", function () {
   begin(null);
+  playTheme();
 });
 el("continue").addEventListener("click", function () {
   begin(load());
+  playTheme();
 });
 el("won-close").addEventListener("click", function () {
   el("won").hidden = true;
@@ -4648,7 +5082,7 @@ if (testing) {
     me: me, keys: keys, dinos: dinos, finds: finds, trees: trees, spits: spits, flyers: flyers,
     fireDart: fireDart, throwSpear: throwSpear, thrown: function () { return thrown; },
     flares: flares, throwFlare: throwFlare, flareNear: flareNear, fixJeep: fixJeep, getInJeep: getInJeep, getOutOfJeep: getOutOfJeep, placeScarer: placeScarer, scarerNear: scarerNear,
-    trainRaptor: trainRaptor, getInBoat: getInBoat, driveBoat: driveBoat, boatSpeed: function () { return boatSpeed; }, goFishing: goFishing, climbDown: climbDown, climbUp: climbUp, underFree: underFree, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
+    trainRaptor: trainRaptor, useDNAMachine: useDNAMachine, rideGondola: rideGondola, getInGyro: getInGyro, gyroSpeed: function () { return gyroSpeed; }, planTitanHunters: planTitanHunters, startRaid: startRaid, raiders: raiders, titanPet: titanPet, playTheme: playTheme, getInBoat: getInBoat, driveBoat: driveBoat, boatSpeed: function () { return boatSpeed; }, goFishing: goFishing, climbDown: climbDown, climbUp: climbUp, underFree: underFree, rideCarousel: rideCarousel, petBaby: petBaby, babies: babies, toggleJets: toggleJets, flyMe: flyMe, upgradeWings: upgradeWings, inDome: inDome, startStampede: startStampede, logModels: logModels, chopLog: chopLog, feedMosasaur: feedMosasaur, mosa: mosa, aviaryFlyers: aviaryFlyers, aviaryWall: aviaryWall, fixMonorail: fixMonorail, callMonorail: callMonorail, rideMonorail: rideMonorail, chooseTrain: chooseTrain, toggleMonkeys: toggleMonkeys, monkeyStays: monkeyStays, monoMove: function () { return monoMove; }, buildZipStation: buildZipStation, zipToStation: zipToStation, zipBackToLodge: zipBackToLodge, chooseZip: chooseZip, pickZip: pickZip, zipCleared: zipCleared, startStorm: startStorm, stormAmount: stormAmount, strike: strike, updateStorm: updateStorm, brachs: function () { return dinos.filter(function (d) { return d.kind === "brach" || d.kind === "petbrach"; }); }, monkeys: monkeys, feedMonkey: feedMonkey, castleFree: castleFree, inCastle: inCastle, startZip: startZip, lodgeFree: lodgeFree, onLodge: onLodge, talkToBea: talkToBea, useRadio: useRadio, chooseEgg: chooseEgg, petNear: petNear, eggInBag: eggInBag, kindCount: kindCount, roomFree: roomFree, roomAt: roomAt, toggleBarn: toggleBarn, toggleStay: toggleStay, sendPack: sendPack, addPets: addPets, groundFree: groundFree, lookoutFree: lookoutFree, bridgeFree: bridgeFree, newDay: newDay, take: take,
     zoom: function () { return zoom; }, setPteroAt: function (t) { pteroAt = t; },
     state: function () { return state; },
     mode: function () { return mode; },

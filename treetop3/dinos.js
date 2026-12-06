@@ -113,6 +113,91 @@ function stampede(d, dt) {
   }
 }
 
+
+// ----- Hunters catching their prey -----
+// Every so often a hunter goes after a plant-eater. If it catches it, it stays there eating
+// for a while (you might see it!). The one that was eaten comes back later, as a new one in its herd.
+const carcasses = [];
+let preySaidAt = -99;
+function huntPrey(d, dt) {
+  const size = SPECIES[d.kind].size;
+  if (d.feeding) {
+    d.moving = 0;
+    if (gap(d, me) < 60 && state.time - preySaidAt > 40 && !me.up) {
+      preySaidAt = state.time;
+      say("Look! The " + SPECIES[d.kind].name + " has caught a " + SPECIES[d.feeding.kind].name + " and is eating it. Better not disturb it...", 5);
+    }
+    if (state.time > d.feeding.until) d.feeding = null;
+    return true;
+  }
+  if (d.prey) {
+    const p = d.prey;
+    if (p.gone || state.time > d.preyUntil) {
+      d.prey = null;
+      d.huntAt = state.time + 150 + Math.random() * 150;
+      return false;
+    }
+    scare(p, d, 2);
+    d.mood = "roam";
+    if (stepTo(d, p.x, p.z, Math.max(d.herd.run, p.herd.run) * 1.2, dt) < 1.8 + size * 0.12) {
+      // Caught it!
+      p.gone = true;
+      p.backAt = state.time + 300 + Math.random() * 300;
+      d.prey = null;
+      d.feeding = { until: state.time + 45, kind: p.kind };
+      carcasses.push({ model: makeCarcass(p), until: state.time + 120 });
+      if (gap(d, me) < 80) sound(function () { playNoise(0, 0.4, 900, 200, 0.3); });
+    }
+    return true;
+  }
+  if (!d.huntAt) d.huntAt = state.time + 40 + Math.random() * 150;
+  if (state.time < d.huntAt) return false;
+  const far = gap(d, me);
+  if (far < 35 || far > 170) { d.huntAt = state.time + 20; return false; }
+  // The nearest plant-eater that isn't too big for it
+  let best = null, bestGap = 120;
+  for (const o of dinos) {
+    if (o.isPet || o.gone || o.napping || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "phantom") continue;
+    if (SPECIES[o.kind].size > size * 0.95) continue;
+    const g = gap(o, d);
+    if (g < bestGap) { bestGap = g; best = o; }
+  }
+  if (!best) { d.huntAt = state.time + 90; return false; }
+  d.prey = best;
+  d.preyUntil = state.time + 25;
+  return true;
+}
+// What's left of a meal: a heap of meat, and some bones
+function makeCarcass(p) {
+  const g = new THREE.Group();
+  const s = Math.max(0.5, SPECIES[p.kind].size * 0.18);
+  g.position.set(p.x, groundAt(p.x, p.z), p.z);
+  g.rotation.y = p.yaw;
+  ball(g, paint(0x8a3a2a), s * 1.2, s * 0.4, s * 1.6, 0, s * 0.25, 0);
+  const bone = paint(0xf0e8d4);
+  for (let n = 0; n < 5; n++) {
+    const rib = piece(g, new THREE.TorusGeometry(s * 0.6, s * 0.06, 4, 10, Math.PI), bone, 0, s * 0.35, -s * 0.8 + n * s * 0.4);
+    rib.rotation.y = Math.PI / 2;
+  }
+  ball(g, bone, s * 0.35, s * 0.3, s * 0.5, 0, s * 0.2, s * 1.9);
+  scene.add(g);
+  return g;
+}
+function updateCarcasses() {
+  for (let n = carcasses.length - 1; n >= 0; n--) {
+    if (state.time > carcasses[n].until) { scene.remove(carcasses[n].model); carcasses.splice(n, 1); }
+  }
+}
+
+// Is this dinosaur asleep right now? (Some of each herd stay awake, keeping watch.)
+const NIGHT_HUNTERS = ["raptor", "troodon", "nanuq"];
+function sleepsNow(d) {
+  if (d.isPet || NIGHT_HUNTERS.includes(d.kind) || d.herd.night) return false;
+  if (d.kind === "phantom") return !isNight();
+  if (d.id % 4 === 3) return false;                          // (this one keeps watch)
+  return isNight();
+}
+
 // The Oviraptor mothers in the pen walk from nest to nest, and sit on their eggs for a while
 function sitOnNests(d, dt) {
   if (d.wait > 0) {
@@ -171,8 +256,16 @@ function petNear(kind, thing, far) {
 }
 
 function updateDinos(dt) {
+  updateCarcasses();
   for (const d of dinos) {
     d.moving = 0;
+    if (d.gone) {
+      // Eaten! A new one turns up in its herd after a while
+      if (state.time < d.backAt) continue;
+      d.gone = false;
+      const spot = landSpot(d.herd.at, Math.random);
+      d.x = spot.x; d.z = spot.z; d.y = groundAt(d.x, d.z);
+    }
     if (d.isPet) {
       updatePet(d, dt);
       continue;
@@ -215,7 +308,23 @@ function updateDinos(dt) {
       stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.run, dt);
       continue;
     }
-    const reach = !me.up && !me.out && !me.under && !me.boat && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
+    const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
+    // Sleepy time: at night most dinosaurs lie down and go to sleep (raptors, Troodons and Nanuqsaurus
+    // stay awake to hunt; the Phantom Rex does it the other way round, and naps in the daytime).
+    // Creep past with C to sneak. Run near them, and they wake up!
+    if (sleepsNow(d) && d.mood !== "chase" && state.time > (d.wokeUntil || 0)) {
+      const wakeAt = me.sneak ? 2.2 : me.running ? 15 : 6;
+      if (reach && far < wakeAt) {
+        d.napping = false;
+        d.wokeUntil = state.time + 40;
+        if (far < 30) say("The " + SPECIES[d.kind].name + " wakes up with a snort!" + (act === "hunter" ? " Uh oh..." : ""), 3);
+        if (act === "hunter") startChase(d);
+        continue;
+      }
+      d.napping = true;
+      continue;
+    }
+    d.napping = false;
     // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
     const lure = flareNear(d, act === "hunter" ? 55 : 14);
     if (lure && act === "hunter") {
@@ -308,7 +417,7 @@ function updateDinos(dt) {
         for (const mate of dinos) {
           if (mate.herd === d.herd && mate !== d && gap(mate, d) < 45 && state.time > mate.fleeUntil) mate.mood = "chase", mate.chaseUntil = d.chaseUntil;
         }
-      } else {
+      } else if (!huntPrey(d, dt)) {
         roam(d, dt);
       }
     } else {
@@ -322,7 +431,7 @@ function updateDinos(dt) {
         else if (lost) say("You kept still, and the T. rex lost sight of you.", 4);
         continue;
       }
-      const spitter = d.kind !== "rex" && petNear("dilo", d, 15);
+      const spitter = d.kind !== "rex" && d.kind !== "phantom" && petNear("dilo", d, 15);
       if (spitter && state.time > (spitter.spitAt || 0)) {
         // Your Dilophosaurus spits in its eyes!
         spitter.spitAt = state.time + 5;
@@ -342,7 +451,7 @@ function updateDinos(dt) {
         say(state.pets[titanGuard.pet].name + " the Titan Rex charges, horns lowered and jaws wide! The " + SPECIES[d.kind].name + " doesn't stand a chance, and flees!", 4);
         continue;
       }
-      const tri = petNear("tri", d, 22);
+      const tri = d.kind !== "phantom" && petNear("tri", d, 22);
       if (tri) {
         // Your Triceratops charges, horns first. Even a T. rex backs off!
         tri.goal = { x: d.x, z: d.z };
@@ -404,12 +513,12 @@ function startChase(d) {
     return;
   }
   // Your grown-up T. rex roars, and the hunters think twice
-  const roarer = d.kind !== "rex" && !me.up && petNear("rex", me, 30);
+  const roarer = d.kind !== "rex" && d.kind !== "phantom" && !me.up && petNear("rex", me, 30);
   if (roarer && state.time > (roarer.roarAt || 0)) {
     roarer.roarAt = state.time + 20;
     let count = 0;
     for (const other of dinos) {
-      if (!other.isPet && other.herd.act === "hunter" && other.kind !== "rex" && gap(other, me) < 55) {
+      if (!other.isPet && other.herd.act === "hunter" && other.kind !== "rex" && other.kind !== "phantom" && gap(other, me) < 55) {
         scare(other, roarer, 35);
         count++;
       }
@@ -431,6 +540,10 @@ function startChase(d) {
     soundRoar();
     shake = 0.8;
     say("The T. REX has seen you! Run, or stand perfectly still!", 4);
+  } else if (d.kind === "phantom") {
+    soundRoar();
+    shake = 1;
+    say("Something HUGE and pale was standing right there, invisible against the rocks... it's the PHANTOM REX! RUN! (Only a Titan Rex scares it.)", 6);
   } else if (d.herd.bite) {
     soundGrowl();
     say("A" + (/^[AEIOU]/.test(SPECIES[d.kind].name) ? "n " : " ") + SPECIES[d.kind].name + " has seen you! RUN, or throw a flare!", 4);
@@ -461,6 +574,9 @@ const FETCH_WORDS = { stick: "a stick", stone: "a stone", vine: "a vine", berry:
 function updatePet(d, dt) {
   const p = state.pets[d.pet];
   d.hop = 0;
+  // (Your Titan Rex, darted asleep by the hunters, or carried off in their cage)
+  if (p.kind === "titan" && p.away) { d.x = 99999; d.z = 99999; return; }
+  if (p.kind === "titan" && state.raid && state.raid.asleep) { d.moving = 0; return; }
   if (d.course !== undefined) return runCourse(d, p, dt);
   if (state.locked) {
     // Locked in the barn, fast asleep
@@ -738,7 +854,7 @@ let sawRearing = false;
 function rearUp(d, m, t, big) {
   const dt = Math.min(0.1, t - (d.poseAt || t));
   d.poseAt = t;
-  const standing = !d.moving && d.mood === "roam" && Math.sin(t * 0.22 + d.id * 2.3) > 0.3;
+  const standing = !d.moving && !d.napping && d.mood === "roam" && Math.sin(t * 0.22 + d.id * 2.3) > 0.3;
   const want = standing || state.time < (d.rearUntil || 0) ? 1 : 0;
   d.rear = (d.rear || 0) + clamp(want - (d.rear || 0), -dt * 0.5, dt * 0.5);
   const k = d.rear * d.rear * (3 - 2 * d.rear);           // smooth in, smooth out
@@ -762,6 +878,21 @@ function rearUp(d, m, t, big) {
   }
 }
 
+function camouflage(d, m, want) {
+  if (!m.seeThrough) {
+    m.seeThrough = [];
+    m.group.traverse(function (part) {
+      if (part.isMesh) {
+        part.material = part.material.clone();
+        part.material.transparent = true;
+        m.seeThrough.push(part.material);
+      }
+    });
+  }
+  d.camo = (d.camo === undefined ? 1 : d.camo) + (want - (d.camo === undefined ? 1 : d.camo)) * 0.05;
+  for (const mat of m.seeThrough) mat.opacity = d.camo;
+}
+
 // ----- Drawing -----
 const spitMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(0.22, 6, 5), new THREE.MeshBasicMaterial({ color: 0x9aff3a }), 12);
 spitMesh.frustumCulled = false;
@@ -779,7 +910,7 @@ function poseDinos(t) {
       scene.add(d.model.group, d.sign);
     }
     const m = d.model;
-    m.group.visible = far < 230 && !(d.isPet && state.locked);     // (pets asleep in the barn are out of sight)
+    m.group.visible = far < 230 && !(d.isPet && state.locked) && !d.gone;     // (pets asleep in the barn are out of sight)
     d.sign.visible = false;
     if (!m.group.visible) continue;
     const big = d.isPet ? 0.3 + 0.7 * state.pets[d.pet].grow : 1;
@@ -810,7 +941,22 @@ function poseDinos(t) {
     }
     if (SPECIES[d.kind].plan === "S") rearUp(d, m, t, big);
     if (m.jaw) m.jaw.rotation.x = angry ? -0.4 - Math.sin(t * 6) * 0.15 : -0.05;
-    const sign = d.mood === "sleep" ? "zzz" : angry ? "hunt" : d.mood === "warn" || d.mood === "lured" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
+    // Asleep for the night: lying down with its legs tucked under, and its head down
+    if (d.napping && !m.wings) {
+      const sp = SPECIES[d.kind];
+      m.group.position.y -= PLANS[sp.plan].hip * sp.size * BIG * big * 0.62;
+      m.legs.forEach(function (leg, n) { leg.rotation.x = PLANS[sp.plan].quad ? (n % 2 ? -1.0 : 1.0) : (n % 2 ? 0.6 : -1.4); });
+      m.head.rotation.x = -0.35 + Math.sin(t * 0.8 + d.id) * 0.04;
+      m.tail.rotation.y = 0.5;
+    }
+    // Eating its prey: head down, jaws chomping
+    if (d.feeding) {
+      m.head.rotation.x = -0.65 + Math.sin(t * 5 + d.id) * 0.12;
+      if (m.jaw) m.jaw.rotation.x = -0.25 - Math.sin(t * 7) * 0.2;
+    }
+    // The Phantom Rex camouflages itself: almost invisible until it charges
+    if (d.kind === "phantom") camouflage(d, m, d.mood === "chase" || d.napping ? 1 : 0.14);
+    const sign = d.mood === "sleep" || d.napping ? "zzz" : angry ? "hunt" : d.mood === "warn" || d.mood === "lured" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
     if (sign) {
       d.sign.visible = true;
       d.sign.material = SIGNS[sign];

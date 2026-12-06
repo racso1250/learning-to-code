@@ -64,7 +64,7 @@ function box(parent, material, w, h, d, x, y, z) {
 }
 
 // A ball squashed into an egg shape: rx wide, ry tall, rz long
-const ballShape = new THREE.SphereGeometry(1, 12, 9);
+const ballShape = new THREE.SphereGeometry(1, 18, 13);          // (lots of little faces, so dinosaurs look smooth)
 function ball(parent, material, rx, ry, rz, x, y, z) {
   const mesh = piece(parent, ballShape, material, x, y, z);
   mesh.scale.set(rx, ry, rz);
@@ -124,6 +124,9 @@ function forestAt(x, z) {
   if (inDome < AVIARY.r + 5) return inDome < AVIARY.r * 0.6 && Math.hypot(x - AVIARY.pond.x, z - AVIARY.pond.z) > 11 ? 0.35 : 0;
   if (gap(here, parkSpot(262, 0)) < 12) return 0;
   if (gap(here, dockSpot(-6, 0)) < 12) return 0;      // (the start of the dock)
+  if (gap(here, GENLAB) < 16 || gap(here, GYRO) < 13 || gap(here, GONDOLA.a) < 11 || gap(here, GONDOLA.b) < 11) return 0;
+  for (const p of GONDOLA.path) if (gap(here, p) < 5) return 0;
+  if (tunnelGap(x, z, GONDOLA.a, GONDOLA.b) < 4 && Math.hypot(x, z) > 250) return 0;      // (under the gondola cable)
   if (gap(here, VISITOR) < 18 || gap(here, ZOO) < ZOO.half + 5 || gap(here, CAROUSEL) < CAROUSEL.r + 6 || gap(here, ICECREAM) < 5) return 0;      // (the Visitor Centre, the Petting Zoo, the carousel and the ice cream stand)
   if (gap(here, { x: HOME.x + LODGE.x, z: HOME.z + LODGE.z }) < LODGE.r + 3) return 0;      // (the Sky Lodge's giant tree needs room)
   if (nearZipLine(x, z)) return 0;
@@ -1229,7 +1232,7 @@ function hide(colour) {
 
 // A tapering tube from one point to another. (y is up and z is front-to-back, measured from the hip.)
 function tube(parent, material, y0, z0, y1, z1, r0, r1) {
-  const mesh = piece(parent, new THREE.CylinderGeometry(r0, r1, Math.hypot(y1 - y0, z1 - z0), 8), material, 0, (y0 + y1) / 2, (z0 + z1) / 2);
+  const mesh = piece(parent, new THREE.CylinderGeometry(r0, r1, Math.hypot(y1 - y0, z1 - z0), 12), material, 0, (y0 + y1) / 2, (z0 + z1) / 2);
   mesh.rotation.x = Math.atan2(z0 - z1, y0 - y1);
   return mesh;
 }
@@ -1246,14 +1249,27 @@ function makeLeg(parent, material, long, thick, x, y, z, claws, bent) {
     tube(hip, material, -long * 0.42, -long * 0.17, -long * 0.8, long * 0.1, thick * 0.85, thick * 0.5);
     tube(hip, material, -long * 0.78, long * 0.1, -long + thick * 0.3, -thick * 0.2, thick * 0.5, thick * 0.55);
   } else {
-    ball(hip, material, thick * 1.3, long * 0.36, thick * 1.6, 0, -long * 0.26, 0);
-    piece(hip, new THREE.CylinderGeometry(thick * 0.8, thick * 0.55, long * 0.62, 8), material, 0, -long * 0.67, 0);
+    // A four-legged dinosaur's leg: a strong upper leg, a knee, and a straight lower leg like a pillar
+    ball(hip, material, thick * 1.15, long * 0.3, thick * 1.3, 0, -long * 0.2, 0);
+    tube(hip, material, -long * 0.25, 0, -long * 0.55, thick * 0.1, thick * 1.05, thick * 0.85);
+    ball(hip, material, thick * 0.9, thick * 0.9, thick * 0.9, 0, -long * 0.55, thick * 0.1);
+    tube(hip, material, -long * 0.55, thick * 0.1, -long + thick * 0.5, 0, thick * 0.85, thick * 0.75);
   }
-  ball(hip, material, thick * 1, thick * 0.42, thick * 1.5, 0, -long + thick * 0.38, -thick * 0.6);
-  if (claws) {
-    const toes = piece(hip, new THREE.ConeGeometry(thick * 0.85, thick * 1.2, 3), claws, 0, -long + thick * 0.22, -thick * 2);
-    toes.rotation.x = -Math.PI / 2;
-    toes.scale.z = 0.3;
+  if (bent) {
+    // A bird-like foot: three long toes, each with a claw
+    for (const s of [-1, 0, 1]) {
+      const toe = tube(hip, material, -long + thick * 0.3, -thick * 0.2, -long + thick * 0.18, -thick * (s ? 1.6 : 2), thick * 0.28, thick * 0.18);
+      toe.position.x = s * thick * 0.45;
+      toe.rotation.z = -s * 0.25;
+      if (claws) {
+        const claw = piece(hip, new THREE.ConeGeometry(thick * 0.14, thick * 0.5, 5), claws, s * thick * 0.6, -long + thick * 0.15, -thick * (s ? 1.95 : 2.35));
+        claw.rotation.x = -Math.PI / 2 - 0.4;
+      }
+    }
+  } else {
+    // A big round foot with blunt toenails
+    piece(hip, new THREE.CylinderGeometry(thick * 0.85, thick * 1.0, thick * 0.6, 12), material, 0, -long + thick * 0.3, 0);
+    if (claws) for (const s of [-1, 0, 1]) ball(hip, claws, thick * 0.22, thick * 0.18, thick * 0.2, s * thick * 0.5, -long + thick * 0.2, -thick * 0.85);
   }
   parent.add(hip);
   return hip;
@@ -1264,9 +1280,16 @@ function makeTail(parent, material, long, thick, x, y, z) {
   const root = new THREE.Group();
   root.position.set(x, y, z);
   ball(root, material, thick, thick, thick, 0, 0, 0);
-  tube(root, material, 0, 0, 0, long * 0.5, thick, thick * 0.5).rotation.x = -Math.PI / 2;
-  const cone = piece(root, new THREE.ConeGeometry(thick * 0.5, long * 0.5, 8), material, 0, 0, long * 0.75);
-  cone.rotation.x = Math.PI / 2;
+  const steps = 9;
+  const at = function (t) {
+    // it droops a little, then lifts up towards the tip
+    return { y: -thick * 0.6 * Math.sin(t * Math.PI) + long * 0.04 * t * t, z: long * t, r: Math.max(thick * 0.06, thick * Math.pow(1 - t, 1.25)) };
+  };
+  for (let n = 0; n < steps; n++) {
+    const a = at(n / steps), b = at((n + 1) / steps);
+    tube(root, material, a.y, a.z, b.y, b.z, a.r, b.r);
+    if (n > 0) ball(root, material, a.r, a.r, a.r, 0, a.y, a.z);
+  }
   parent.add(root);
   return root;
 }
@@ -1356,10 +1379,13 @@ function makeDino(kind) {
   }
   ball(head, skin, Math.max(hy * 0.9, 0.028 * L), ry * 0.5, ry * 0.5, 0, 0, 0);       // a smooth join where the neck meets the body
   // Stripes across the back. (Not on the ones with armour or plates, which have enough going on.)
-  if (has("stripes") || "TROHP".includes(sp.plan)) {
+  if (has("stripes") || "TR".includes(sp.plan)) {
     const band = has("stripes") ? trim : dark;
-    for (let n = 0; n < 5; n++) ball(g, band, rx * 1.02, ry * 0.72, rz * 0.055, 0, hipH + ry * 0.32, -rz * 0.62 + n * rz * 0.31);
-    for (let n = 0; n < 3; n++) ball(tail, band, ry * (0.62 - n * 0.14), ry * (0.62 - n * 0.14), 0.012 * L, 0, 0.012 * L, tailLong * (0.16 + n * 0.17));
+    for (let n = 0; n < 5; n++) {
+      const sz = -rz * 0.6 + n * rz * 0.3;
+      const top = topAt(sz);
+      ball(g, band, rx * 0.55, ry * 0.12, rz * 0.045, 0, top - ry * 0.06, sz);
+    }
   }
   if (has("hump")) ball(g, trim, 0.03 * L, 0.11 * L, 0.06 * L, 0, hipH + ry + 0.04 * L, rz * 0.3);
   if (plan.jaw && sp.diet !== "plants") {
@@ -1381,8 +1407,8 @@ function makeDino(kind) {
   if (plan.quad) {
     const front = hipH + (has("tall") ? ry * 0.5 : 0);
     for (const s of [-1, 1]) {
-      legs.push(makeLeg(g, skin, front, thick, s * rx * 0.8, front, -rz * 0.55, horn));
-      legs.push(makeLeg(g, skin, hipH, thick * 1.05, s * rx * 0.8, hipH, rz * 0.55, horn));
+      legs.push(makeLeg(g, skin, front, thick, s * rx * 0.62, front, -rz * 0.55, horn));
+      legs.push(makeLeg(g, skin, hipH, thick * 1.05, s * rx * 0.62, hipH, rz * 0.55, horn));
     }
   } else {
     const armLong = plan.arm * L * (has("longarms") ? 2.2 : 1);
@@ -3764,6 +3790,160 @@ const boatModel = (function () {
   box(g, paint(0x2a2a2a), 0.5, 0.9, 0.6, 0, 0.7, 3);                     // the outboard motor
   box(g, paint(0x2a2a2a), 0.12, 0.8, 0.12, 0, 0.0, 3.1);
   shade(g);
+  scene.add(g);
+  return g;
+})();
+
+
+// ===== The Genetics Lab, the Gondola, and the Gyrosphere Station =====
+let genlabDNA = null;
+// The Genetics Lab: a white building with big windows, a giant DNA spiral, and the egg-making machine
+(function () {
+  const L = GENLAB;
+  const g = new THREE.Group();
+  g.position.set(L.x, groundAt(L.x, L.z), L.z);
+  g.rotation.y = -PARK_ARM.a;
+  const white = paint(0xf0f2f4), glassy = new THREE.MeshPhongMaterial({ color: 0x9ad8f0, transparent: true, opacity: 0.4, shininess: 100 }), dark = paint(0x3a4048);
+  box(g, paint(0xc8ccd0), L.w, 0.3, L.d, 0, 0.15, 0);
+  box(g, white, L.w, 5, 0.4, 0, 2.5, L.d / 2);                 // (the back wall)
+  box(g, white, 0.4, 5, L.d, -L.w / 2, 2.5, 0);
+  box(g, white, 0.4, 5, L.d, L.w / 2, 2.5, 0);
+  box(g, glassy, L.w / 2 - 2, 4.4, 0.12, -(L.w / 2 + 2) / 2, 2.5, -L.d / 2);     // the glass front, with a doorway
+  box(g, glassy, L.w / 2 - 2, 4.4, 0.12, (L.w / 2 + 2) / 2, 2.5, -L.d / 2);
+  box(g, white, L.w + 0.4, 0.5, L.d + 0.4, 0, 5.2, 0);          // the roof
+  const face = signFace(["GENETICS LAB"], "#1a3a5a", "#7ae8ff", 58);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(8, 1.4, 0.15), [dark, dark, dark, dark, face, face]);
+  sign.position.set(0, 6.3, -L.d / 2);
+  sign.rotation.y = Math.PI;
+  g.add(sign);
+  // A giant spinning DNA spiral outside (game.js turns it)
+  const dna = new THREE.Group();
+  dna.position.set(-L.w / 2 - 3, 0, -L.d / 2 - 2);
+  for (let n = 0; n < 24; n++) {
+    const a = n * 0.5, y = 0.6 + n * 0.32;
+    ball(dna, paint(0x4ab8ff, 0x1a3a6a), 0.22, 0.22, 0.22, Math.cos(a) * 0.9, y, Math.sin(a) * 0.9);
+    ball(dna, paint(0xff6a8a, 0x5a1a2a), 0.22, 0.22, 0.22, -Math.cos(a) * 0.9, y, -Math.sin(a) * 0.9);
+    const rung = box(dna, paint(0xe8e8e8), 1.8, 0.06, 0.06, 0, y, 0);
+    rung.rotation.y = -a;
+  }
+  g.add(dna);
+  genlabDNA = dna;
+  // Inside: lab benches with microscopes, glowing incubators full of eggs, and the DNA machine
+  for (const x of [-5, -1]) {
+    box(g, white, 3, 0.9, 1.2, x, 0.6, 2.5);
+    piece(g, new THREE.CylinderGeometry(0.1, 0.15, 0.5, 8), dark, x - 0.6, 1.3, 2.5);
+  }
+  for (let n = 0; n < 3; n++) {
+    const x = 3 + n * 1.8;
+    box(g, dark, 1.4, 1, 1.2, x, 0.65, 3.6);
+    piece(g, new THREE.SphereGeometry(0.6, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshPhongMaterial({ color: 0xffe0a0, emissive: 0x5a3a10, transparent: true, opacity: 0.5 }), x, 1.15, 3.6);
+    ball(g, paint([0xd8f0c8, 0xffd8e8, 0xd8e8ff][n]), 0.18, 0.24, 0.18, x, 1.35, 3.6);
+  }
+  const machine = new THREE.Group();
+  machine.position.set(0, 0, -1);
+  box(machine, dark, 2.2, 2.2, 1.4, 0, 1.25, 0);
+  box(machine, new THREE.MeshBasicMaterial({ color: 0x4aff8a }), 1.2, 0.6, 0.05, 0, 1.8, -0.72);
+  piece(machine, new THREE.CylinderGeometry(0.35, 0.35, 0.8, 12), glassy, -0.7, 2.75, 0);
+  piece(machine, new THREE.CylinderGeometry(0.35, 0.35, 0.8, 12), glassy, 0.7, 2.75, 0);
+  g.add(machine);
+  shade(g);
+  scene.add(g);
+})();
+
+// The Gondola: two stations, two tall towers, cables, and little cabins going round and round
+const gondola = (function () {
+  const dark = paint(0x4a5058), steel = paint(0x8a9098);
+  const path = GONDOLA.path;
+  // stations
+  for (const s of [GONDOLA.a, GONDOLA.b]) {
+    const y0 = groundAt(s.x, s.z);
+    const g = new THREE.Group();
+    g.position.set(s.x, y0, s.z);
+    g.rotation.y = -Math.atan2(GONDOLA.b.z - GONDOLA.a.z, GONDOLA.b.x - GONDOLA.a.x);
+    for (const [x, z] of [[-4, -3], [4, -3], [-4, 3], [4, 3]]) post(g, dark, 0.3, 0.35, 8, x, 4, z);
+    box(g, paint(0xd8d4c8), 10, 0.4, 8, 0, 7.8, 0);
+    const roof = box(g, paint(0xc84a3a), 11, 0.4, 9, 0, 11, 0);
+    for (const [x, z] of [[-4.5, -3.5], [4.5, -3.5], [-4.5, 3.5], [4.5, 3.5]]) post(g, dark, 0.12, 0.12, 3, x, 9.4, z);
+    piece(g, new THREE.TorusGeometry(2.2, 0.2, 6, 16), steel, 0, 9, 0).rotation.x = Math.PI / 2;      // the big wheel the cable goes round
+    // stairs up to the platform
+    for (let n = 0; n < 16; n++) box(g, paint(0x9a9a92), 1.6, 0.25, 0.5, -5.5, 0.25 + n * 0.48, 4.5 - n * 0.55);
+    const face = signFace([s.name.toUpperCase()], "#c84a3a", "#ffffff", 40);
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(6, 1, 0.1), [dark, dark, dark, dark, face, face]);
+    sign.position.set(0, 12, -4.6);
+    g.add(sign);
+    shade(g);
+    scene.add(g);
+  }
+  // the two towers
+  for (const p of [path[1], path[2]]) {
+    const y0 = groundAt(p.x, p.z);
+    post(scene, steel, 0.5, 0.9, p.y - y0 + 1, p.x, (p.y + y0) / 2, p.z);
+    box(scene, dark, 1, 0.6, 6, p.x, p.y + 0.6, p.z).rotation.y = -Math.atan2(GONDOLA.b.z - GONDOLA.a.z, GONDOLA.b.x - GONDOLA.a.x) + Math.PI / 2;
+  }
+  // the cables (one going up, one coming back, a little to each side)
+  const side = { x: -(GONDOLA.b.z - GONDOLA.a.z), z: GONDOLA.b.x - GONDOLA.a.x };
+  const sl = Math.hypot(side.x, side.z);
+  side.x /= sl; side.z /= sl;
+  for (const s of [-2.2, 2.2]) {
+    for (let n = 0; n < path.length - 1; n++) {
+      const a = new THREE.Vector3(path[n].x + side.x * s, path[n].y + 0.5, path[n].z + side.z * s), b = new THREE.Vector3(path[n + 1].x + side.x * s, path[n + 1].y + 0.5, path[n + 1].z + side.z * s);
+      const c = piece(scene, new THREE.CylinderGeometry(0.05, 0.05, a.distanceTo(b), 4), dark, (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2);
+      c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+    }
+  }
+  // the cabins
+  const cabins = [];
+  const colours = [0xff5a5a, 0x4ab8ff, 0xffd23a, 0x4ae86a, 0xb87aff, 0xff8a3a];
+  for (let n = 0; n < 6; n++) {
+    const c = new THREE.Group();
+    post(c, dark, 0.05, 0.05, 1.6, 0, -0.8, 0);
+    box(c, paint(colours[n]), 2, 1.6, 2, 0, -2.4, 0);
+    box(c, new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.45 }), 2.05, 0.8, 2.05, 0, -2.2, 0);
+    box(c, paint(0xf4f4f4), 2.1, 0.15, 2.1, 0, -1.55, 0);
+    scene.add(c);
+    cabins.push(c);
+  }
+  return { cabins: cabins, side: side };
+})();
+
+// The Gyrosphere Station: a little building, and a glass ball that you can drive about in
+(function () {
+  const G = GYRO, y0 = groundAt(G.x, G.z);
+  const g = new THREE.Group();
+  g.position.set(G.x, y0, G.z);
+  g.rotation.y = -PARK_ARM.a;
+  const white = paint(0xf0f2f4), dark = paint(0x3a4048);
+  box(g, paint(0xc8ccd0), 14, 0.25, 8, 0, 0.12, 0);
+  box(g, white, 14, 3.5, 0.3, 0, 1.75, 4);
+  box(g, white, 0.3, 3.5, 8, -7, 1.75, 0);
+  box(g, white, 0.3, 3.5, 8, 7, 1.75, 0);
+  box(g, paint(0x3a8ad8), 15, 0.3, 9, 0, 3.6, 0);
+  for (let n = 0; n < 3; n++) {
+    // spare gyrospheres parked in their bays
+    piece(g, new THREE.SphereGeometry(1.4, 16, 12), new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.35, shininess: 120 }), -4 + n * 4, 1.6, 1.5);
+    piece(g, new THREE.TorusGeometry(1.4, 0.1, 6, 20), dark, -4 + n * 4, 1.6, 1.5);
+  }
+  const face = signFace(["GYROSPHERE STATION"], "#3a8ad8", "#ffffff", 40);
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(7, 1, 0.1), [dark, dark, dark, dark, face, face]);
+  sign.position.set(0, 4.4, -4.2);
+  sign.rotation.y = Math.PI;
+  g.add(sign);
+  shade(g);
+  scene.add(g);
+})();
+// Your gyrosphere: a big glass ball with a ring round its middle and a seat inside
+const gyroModel = (function () {
+  const g = new THREE.Group();
+  const shell = piece(g, new THREE.SphereGeometry(1.5, 20, 14), new THREE.MeshPhongMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.3, shininess: 120, side: THREE.DoubleSide, depthWrite: false }), 0, 0, 0);
+  shell.renderOrder = 4;
+  const roll = new THREE.Group();
+  g.add(roll);
+  piece(roll, new THREE.TorusGeometry(1.5, 0.08, 6, 24), paint(0x3a4048), 0, 0, 0);
+  const ring2 = piece(roll, new THREE.TorusGeometry(1.5, 0.05, 6, 24), paint(0x3a8ad8), 0, 0, 0);
+  ring2.rotation.y = Math.PI / 2;
+  box(g, paint(0x3a3a3a), 0.9, 0.15, 0.9, 0, -0.6, 0);         // the seat (it stays upright while the ball rolls)
+  box(g, paint(0x3a3a3a), 0.9, 0.8, 0.12, 0, -0.2, 0.45);
+  g.userData.roll = roll;
   scene.add(g);
   return g;
 })();

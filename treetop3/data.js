@@ -476,6 +476,9 @@ function placeAt(x, z) {
   }
   if (stadiumE(x, z) < 1.9) return STADIUM.name;
   if (gap(here, dockSpot(10, 0)) < 20) return DOCK.name;
+  for (const spot of [GENLAB, GYRO, GONDOLA.a, GONDOLA.b]) {
+    if (gap(here, spot) < 13) return spot.name;
+  }
   for (const spot of [VISITOR, ZOO, CAROUSEL, REEF, GROTTO, FERRY]) {
     if (gap(here, spot) < (spot.r || spot.half || 13) + 3) return spot.name;
   }
@@ -517,6 +520,8 @@ const ROWS = [
   ["petdilo", "your Dilophosaurus", "T", 3.2, 0x4ac8a8, 0xd8f0e0, 0xff5a8a, "crest2"],
   ["petovi", "your Oviraptor", "O", 1.8, 0xff8a3a, 0xfff0d8, 0x3a8ad8, "crest1 feathers"],
   // The hybrid: part T. rex, part Triceratops, part Velociraptor. There's only one in the world.
+  // The Phantom Rex: a gigantic pale hybrid that escaped from the Hybrid Lab. It can camouflage itself!
+  ["phantom", "Phantom Rex", "T", 15, 0xe4e2da, 0xf6f4ee, 0x8a8a92, "browhorns ridge redeyes spiky"],
   ["pettitan", "your Titan Rex", "T", 9, 0x3a2a4a, 0xb8a8c8, 0xe8301a, "browhorns devilhorns ridge feathers redeyes"],
   // More hunters
   ["allo", "Allosaurus", "T", 9.5, 0xa8784a, 0xe8d0a8, 0xc8402a, "browhorns ridge"],
@@ -542,7 +547,7 @@ const ROWS = [
 const BIG = 1;
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -577,6 +582,8 @@ const HERDS = [
   { kind: "ovi", count: 4, at: { x: BIOMES.desert.x + 30, z: BIOMES.desert.z - 10, r: 55 }, walk: 2, run: 7.5, act: "thief" },
   { kind: "spino", count: 1, at: { x: OASIS.x, z: OASIS.z, r: OASIS.r + 25 }, walk: 2, run: 7.4, act: "hunter", bite: 26, reach: 4, hp: 5 },
   // The Volcano Lands
+  // The Phantom Rex prowls the Volcano Lands. It hunts at night, and naps in the daytime.
+  { kind: "phantom", count: 1, at: { x: BIOMES.volcano.x + 10, z: BIOMES.volcano.z - 40, r: 70 }, walk: 2.4, run: 9.4, act: "hunter", bite: 45, reach: 5, hp: 8 },
   { kind: "anky", count: 2, at: { x: BIOMES.volcano.x + 40, z: BIOMES.volcano.z - 30, r: 50 }, walk: 1.1, run: 3.5, act: "grumpy" },
   { kind: "pachy", count: 3, at: { x: BIOMES.volcano.x + 20, z: BIOMES.volcano.z + 60, r: 45 }, walk: 1.6, run: 7, act: "grumpy" },
   { kind: "cerato", count: 2, at: { x: BIOMES.volcano.x + 50, z: BIOMES.volcano.z + 10, r: 55 }, walk: 2.4, run: 8.8, act: "hunter", bite: 15, reach: 3, hp: 3 },
@@ -1040,3 +1047,18 @@ function onDock(x, z) {
   if (u > -7 && u < DOCK.long && Math.abs(v) < DOCK.wide / 2) return true;
   return u > DOCK.long - 5 && u < DOCK.long && Math.abs(v) < 6;
 }
+
+// ===== More Lost Park: the Genetics Lab, the Gondola, and the Gyrosphere Station =====
+const GENLAB = Object.assign(parkSpot(252, 112), { w: 18, d: 12, name: "Genetics Lab" });
+const GYRO = Object.assign(parkSpot(302, -100), { name: "Gyrosphere Station" });
+// The gondola: from a station near the gateway, high over the park, to a station out near the tip
+const GONDOLA = {
+  a: Object.assign(parkSpot(255, -40), { name: "Gondola Station" }),
+  b: Object.assign(parkSpot(405, 25), { name: "Summit Gondola Station" }),
+};
+// The cable's path: up from the bottom station, over two tall towers, and down to the top station
+GONDOLA.path = (function () {
+  const a = GONDOLA.a, b = GONDOLA.b;
+  const at = function (k, high) { const x = a.x + (b.x - a.x) * k, z = a.z + (b.z - a.z) * k; return { x: x, y: groundAt(x, z) + high, z: z }; };
+  return [at(0, 8.5), at(0.33, 34), at(0.66, 34), at(1, 8.5)];
+})();
