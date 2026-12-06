@@ -1226,8 +1226,32 @@ const HELIPAD = { x: -13, z: 15 };
 // Every dinosaur is built with its nose pointing along "minus z" and its feet on the ground.
 
 // Smooth skin for living things. (paint() makes flat, chunky sides, which suits buildings better.)
+// Scaly dinosaur skin: little bumpy scales with darker blotches. It's used as a colour pattern
+// and as a "bump map", so the light catches every scale.
+const scaleSkin = (function () {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const pen = c.getContext("2d");
+  pen.fillStyle = "#e8e8e8";
+  pen.fillRect(0, 0, 128, 128);
+  for (let y = 0; y < 128; y += 7) {
+    for (let x = (y / 7) % 2 ? 3.5 : 0; x < 132; x += 7) {
+      const g = pen.createRadialGradient(x - 1, y - 1, 0.5, x, y, 4.2);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(1, "#b8b8b8");
+      pen.fillStyle = g;
+      pen.beginPath(); pen.arc(x, y, 3.4, 0, Math.PI * 2); pen.fill();
+    }
+  }
+  pen.fillStyle = "rgba(60, 60, 60, 0.18)";
+  for (let n = 0; n < 14; n++) { pen.beginPath(); pen.ellipse(Math.random() * 128, Math.random() * 128, 6 + Math.random() * 10, 4 + Math.random() * 6, Math.random() * 3, 0, Math.PI * 2); pen.fill(); }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(3, 2);
+  return t;
+})();
 function hide(colour) {
-  return new THREE.MeshPhongMaterial({ color: colour, shininess: 22 });
+  return new THREE.MeshPhongMaterial({ color: colour, shininess: 14, specular: 0x222222, map: scaleSkin, bumpMap: scaleSkin, bumpScale: 0.04 });
 }
 
 // A tapering tube from one point to another. (y is up and z is front-to-back, measured from the hip.)
@@ -1243,34 +1267,46 @@ function tube(parent, material, y0, z0, y1, z1, r0, r1) {
 function makeLeg(parent, material, long, thick, x, y, z, claws, bent) {
   const hip = new THREE.Group();
   hip.position.set(x, y, z);
+  // The knee is a joint of its own, so the leg can bend as the dinosaur walks.
+  // ("low" holds everything below the knee, in the hip's own measurements.)
+  const kneeAt = bent ? [-long * 0.43, -long * 0.17] : [-long * 0.55, thick * 0.1];
+  const knee = new THREE.Group();
+  knee.position.set(0, kneeAt[0], kneeAt[1]);
+  hip.add(knee);
+  const low = new THREE.Group();
+  low.position.set(0, -kneeAt[0], -kneeAt[1]);
+  knee.add(low);
   if (bent) {
-    ball(hip, material, thick * 1.45, thick * 1.5, thick * 1.7, 0, -long * 0.06, -long * 0.03);
-    tube(hip, material, 0, 0, -long * 0.44, -long * 0.17, thick * 1.35, thick * 0.85);
-    tube(hip, material, -long * 0.42, -long * 0.17, -long * 0.8, long * 0.1, thick * 0.85, thick * 0.5);
-    tube(hip, material, -long * 0.78, long * 0.1, -long + thick * 0.3, -thick * 0.2, thick * 0.5, thick * 0.55);
+    // A bird-like leg: a big muscly thigh, a shin that goes back, and a long foot bone
+    ball(hip, material, thick * 1.5, thick * 1.6, thick * 1.8, 0, -long * 0.08, -long * 0.03);
+    tube(hip, material, 0, 0, kneeAt[0], kneeAt[1], thick * 1.35, thick * 0.85);
+    ball(low, material, thick * 0.85, thick * 0.85, thick * 0.85, 0, kneeAt[0], kneeAt[1]);
+    tube(low, material, kneeAt[0], kneeAt[1], -long * 0.8, long * 0.1, thick * 0.85, thick * 0.45);
+    tube(low, material, -long * 0.78, long * 0.1, -long + thick * 0.3, -thick * 0.2, thick * 0.45, thick * 0.5);
   } else {
     // A four-legged dinosaur's leg: a strong upper leg, a knee, and a straight lower leg like a pillar
     ball(hip, material, thick * 1.15, long * 0.3, thick * 1.3, 0, -long * 0.2, 0);
-    tube(hip, material, -long * 0.25, 0, -long * 0.55, thick * 0.1, thick * 1.05, thick * 0.85);
-    ball(hip, material, thick * 0.9, thick * 0.9, thick * 0.9, 0, -long * 0.55, thick * 0.1);
-    tube(hip, material, -long * 0.55, thick * 0.1, -long + thick * 0.5, 0, thick * 0.85, thick * 0.75);
+    tube(hip, material, -long * 0.25, 0, kneeAt[0], kneeAt[1], thick * 1.05, thick * 0.85);
+    ball(low, material, thick * 0.9, thick * 0.9, thick * 0.9, 0, kneeAt[0], kneeAt[1]);
+    tube(low, material, kneeAt[0], kneeAt[1], -long + thick * 0.5, 0, thick * 0.85, thick * 0.75);
   }
   if (bent) {
     // A bird-like foot: three long toes, each with a claw
     for (const s of [-1, 0, 1]) {
-      const toe = tube(hip, material, -long + thick * 0.3, -thick * 0.2, -long + thick * 0.18, -thick * (s ? 1.6 : 2), thick * 0.28, thick * 0.18);
+      const toe = tube(low, material, -long + thick * 0.3, -thick * 0.2, -long + thick * 0.18, -thick * (s ? 1.6 : 2), thick * 0.28, thick * 0.18);
       toe.position.x = s * thick * 0.45;
       toe.rotation.z = -s * 0.25;
       if (claws) {
-        const claw = piece(hip, new THREE.ConeGeometry(thick * 0.14, thick * 0.5, 5), claws, s * thick * 0.6, -long + thick * 0.15, -thick * (s ? 1.95 : 2.35));
+        const claw = piece(low, new THREE.ConeGeometry(thick * 0.14, thick * 0.5, 5), claws, s * thick * 0.6, -long + thick * 0.15, -thick * (s ? 1.95 : 2.35));
         claw.rotation.x = -Math.PI / 2 - 0.4;
       }
     }
   } else {
     // A big round foot with blunt toenails
-    piece(hip, new THREE.CylinderGeometry(thick * 0.85, thick * 1.0, thick * 0.6, 12), material, 0, -long + thick * 0.3, 0);
-    if (claws) for (const s of [-1, 0, 1]) ball(hip, claws, thick * 0.22, thick * 0.18, thick * 0.2, s * thick * 0.5, -long + thick * 0.2, -thick * 0.85);
+    piece(low, new THREE.CylinderGeometry(thick * 0.85, thick * 1.0, thick * 0.6, 12), material, 0, -long + thick * 0.3, 0);
+    if (claws) for (const s of [-1, 0, 1]) ball(low, claws, thick * 0.22, thick * 0.18, thick * 0.2, s * thick * 0.5, -long + thick * 0.2, -thick * 0.85);
   }
+  hip.userData.knee = knee;
   parent.add(hip);
   return hip;
 }
@@ -1363,12 +1399,15 @@ function makeDino(kind) {
   const hz0 = -Math.cos(up) * nl - hz * 0.55;    // ...and how far forward
   ball(head, skin, hx, hy, hz, 0, hy0, hz0);
   // Eyes, each with a dark pupil, a tiny white shine, and a brow above it. And two nostrils.
-  const iris = has("redeyes") ? bright(0xff2a1a) : eye;
+  // Eyes: smaller and more natural, golden-brown, with slit pupils for the meat-eaters
+  const iris = has("redeyes") ? bright(0xff2a1a) : bright(sp.diet === "meat" ? 0xe0a020 : 0x8a6a2a);
   const pupil = bright(0x1a1a1a);
   for (const s of [-1, 1]) {
-    piece(head, ballShape, iris, s * hx * 0.82, hy0 + hy * 0.3, hz0 - hz * 0.2).scale.setScalar(hx * 0.22);
-    piece(head, ballShape, pupil, s * hx * 0.97, hy0 + hy * 0.3, hz0 - hz * 0.26).scale.setScalar(hx * 0.11);
-    piece(head, ballShape, bright(0xffffff), s * hx * 1.03, hy0 + hy * 0.38, hz0 - hz * 0.3).scale.setScalar(hx * 0.045);
+    piece(head, ballShape, iris, s * hx * 0.84, hy0 + hy * 0.3, hz0 - hz * 0.2).scale.setScalar(hx * 0.16);
+    const p = piece(head, ballShape, pupil, s * hx * 0.97, hy0 + hy * 0.3, hz0 - hz * 0.24);
+    if (sp.diet === "meat") p.scale.set(hx * 0.04, hx * 0.12, hx * 0.06);
+    else p.scale.setScalar(hx * 0.08);
+    piece(head, ballShape, bright(0xffffff), s * hx * 1.0, hy0 + hy * 0.36, hz0 - hz * 0.28).scale.setScalar(hx * 0.03);
     ball(head, dark, hx * 0.2, hy * 0.14, hz * 0.3, s * hx * 0.72, hy0 + hy * 0.6, hz0 - hz * 0.2);
     piece(head, ballShape, pupil, s * hx * 0.3, hy0 + hy * 0.42, hz0 - hz * 0.9).scale.setScalar(hx * 0.07);
   }

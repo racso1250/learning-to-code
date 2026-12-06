@@ -848,6 +848,48 @@ function poseFlyers(t) {
   }
 }
 
+// Walking and running like a real dinosaur. Each step swings a leg forward while the other pushes
+// back; the knees bend; the body bobs up and down twice a stride; big dinosaurs take slow, heavy
+// steps, and little ones scurry. Running, two-legged dinosaurs lean forward with their tails held
+// out stiff behind them, and four-legged ones trot with their legs moving in diagonal pairs.
+function walkCycle(d, m, t, big) {
+  const dt = Math.min(0.1, t - (d.walkAt || t));
+  d.walkAt = t;
+  const sp = SPECIES[d.kind], plan = PLANS[sp.plan];
+  const legLong = Math.max(0.3, plan.hip * sp.size * BIG * big);
+  const speed = d.moving || 0;
+  const walk = d.herd.walk || 2, run = d.herd.run || walk * 3;
+  const fast = speed > 0 ? clamp((speed - walk) / Math.max(0.5, run - walk), 0, 1) : 0;
+  // how far round the stride it is (one full turn = two steps)
+  d.stride = (d.stride || d.id) + dt * speed / (legLong * (1.3 + 0.7 * fast)) * Math.PI;
+  const go = Math.min(1, speed / Math.max(0.5, walk));        // (from standing still up to walking)
+  const swing = (0.38 + 0.3 * fast) * go;
+  m.legs.forEach(function (leg, n) {
+    const arm = !plan.quad && n % 2 === 1;
+    const phase = d.stride + (n === 0 || n === 3 ? 0 : Math.PI);
+    if (arm) {
+      leg.rotation.x = Math.sin(phase) * 0.15 * go - 0.2 * fast;      // little arms tucked up when running
+      return;
+    }
+    leg.rotation.x = Math.sin(phase) * swing;
+    // The knee folds while the foot is lifted and swinging forward
+    const lift = Math.max(0, Math.cos(phase)) * go;
+    if (leg.userData.knee) leg.userData.knee.rotation.x = plan.quad ? -lift * (0.35 + 0.3 * fast) : lift * (0.6 + 0.5 * fast);
+  });
+  // The body bobs up and down, and rolls a little from side to side
+  const bob = Math.abs(Math.sin(d.stride)) * legLong * (0.035 + 0.05 * fast) * go;
+  m.group.position.y += bob;
+  m.group.rotation.z += Math.sin(d.stride) * 0.025 * go;
+  if (!plan.quad) m.group.rotation.x = -0.12 * fast;          // leaning forward when running
+  // The tail swings in time with the steps (and is held out stiff when running), or sways gently
+  m.tail.rotation.y = speed > 0 ? Math.sin(d.stride) * (0.14 - 0.08 * fast) : Math.sin(t * 1.2 + d.id) * 0.2;
+  m.tail.rotation.x = plan.quad ? 0 : 0.1 * fast;
+  // The head stays steady while the body bobs (like a bird's)
+  m.head.rotation.x = -Math.abs(Math.sin(d.stride)) * 0.06 * go + 0.12 * fast * (plan.quad ? 0 : 1);
+  // Standing still: breathing slowly
+  if (!speed) m.group.scale.y = big * (1 + Math.sin(t * 1.6 + d.id) * 0.012);
+}
+
 // A Brachiosaurus sometimes stands up on its back legs to reach the leaves at the very top of the trees.
 // The whole body tips back around its back feet, the neck stretches up, and the front legs dangle.
 let sawRearing = false;
@@ -927,13 +969,9 @@ function poseDinos(t) {
       m.wings[1].rotation.z = flap;
       continue;
     }
-    const stride = d.moving ? Math.sin(t * (4 + d.moving * 1.3) + d.id) * 0.55 : 0;
-    m.legs.forEach(function (leg, n) {
-      leg.rotation.x = stride * (n % 4 === 0 || n % 4 === 3 ? 1 : -1);
-    });
-    m.tail.rotation.y = Math.sin(t * 1.6 + d.id) * 0.25;
+    walkCycle(d, m, t, big);
     const angry = d.mood === "chase" && d.herd.act !== "thief";
-    m.head.rotation.x = d.mood === "roam" && !d.moving && d.id % 2 && SPECIES[d.kind].diet === "plants" ? -0.45 + Math.sin(t * 3 + d.id) * 0.06 : 0;
+    if (d.mood === "roam" && !d.moving && d.id % 2 && SPECIES[d.kind].diet === "plants") m.head.rotation.x = -0.45 + Math.sin(t * 3 + d.id) * 0.06;      // (grazing)
     // An Oviraptor sitting on its nest snuggles down over the eggs
     if (d.sitting && !d.moving) {
       m.group.position.y -= SPECIES[d.kind].size * BIG * 0.2;
