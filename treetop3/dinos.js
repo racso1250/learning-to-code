@@ -157,7 +157,7 @@ function huntPrey(d, dt) {
   // The nearest plant-eater that isn't too big for it
   let best = null, bestGap = 120;
   for (const o of dinos) {
-    if (o.isPet || o.gone || o.napping || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "phantom") continue;
+    if (o.isPet || o.gone || o.napping || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || BOSSES.includes(o.kind)) continue;
     if (SPECIES[o.kind].size > size * 0.95) continue;
     const g = gap(o, d);
     if (g < bestGap) { bestGap = g; best = o; }
@@ -166,6 +166,13 @@ function huntPrey(d, dt) {
   d.prey = best;
   d.preyUntil = state.time + 25;
   return true;
+}
+// A Skyclaw glides: it leaps along when it's chasing you, and flies up after you if you're in the air
+function glide(d, dt, high) {
+  let want = 0;
+  if (high > 0.5) want = Math.max(0, high - 0.8);
+  else if (d.mood === "chase") want = Math.abs(Math.sin(state.time * 2.2 + d.id)) * 2.5;
+  d.hop = (d.hop || 0) + (want - (d.hop || 0)) * Math.min(1, dt * 3);
 }
 // What's left of a meal: a heap of meat, and some bones
 function makeCarcass(p) {
@@ -192,8 +199,9 @@ function updateCarcasses() {
 // Is this dinosaur asleep right now? (Some of each herd stay awake, keeping watch.)
 const NIGHT_HUNTERS = ["raptor", "troodon", "nanuq"];
 function sleepsNow(d) {
-  if (d.isPet || NIGHT_HUNTERS.includes(d.kind) || d.herd.night) return false;
-  if (d.kind === "phantom") return !isNight();
+  if (d.isPet) return false;
+  if (d.kind === "phantom" || d.kind === "nightfang") return !isNight();
+  if (d.kind === "eclipse" || NIGHT_HUNTERS.includes(d.kind) || d.herd.night) return false;      // (the Eclipse Rex never sleeps!)
   if (d.id % 4 === 3) return false;                          // (this one keeps watch)
   return isNight();
 }
@@ -235,7 +243,8 @@ function noticeRange(d) {
     if (me.still > 1.5) return 9;               // it can't see you if you don't move!
     return me.sneak ? 22 : 48;
   }
-  let far = isNight() ? 36 : 28;
+  // Nightfang and the Eclipse Rex can see in the dark
+  let far = isNight() ? (d.kind === "nightfang" || d.kind === "eclipse" ? 55 : 36) : 28;
   if (me.sneak) far *= 0.5;
   if (state.lit) far *= 0.7;                    // raptors are wary of fire
   return far;
@@ -308,7 +317,10 @@ function updateDinos(dt) {
       stepTo(d, d.x + Math.sin(away) * 10, d.z + Math.cos(away) * 10, d.herd.run, dt);
       continue;
     }
-    const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && !(me.fly && me.flyH - groundAt(me.x, me.z) > 3);      // can it get at you at all? (not up a tree, or high in the air)
+    const high = me.fly ? me.flyH - groundAt(me.x, me.z) : 0;
+    // (Skyclaws can glide up and catch you in the air, unless you fly REALLY high)
+    const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && (high < 3 || (d.kind === "skyclaw" && high < 16));
+    if (d.kind === "skyclaw") glide(d, dt, reach && d.mood === "chase" ? high : 0);      // can it get at you at all? (not up a tree, or high in the air)
     // Sleepy time: at night most dinosaurs lie down and go to sleep (raptors, Troodons and Nanuqsaurus
     // stay awake to hunt; the Phantom Rex does it the other way round, and naps in the daytime).
     // Creep past with C to sneak. Run near them, and they wake up!
@@ -431,7 +443,7 @@ function updateDinos(dt) {
         else if (lost) say("You kept still, and the T. rex lost sight of you.", 4);
         continue;
       }
-      const spitter = d.kind !== "rex" && d.kind !== "phantom" && petNear("dilo", d, 15);
+      const spitter = d.kind !== "rex" && !BOSSES.includes(d.kind) && petNear("dilo", d, 15);
       if (spitter && state.time > (spitter.spitAt || 0)) {
         // Your Dilophosaurus spits in its eyes!
         spitter.spitAt = state.time + 5;
@@ -451,7 +463,7 @@ function updateDinos(dt) {
         say(state.pets[titanGuard.pet].name + " the Titan Rex charges, horns lowered and jaws wide! The " + SPECIES[d.kind].name + " doesn't stand a chance, and flees!", 4);
         continue;
       }
-      const tri = d.kind !== "phantom" && petNear("tri", d, 22);
+      const tri = !BOSSES.includes(d.kind) && petNear("tri", d, 22);
       if (tri) {
         // Your Triceratops charges, horns first. Even a T. rex backs off!
         tri.goal = { x: d.x, z: d.z };
@@ -471,6 +483,13 @@ function updateDinos(dt) {
         soundGrowl();
         continue;
       }
+      // The Thorn Rex and the Eclipse Rex shoot glowing quills at you from a distance
+      if (QUILLERS.includes(d.kind) && far > 7 && far < 26 && state.time > (d.quillAt || 0)) {
+        d.quillAt = state.time + 3;
+        const up = SPECIES[d.kind].size * 0.45;
+        spits.push({ quill: true, x: d.x, y: d.y + up, z: d.z, vx: (me.x - d.x) / far * 22, vy: (me.y - d.y - up) / far * 22 + 1.6, vz: (me.z - d.z) / far * 22, life: 2 });
+        sound(function () { playNoise(0, 0.15, 3000, 1500, 0.12); playTone(0.02, 0.2, 900, 300, 0.1); });
+      }
       const bite = d.herd.reach || (d.kind === "rex" ? 5 : 1.7);
       if (stepTo(d, me.x, me.z, d.herd.run, dt) < bite && state.time > d.biteAt) {
         d.biteAt = state.time + (d.kind === "rex" ? 2.5 : d.herd.bite ? 2 : 1.3);
@@ -488,8 +507,15 @@ function updateDinos(dt) {
     s.y += s.vy * dt;
     s.z += s.vz * dt;
     if (Math.hypot(s.x - me.x, s.y - me.y, s.z - me.z) < 1.1) {
-      state.blind = state.time + 4;
-      hurt(6, null, "Yuck! Spit in your eyes!");
+      if (s.quill) {
+        // A sleepy quill: you go slow and wobbly for a while
+        if (state.time > (state.sleepy || 0)) say("OUCH! A glowing quill! You feel all sleepy and slow... Get away from it!", 4);
+        state.sleepy = state.time + 6;
+        hurt(7, null, "");
+      } else {
+        state.blind = state.time + 4;
+        hurt(6, null, "Yuck! Spit in your eyes!");
+      }
       s.life = 0;
     }
     if (s.life <= 0 || s.y < groundAt(s.x, s.z)) spits.splice(n, 1);
@@ -513,12 +539,12 @@ function startChase(d) {
     return;
   }
   // Your grown-up T. rex roars, and the hunters think twice
-  const roarer = d.kind !== "rex" && d.kind !== "phantom" && !me.up && petNear("rex", me, 30);
+  const roarer = d.kind !== "rex" && !BOSSES.includes(d.kind) && !me.up && petNear("rex", me, 30);
   if (roarer && state.time > (roarer.roarAt || 0)) {
     roarer.roarAt = state.time + 20;
     let count = 0;
     for (const other of dinos) {
-      if (!other.isPet && other.herd.act === "hunter" && other.kind !== "rex" && other.kind !== "phantom" && gap(other, me) < 55) {
+      if (!other.isPet && other.herd.act === "hunter" && other.kind !== "rex" && !BOSSES.includes(other.kind) && gap(other, me) < 55) {
         scare(other, roarer, 35);
         count++;
       }
@@ -544,6 +570,25 @@ function startChase(d) {
     soundRoar();
     shake = 1;
     say("Something HUGE and pale was standing right there, invisible against the rocks... it's the PHANTOM REX! RUN! (Only a Titan Rex scares it.)", 6);
+  } else if (d.kind === "nightfang") {
+    soundRoar();
+    shake = 0.4;
+    say("Two red eyes glint in the dark... then a flash of gold stripes. It's NIGHTFANG! RUN! (Only a Titan Rex scares it.)", 6);
+  } else if (d.kind === "thorn") {
+    soundRoar();
+    shake = 0.5;
+    say("The THORN REX rattles its glowing quills at you! Keep moving, or its quills will make you sleepy!", 6);
+  } else if (d.kind === "brute") {
+    soundRoar();
+    shake = 1.2;
+    say("The ground shakes... out of the fog stomps the BRUTE REX, all four arms reaching for you! RUN!", 6);
+  } else if (d.kind === "eclipse") {
+    soundRoar();
+    shake = 1.4;
+    say("The air shimmers, and a monster appears out of nowhere: black and gold, with glowing quills... THE ECLIPSE REX! RUN FOR YOUR LIFE!", 7);
+  } else if (d.kind === "skyclaw") {
+    soundScreech();
+    say("Skyclaws! Bat-winged raptors! They can glide up after you, even if you fly with your Jet wings, unless you go REALLY high!", 5);
   } else if (d.herd.bite) {
     soundGrowl();
     say("A" + (/^[AEIOU]/.test(SPECIES[d.kind].name) ? "n " : " ") + SPECIES[d.kind].name + " has seen you! RUN, or throw a flare!", 4);
@@ -865,10 +910,11 @@ function walkCycle(d, m, t, big) {
   const go = Math.min(1, speed / Math.max(0.5, walk));        // (from standing still up to walking)
   const swing = (0.38 + 0.3 * fast) * go;
   m.legs.forEach(function (leg, n) {
-    const arm = !plan.quad && n % 2 === 1;
+    const arm = !plan.quad && (n % 2 === 1 || n >= 4);       // (n >= 4: the Brute Rex's extra arms)
     const phase = d.stride + (n === 0 || n === 3 ? 0 : Math.PI);
     if (arm) {
       leg.rotation.x = Math.sin(phase) * 0.15 * go - 0.2 * fast;      // little arms tucked up when running
+      if (sp.feats.includes("fourarms")) leg.rotation.x = 0.9 + Math.sin(t * 2 + n) * 0.15 + 0.3 * fast;     // (the Brute Rex reaches out with all four arms)
       return;
     }
     leg.rotation.x = Math.sin(phase) * swing;
@@ -993,7 +1039,13 @@ function poseDinos(t) {
       if (m.jaw) m.jaw.rotation.x = -0.25 - Math.sin(t * 7) * 0.2;
     }
     // The Phantom Rex camouflages itself: almost invisible until it charges
-    if (d.kind === "phantom") camouflage(d, m, d.mood === "chase" || d.napping ? 1 : 0.14);
+    if (d.kind === "phantom" || d.kind === "eclipse") camouflage(d, m, d.mood === "chase" || d.napping ? 1 : 0.14);
+    // A Skyclaw gliding spreads its bat wings out wide
+    if (d.kind === "skyclaw") {
+      const spread = 0.35 + Math.min(1, (d.hop || 0) / 1.5) * 1.0;
+      m.legs[1].rotation.z = -spread;
+      m.legs[3].rotation.z = spread;
+    }
     const sign = d.mood === "sleep" || d.napping ? "zzz" : angry ? "hunt" : d.mood === "warn" || d.mood === "lured" ? "look" : d.isPet && petHungry(state.pets[d.pet]) ? "love" : null;
     if (sign) {
       d.sign.visible = true;

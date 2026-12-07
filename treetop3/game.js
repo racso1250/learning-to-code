@@ -385,6 +385,7 @@ function moveMe(dt) {
   if (me.moving) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
+    if (state.time < (state.sleepy || 0)) speed *= 0.55;          // (hit by a sleepy quill)
     if (me.swimming) speed = (keys.ShiftLeft || keys.ShiftRight) ? 8.5 : 4.5;          // (Turbo fins!)
     if (riding) speed = ((keys.ShiftLeft || keys.ShiftRight) ? 11 : 7) * (wet ? 0.6 : 1);     // (a Gallimimus is fast!)
     if (riding && state.pets[me.riding].kind === "titan") speed = ((keys.ShiftLeft || keys.ShiftRight) ? 17 : 10) * (wet ? 0.6 : 1);     // (and the Titan Rex is FASTER)
@@ -721,6 +722,7 @@ function faint(from) {
   state.time = (Math.floor(state.time / DAY) + 1) * DAY + DAY * 0.04;
   state.safeUntil = state.time + 6;
   state.blind = 0;
+  state.sleepy = 0;
   goHome();
   for (const d of dinos) d.mood = "roam";
   for (const f of flyers) scareFlyer(f, 3);
@@ -3344,6 +3346,7 @@ function jab() {
   jabAt = wall;
   sound(function () { playNoise(0, 0.08, 2000, 800, 0.12); });
   if (jabRaider()) return;            // (poking a dinosaur hunter)
+  if (jabLocusts()) return;           // (swiping through a swarm of locusts)
   // A pterosaur swooping close by?
   for (const f of flyers) {
     let turn = Math.atan2(-(f.x - me.x), -(f.z - me.z)) - me.yaw;
@@ -3989,6 +3992,119 @@ function drawStorm(dt, wall) {
 }
 
 
+// ----- Giant locusts -----
+// Swarms of huge grasshoppers, as big as your hand. They fly from berry bush to berry bush, eating
+// every last berry. Get too close and they nibble you! Jab them with your spear, wave a torch, or
+// throw a flare, and the whole swarm scatters. At night they settle down and rest.
+const LOCUSTS_EACH = 60;
+// Each locust is a long body plus a pair of see-through wings (two shapes that move together)
+const locustMesh = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 7, 5).scale(0.11, 0.09, 0.38), paint(0x8a9a2a), LOCUSTS_EACH * LOCUST_SWARMS.length);
+const locustWings = new THREE.InstancedMesh(new THREE.BoxGeometry(0.85, 0.02, 0.3).translate(0, 0.1, -0.05), new THREE.MeshLambertMaterial({ color: 0xd8e0a0, transparent: true, opacity: 0.7 }), LOCUSTS_EACH * LOCUST_SWARMS.length);
+for (const mesh of [locustMesh, locustWings]) {
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+}
+const swarms = LOCUST_SWARMS.map(function (home, n) {
+  return { n: n, x: home.x, z: home.z, y: groundAt(home.x, home.z) + 2, goal: null, eatUntil: 0, scatterUntil: 0, nibbleAt: 0 };
+});
+function resetLocusts() {
+  swarms.forEach(function (w) {
+    const home = LOCUST_SWARMS[w.n];
+    w.x = home.x; w.z = home.z; w.goal = null; w.eatUntil = 0; w.scatterUntil = 0;
+  });
+}
+function updateLocusts(dt) {
+  for (const w of swarms) {
+    const near = Math.hypot(w.x - me.x, w.z - me.z);
+    const rest = isNight() && state.time > w.scatterUntil;
+    if (!rest) {
+      // Scared by a torch or a flare? Scatter!
+      if (state.time > w.scatterUntil && ((state.lit && near < 9) || flareNear(w, 16))) scatterLocusts(w, "The locusts hate the fire! The whole swarm whirls away.");
+      if (state.time < w.eatUntil) {
+        // Munching a bush
+      } else if (w.goal && Math.hypot(w.goal.x - w.x, w.goal.z - w.z) < 1.5) {
+        if (w.goal.bush && w.goal.bush.back <= state.time) {
+          // Every berry gone!
+          w.goal.bush.back = state.time + FINDS.berry.back;
+          drawFinds("berry", state.time);
+          w.eatUntil = state.time + 4;
+          if (near < 30) say("Crunch crunch crunch... the giant locusts strip a berry bush bare!", 3);
+        }
+        w.goal = null;
+      } else if (!w.goal) {
+        // Off to the nearest bush that still has berries on it
+        let best = null, bestGap = 140;
+        for (const bush of finds.berry) {
+          if (bush.back > state.time) continue;
+          const g = Math.hypot(bush.x - w.x, bush.z - w.z);
+          if (g < bestGap && g > 0.5) { bestGap = g; best = bush; }
+        }
+        w.goal = best ? { x: best.x, z: best.z, bush: best } : { x: w.x + (Math.random() - 0.5) * 80, z: w.z + (Math.random() - 0.5) * 80 };
+        if (groundAt(w.goal.x, w.goal.z) < 0) w.goal = null;
+      } else {
+        const g = Math.hypot(w.goal.x - w.x, w.goal.z - w.z);
+        const step = Math.min(g, (state.time < w.scatterUntil ? 12 : 5) * dt);
+        w.x += (w.goal.x - w.x) / g * step;
+        w.z += (w.goal.z - w.z) / g * step;
+      }
+      // Nibble, nibble! (Not if you're up a tree, underground, or in a boat, gyrosphere or gondola)
+      const open = !me.up && !me.under && !me.boat && !me.gyro && !me.gondola && !(me.fly && me.flyH - groundAt(me.x, me.z) > 6);
+      if (open && near < 5 && state.time > w.scatterUntil && state.time > w.nibbleAt) {
+        w.nibbleAt = state.time + 1.2;
+        hurt(2, null, state.time > (state.locustSaid || 0) ? "Giant locusts! They're nibbling you! Jab them with your spear (Space), or use a torch or a flare!" : "");
+        state.locustSaid = state.time + 20;
+      }
+    }
+    w.y += (groundAt(w.x, w.z) + (rest ? 0.4 : 2.2) - w.y) * Math.min(1, dt * 2);
+    // A buzzing hum when you're close
+    if (!rest && near < 25 && wall > (w.buzzAt || 0)) {
+      w.buzzAt = wall + 0.6;
+      const loud = 0.07 * (1 - near / 25);
+      sound(function () { playNoise(0, 0.6, 520, 260, loud); });
+    }
+  }
+}
+function scatterLocusts(w, words) {
+  const a = Math.atan2(w.z - me.z, w.x - me.x);
+  w.goal = { x: w.x + Math.cos(a) * 70, z: w.z + Math.sin(a) * 70 };
+  if (groundAt(w.goal.x, w.goal.z) < 0) w.goal = { x: w.x - Math.cos(a) * 70, z: w.z - Math.sin(a) * 70 };
+  w.scatterUntil = state.time + 15;
+  w.eatUntil = 0;
+  say(words, 4);
+}
+function jabLocusts() {
+  for (const w of swarms) {
+    if (Math.hypot(w.x - me.x, w.z - me.z) < 5 && state.time > w.scatterUntil) {
+      scatterLocusts(w, "SWISH! You swipe your spear through the swarm, and the giant locusts scatter in all directions!");
+      return true;
+    }
+  }
+  return false;
+}
+// Each locust whirls round and round the middle of its swarm
+function drawLocusts() {
+  let i = 0;
+  for (const w of swarms) {
+    const rest = isNight() && state.time > w.scatterUntil;
+    const wide = state.time < w.scatterUntil ? 6 : 2.6;
+    for (let k = 0; k < LOCUSTS_EACH; k++) {
+      const spin = rest ? 0 : wall * (1.5 + (k % 7) * 0.35) * (k % 2 ? 1 : -1);
+      const a = k * 2.4 + spin, r = wide * (0.3 + ((k * 37) % 10) / 14);
+      helper.position.set(w.x + Math.cos(a) * r, w.y + (rest ? 0 : Math.sin(wall * 3 + k) * 1.2 + ((k * 13) % 5) * 0.3 - 0.6), w.z + Math.sin(a) * r);
+      helper.rotation.set(0, -a + (k % 2 ? 0 : Math.PI), 0);
+      helper.scale.set(1, 1, 1);
+      helper.updateMatrix();
+      locustMesh.setMatrixAt(i, helper.matrix);
+      // (the wings flutter by squashing them flat and back, very fast)
+      helper.scale.set(rest ? 0.5 : 0.4 + Math.abs(Math.sin(wall * 40 + k)) * 0.6, 1, 1);
+      helper.updateMatrix();
+      locustWings.setMatrixAt(i++, helper.matrix);
+    }
+  }
+  locustMesh.instanceMatrix.needsUpdate = true;
+  locustWings.instanceMatrix.needsUpdate = true;
+}
+
 // ----- Stampedes! -----
 // A crack of thunder can scare a herd of plant-eaters into a STAMPEDE: they run flat out in a big
 // crowd, knocking you flying if you're in the way, and the big ones flatten trees as they go.
@@ -4217,6 +4333,8 @@ function tick(dt) {
   updateFlyers(dt);
   updateFlares(dt);
   updateDarts(dt);
+  updateLocusts(dt);
+  drawLocusts();
 
   // Finding the new places
   if (wall - (tick.placeAt || 0) > 0.5) {
@@ -4784,6 +4902,7 @@ function load() {
 
 function begin(saved) {
   me.zip = null;
+  resetLocusts();
   for (const r of raiders) scene.remove(r.model.group);
   raiders.length = 0;
   if (raidHeli) { scene.remove(raidHeli); raidHeli = null; }
@@ -5091,6 +5210,7 @@ if (testing) {
     begin: begin, save: save, load: load, give: give, make: make, jab: jab, eat: eat, sleep: sleep, cook: cook, hurt: hurt,
     openDesigner: openDesigner, closeDesigner: closeDesigner, openMake: openMake, closeMake: closeMake, closeCard: closeCard,
     findNear: findNear, blowHorn: blowHorn, feedPet: feedPet, checkGoals: checkGoals, homeSpot: homeSpot, deckFree: deckFree, rebuildHome: rebuildHome,
+    swarms: swarms, jabLocusts: jabLocusts,
     step: function (n) { for (let i = 0; i < n; i++) { if (mode === "play") tick(0.05); } },
   };
 }

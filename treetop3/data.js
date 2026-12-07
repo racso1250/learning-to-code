@@ -540,6 +540,24 @@ const ROWS = [
   ["anky", "Ankylosaurus", "A", 7, 0x6a5a4a, 0xc8b898, 0x3a3a3a, "armour club"],
   ["pachy", "Pachycephalosaurus", "P", 4.5, 0x8a6a5a, 0xe0c8b0, 0xd8d0c0, "dome knobs"],
   ["cerato", "Ceratosaurus", "T", 7, 0x5a3a3a, 0xc8a088, 0xff6a1a, "nosehorn ridge"],
+  // ----- The hybrids: dinosaurs mixed together in the old labs, that escaped into the wild -----
+  // Nightfang: a sleek black and gold hunter that sleeps all day and prowls at night
+  ["nightfang", "Nightfang", "R", 6.5, 0x1c1c24, 0x3a3a46, 0xe8b020, "goldline redeyes browhorns"],
+  // Thorn Rex: covered in glowing quills, which it shoots at you. Get hit, and you feel sleepy and slow!
+  ["thorn", "Thorn Rex", "T", 8, 0xd8d4c4, 0xf2eee2, 0x3a3a3a, "quillback spiky redeyes lumps"],
+  // Brute Rex: a gigantic lumpy rex with a domed head and FOUR arms. It lives in the freezing Tundra.
+  ["brute", "Brute Rex", "T", 18, 0x6a6a62, 0xb0a898, 0x4a3a3a, "fourarms longarms dome lumps redeyes"],
+  // Skyclaws: raptors with bat wings. They glide, and can even chase you up into the air!
+  ["skyclaw", "Skyclaw", "R", 3.6, 0x4a3a5a, 0xc8b8d8, 0x8a4ab8, "longarms batwings redeyes"],
+  // Sailclaw: a raptor with a sail on its back and a fishing snout, that hunts round Mirror Lake
+  ["sailclaw", "Sailclaw", "R", 4.5, 0x3a6a5a, 0xc8e0d0, 0xe86a2a, "sail snout feathers"],
+  // Spiketops: plates down its back, a spiky tail, AND a frill with three horns
+  ["spiketops", "Spiketops", "G", 8.5, 0x7a8a4a, 0xd8d8a8, 0xd8602a, "plates thagomizer frill horns3"],
+  // Clubneck: a long-necked giant covered in armour, with a club on the end of its tail
+  ["clubneck", "Clubneck", "S", 18, 0x7a6a5a, 0xc8b8a0, 0x4a3a3a, "armour club sidespikes"],
+  // The Eclipse Rex: Nightfang + Phantom Rex + Thorn Rex, all in one. It camouflages itself, hunts
+  // day AND night, and shoots glowing quills. It is the most dangerous dinosaur on the island.
+  ["eclipse", "Eclipse Rex", "T", 16, 0x18181f, 0xe8e6de, 0xe8b020, "quillback browhorns spiky redeyes goldline"],
   // Pterosaurs fly, so they are built by a builder of their own (makeFlyer in scene.js)
   ["ptero", "Pteranodon", "F", 3, 0x8a7a6a, 0xd8ccb8, 0xd8442e, ""],
 ];
@@ -547,7 +565,7 @@ const ROWS = [
 const BIG = 1;
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "eclipse"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -584,9 +602,36 @@ const HERDS = [
   // The Volcano Lands
   // The Phantom Rex prowls the Volcano Lands. It hunts at night, and naps in the daytime.
   { kind: "phantom", count: 1, at: { x: BIOMES.volcano.x + 10, z: BIOMES.volcano.z - 40, r: 70 }, walk: 2.4, run: 9.4, act: "hunter", bite: 45, reach: 5, hp: 8 },
+  // ----- The hybrids -----
+  // Nightfang sleeps on Rex Ridge's far side all day, and at night it comes prowling through the forest
+  { kind: "nightfang", count: 1, at: { x: -165, z: -95, r: 35 }, night: { x: 45, z: -85, r: 50 }, walk: 2.4, run: 10, act: "hunter", bite: 24, reach: 2.4, hp: 5 },
+  // The Thorn Rex escaped from the Genetics Lab, and never went far
+  { kind: "thorn", count: 1, at: Object.assign(parkSpot(262, 70), { r: 35 }), walk: 2, run: 8, act: "hunter", bite: 22, reach: 3, hp: 5 },
+  // The Brute Rex stomps about in the snow and fog of the Tundra
+  { kind: "brute", count: 1, at: { x: BIOMES.tundra.x - 25, z: BIOMES.tundra.z - 25, r: 75 }, walk: 2, run: 7.2, act: "hunter", bite: 50, reach: 6, hp: 10 },
+  // A pack of Skyclaws nests just outside the crack in the Great Aviary
+  { kind: "skyclaw", count: 3, at: { x: AVIARY.x + Math.cos(AVIARY.crack) * (AVIARY.r + 28), z: AVIARY.z + Math.sin(AVIARY.crack) * (AVIARY.r + 28), r: 25 }, walk: 2.2, run: 9, act: "hunter", bite: 8, reach: 1.8, hp: 2 },
+  // Two Sailclaws hunt round Mirror Lake
+  { kind: "sailclaw", count: 2, at: { x: LAKE.x + 8, z: LAKE.z, r: LAKE.r + 25 }, walk: 2.2, run: 9.5, act: "hunter", bite: 12, reach: 2, hp: 3 },
+  { kind: "spiketops", count: 2, at: { x: MEADOW.x + 20, z: MEADOW.z + 55, r: 35 }, walk: 1.3, run: 5, act: "grumpy" },
+  { kind: "clubneck", count: 2, at: { x: BIOMES.desert.x - 40, z: BIOMES.desert.z + 40, r: 50 }, walk: 1.4, run: 1.4, act: "calm" },
+  // The Eclipse Rex lurks in the valley by the Gyrosphere Station. (You're safe inside a gyrosphere!)
+  { kind: "eclipse", count: 1, at: Object.assign(parkSpot(335, -70), { r: 40 }), walk: 2.6, run: 10, act: "hunter", bite: 55, reach: 5.5, hp: 12 },
   { kind: "anky", count: 2, at: { x: BIOMES.volcano.x + 40, z: BIOMES.volcano.z - 30, r: 50 }, walk: 1.1, run: 3.5, act: "grumpy" },
   { kind: "pachy", count: 3, at: { x: BIOMES.volcano.x + 20, z: BIOMES.volcano.z + 60, r: 45 }, walk: 1.6, run: 7, act: "grumpy" },
   { kind: "cerato", count: 2, at: { x: BIOMES.volcano.x + 50, z: BIOMES.volcano.z + 10, r: 55 }, walk: 2.4, run: 8.8, act: "hunter", bite: 15, reach: 3, hp: 3 },
+];
+
+// The really big, scary ones. Your pet Triceratops, T. rex and Dilophosaurus can't scare these off.
+// (Only a grown-up Titan Rex can.)
+const BOSSES = ["phantom", "nightfang", "thorn", "brute", "eclipse"];
+// The ones that shoot glowing sleepy quills
+const QUILLERS = ["thorn", "eclipse"];
+
+// Giant locusts: swarms of huge grasshoppers that fly from bush to bush, eating all the berries
+const LOCUST_SWARMS = [
+  { x: BIOMES.desert.x - 10, z: BIOMES.desert.z + 20 },
+  { x: MEADOW.x, z: MEADOW.z - 20 },
 ];
 
 // ----- Things you can carry -----

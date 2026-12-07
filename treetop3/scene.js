@@ -1458,13 +1458,24 @@ function makeDino(kind) {
       if (has("longarms")) cone(arm, horn, thick * 0.3, armLong * 0.5, 0, -armLong * 1.1, -thick).rotation.x = Math.PI;
       if (has("thumbs")) cone(arm, horn, thick * 0.25, armLong * 0.3, 0, -armLong * 0.9, -thick * 0.8).rotation.x = -1.2;
       if (has("feathers") || has("wings")) piece(arm, new THREE.BoxGeometry(0.012 * L, armLong * (has("wings") ? 1.1 : 0.7), 0.1 * L * (has("wings") ? 1.6 : 1)), trim, s * thick * 0.5, -armLong * 0.5, 0.05 * L);
+      if (has("batwings")) {
+        // Big leathery bat wings, stretched between the long arm and the body, with finger bones in them
+        const web = new THREE.MeshPhongMaterial({ color: sp.c, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
+        piece(arm, new THREE.BoxGeometry(0.008 * L, armLong * 0.95, 0.24 * L), web, s * thick * 0.4, -armLong * 0.5, 0.1 * L);
+        for (let f = 0; f < 3; f++) piece(arm, new THREE.CylinderGeometry(0.006 * L, 0.006 * L, armLong, 4), dark, s * thick * 0.5, -armLong * 0.5, 0.02 * L + f * 0.08 * L).rotation.x = -0.15 + f * 0.12;
+      }
+    }
+    if (has("fourarms")) {
+      // A second pair of arms, lower down on its chest. (Weird, and very scary.)
+      for (const s of [-1, 1]) legs.push(makeLeg(g, skin, armLong * 0.8, thick * 0.32, s * rx * 0.9, hipH - ry * 0.35, -rz * 0.35, horn));
     }
   }
 
   // ----- Features on the back -----
   if (has("sail")) {
-    ball(g, trim, 0.025 * L, 0.17 * L, rz * 0.9, 0, hipH + ry + 0.09 * L, 0);
-    for (let n = 0; n < 6; n++) piece(g, new THREE.BoxGeometry(0.035 * L, 0.3 * L * (1 - Math.abs(n - 2.5) * 0.2), 0.012 * L), dark, 0, hipH + ry + 0.08 * L, -rz * 0.6 + n * rz * 0.24);
+    const k = sp.plan === "R" ? 0.38 : 1;          // (a smaller sail on a raptor-sized body)
+    ball(g, trim, 0.025 * L * k, 0.17 * L * k, rz * 0.9, 0, hipH + ry + 0.09 * L * k, 0);
+    for (let n = 0; n < 6; n++) piece(g, new THREE.BoxGeometry(0.035 * L * k, 0.3 * L * k * (1 - Math.abs(n - 2.5) * 0.2), 0.012 * L), dark, 0, hipH + ry + 0.08 * L * k, -rz * 0.6 + n * rz * 0.24);
   }
   if (has("ridge")) ball(g, trim, 0.02 * L, 0.06 * L, rz * 0.9, 0, hipH + ry + 0.025 * L, 0);
   if (has("plates") || has("smallplates")) {
@@ -1511,6 +1522,30 @@ function makeDino(kind) {
   if (has("feathers")) {
     piece(tail, new THREE.BoxGeometry(0.13 * L, 0.012 * L, 0.16 * L), trim, 0, 0, tailLong * 0.88);
     for (let n = 0; n < 3; n++) cone(head, trim, hx * 0.14, hy * 0.7, 0, hy0 + hy * 1.1, hz0 + hz * (0.1 + n * 0.25)).rotation.x = 0.6;
+  }
+  if (has("quillback")) {
+    // Rows of glowing green quills, all down its back and tail
+    const glow = bright(0x7aff5a);
+    for (let n = 0; n < 9; n++) {
+      const z = -rz * 0.75 + n * rz * 0.19;
+      for (const s of [-1, 0, 1]) cone(g, glow, 0.012 * L, (s ? 0.08 : 0.12) * L, s * rx * 0.35, topAt(z) + 0.04 * L, z).rotation.z = s * -0.6;
+    }
+    for (let n = 0; n < 6; n++) cone(tail, glow, 0.009 * L, 0.08 * L, 0, 0.06 * L * (1 - n * 0.13), tailLong * (0.06 + n * 0.12));
+  }
+  if (has("goldline")) {
+    // A shining gold stripe down each side, from the neck to the tail
+    for (const s of [-1, 1]) {
+      ball(g, trim, rx * 0.1, ry * 0.09, rz * 0.9, s * rx * 0.93, hipH + ry * 0.2, 0);
+      ball(tail, trim, ry * 0.06, ry * 0.06, tailLong * 0.25, s * ry * 0.45, 0, tailLong * 0.22);
+    }
+  }
+  if (has("lumps")) {
+    // Lumpy bumps all over: something went a bit wrong when it was made
+    for (let n = 0; n < 10; n++) {
+      const a = n * 2.4, z = -rz * 0.7 + (n % 5) * rz * 0.33;
+      ball(g, dark, 0.025 * L, 0.02 * L, 0.03 * L, Math.cos(a) * rx * 0.8, hipH + Math.abs(Math.sin(a)) * ry * 0.85, z);
+    }
+    for (const s of [-1, 1]) ball(head, dark, hx * 0.3, hy * 0.25, hz * 0.3, s * hx * 0.7, hy0 + hy * 0.4, hz0 + hz * 0.2);
   }
   if (has("quills")) {
     for (let n = 0; n < 6; n++) cone(tail, trim, 0.008 * L, 0.12 * L, 0, 0.07 * L, tailLong * (0.08 + n * 0.08));
