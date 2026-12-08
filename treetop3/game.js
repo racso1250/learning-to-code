@@ -386,6 +386,14 @@ function moveMe(dt) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
     if (state.time < (state.sleepy || 0)) speed *= 0.55;          // (hit by a sleepy quill)
+    const wind = me.up || me.under ? 0 : cycloneWind();
+    if (wind > 0) {
+      // In a cyclone, walking into the wind is hard work, and the wind pushes you along the other way
+      const wx = Math.cos(cycloneDir()), wz = Math.sin(cycloneDir());
+      const hx = -Math.sin(me.yaw) * ahead + Math.cos(me.yaw) * side, hz = -Math.cos(me.yaw) * ahead - Math.sin(me.yaw) * side;
+      const along = (hx * wx + hz * wz) / (Math.hypot(hx, hz) || 1);
+      speed *= 1 + along * 0.45 * wind;
+    }
     if (me.swimming) speed = (keys.ShiftLeft || keys.ShiftRight) ? 8.5 : 4.5;          // (Turbo fins!)
     if (riding) speed = ((keys.ShiftLeft || keys.ShiftRight) ? 11 : 7) * (wet ? 0.6 : 1);     // (a Gallimimus is fast!)
     if (riding && state.pets[me.riding].kind === "titan") speed = ((keys.ShiftLeft || keys.ShiftRight) ? 17 : 10) * (wet ? 0.6 : 1);     // (and the Titan Rex is FASTER)
@@ -1441,6 +1449,7 @@ function lodgeActions(offer, tod) {
 // The zip lines: from the Sky Lodge down to the forest, and to (and from) any zip line stations you build.
 // "land" says where you end up: on the ground, or back on the Sky Lodge's deck.
 function startZip() {
+  if (cycloneStops("ride the zip line")) return;
   const top = zipTop();
   const landY = groundAt(HOME.x + ZIP_LAND.x, HOME.z + ZIP_LAND.z);
   zipFromTo({ x: HOME.x + top.x, y: homeY + top.y, z: HOME.z + top.z }, { x: HOME.x + ZIP_LAND.x, y: landY + 3, z: HOME.z + ZIP_LAND.z }, "ground", null);
@@ -1870,6 +1879,7 @@ function toggleJets() {
   if (!state.wings) return say("You have no way to fly... yet. (Some say there's something hidden in the Great Aviary.)", 4);
   if (me.driving || me.riding !== null || me.zip || me.train) return say("You can't fly from here!", 2);
   if (!me.fly) {
+    if (cycloneStops("fly")) return;
     if (state.jetFuel < 1) return say("Your Jet wings are out of fuel. They fill up again while you're on the ground.", 3);
     // Take off! (From the ground, or straight up off your treehouse.)
     me.fly = true;
@@ -2275,6 +2285,7 @@ function boatHome() {
   return { x: p.x, z: p.z, yaw: -DOCK.turn - Math.PI / 2 };
 }
 function getInBoat() {
+  if (cycloneStops("take the boat out (the waves are HUGE)")) return;
   me.boat = true;
   boatSpeed = 0;
   zoom = false;
@@ -2676,6 +2687,7 @@ function gondolaSpot(u) {
 }
 let gondolaU = 0;
 function rideGondola(fromTop) {
+  if (cycloneStops("ride the gondola")) return;
   me.gondola = { t: 0, up: !fromTop, dur: 42 };
   zoom = false;
   sound(function () { playTone(0, 0.4, 600, 900, 0.05); });
@@ -2811,6 +2823,7 @@ function buildZipStation(st) {
   save();
 }
 function zipToStation(st) {
+  if (cycloneStops("ride the zip line")) return;
   const a = lodgeZipTop(), top = zipStationTop(st);
   const turn = Math.atan2(HOME.x + LODGE.x - st.x, HOME.z + LODGE.z - st.z);
   zipFromTo(a, top, "ground", function () {
@@ -3797,6 +3810,8 @@ function beaBuilds() {
 
 // A new morning: maybe there will be a storm today
 function maybeStorm(day) {
+  // Very rarely, a CYCLONE (about once every 25 days, and never two close together)
+  if (!state.storm && day >= 6 && day >= (state.nextCyclone || 0) && Math.random() < 0.04) return startCyclone((day - 1) * DAY + DAY * (0.1 + Math.random() * 0.2));
   if (state.storm || state.damage || !state.built.grand || beaBusy() || day < 3) return;
   if (Math.random() < 0.3) startStorm((day - 1) * DAY + DAY * (0.12 + Math.random() * 0.4));
 }
@@ -3808,7 +3823,150 @@ function startStorm(at) {
 function stormAmount() {
   const s = state.storm;
   if (!s || state.time < s.start || state.time > s.end) return 0;
+  if (s.cyclone) return Math.max(0.12, cycloneWind());
   return Math.min(1, (state.time - s.start) / 10, (s.end - state.time) / 10);
+}
+
+// ===== Cyclones =====
+// A cyclone is a gigantic spinning storm that comes in from the sea. They are VERY rare.
+// The wind howls, trees blow down, branches fly about, and you can't fly, sail or ride the zip lines.
+// In the middle of a cyclone is its "eye": for a little while everything goes calm and quiet...
+// and then the wind comes back, blowing from the OTHER way, as the other side of the cyclone arrives.
+// The safest places are up in your treehouse, down in the tunnels, or inside a gyrosphere.
+const CYCLONE_LONG = 180;              // how many seconds a cyclone lasts
+const EYE_FROM = 0.45, EYE_TO = 0.58;  // when the eye goes over (as parts of the whole cyclone)
+function startCyclone(at) {
+  const dir = Math.random() * Math.PI * 2;
+  state.storm = { cyclone: true, start: at, end: at + CYCLONE_LONG, dir: dir, strikeAt: at + CYCLONE_LONG * 0.3, willStrike: beaBuilds().length > 0 && Math.random() < 0.6, struck: false, told: false, felled: 0 };
+  state.nextCyclone = Math.floor(at / DAY) + 1 + 15;
+  say("WEATHER WARNING! The radio crackles: \"A CYCLONE is heading straight for Treetop Island! It will arrive later today. Get to shelter: your treehouse, the tunnels, or a gyrosphere!\"", 10);
+  sound(function () { for (let n = 0; n < 3; n++) playTone(n * 0.5, 0.35, 880, 880, 0.12); });
+}
+// How strong the cyclone's wind is right now (0 to 1)
+function cycloneWind() {
+  const s = state.storm;
+  if (!s || !s.cyclone || state.time < s.start || state.time > s.end) return 0;
+  const k = (state.time - s.start) / CYCLONE_LONG;
+  const ramp = Math.min(1, (state.time - s.start) / 25, (s.end - state.time) / 25);
+  if (k > EYE_FROM && k < EYE_TO) return Math.max(0, 1 - Math.min(k - EYE_FROM, EYE_TO - k) * CYCLONE_LONG / 5) * ramp;      // (the calm eye)
+  return ramp * (0.85 + Math.sin(state.time * 1.7) * 0.1 + Math.sin(state.time * 4.3) * 0.05);       // (with gusts)
+}
+// Which way the wind blows: one way before the eye, and the other way after it
+function cycloneDir() {
+  const s = state.storm;
+  if (!s || !s.cyclone) return 0;
+  return s.dir + ((state.time - s.start) / CYCLONE_LONG > (EYE_FROM + EYE_TO) / 2 ? Math.PI : 0);
+}
+// Are you somewhere the cyclone can't get you?
+function sheltered() {
+  return me.up || me.under || me.gyro || me.train;
+}
+// Things you can't do in a cyclone
+function cycloneStops(what) {
+  if (cycloneWind() < 0.3) return false;
+  say("The cyclone winds are far too strong to " + what + "! Wait until it's over.", 4);
+  return true;
+}
+// The cyclone's story (every step of the game)
+function updateCyclone(dt) {
+  const s = state.storm;
+  if (!s || !s.cyclone || state.time < s.start || state.time > s.end) return;
+  const wind = cycloneWind();
+  const k = (state.time - s.start) / CYCLONE_LONG;
+  if (!s.eyeSaid && k > EYE_FROM + 0.02) {
+    s.eyeSaid = true;
+    say("Everything has gone still and quiet... the clouds are thinner, and you can almost see the sun. You're in the EYE of the cyclone! But it isn't over: soon the wind will come back, blowing from the OTHER way!", 10);
+  }
+  if (!s.backSaid && k > EYE_TO) {
+    s.backSaid = true;
+    say("WHOOOOSH! The wind is back, howling from the other direction! This is the second half of the cyclone!", 6);
+  }
+  // Jet wings can't cope: they use up their fuel fighting the wind, and you float down
+  if (me.fly && me.jets && wind > 0.3) {
+    state.jetFuel = Math.max(0, state.jetFuel - dt * 3);
+    if (!s.flySaid) { s.flySaid = true; say("The cyclone winds are tossing you about! Your Jet wings can't fight them for long!", 5); }
+  }
+  if (wind < 0.55) return;
+  // Trees blow down
+  if (state.time > (s.treeAt || 0) && s.felled < 12) {
+    s.treeAt = state.time + 4 + Math.random() * 5;
+    const near = trees.filter(function (t) { return !t.gone && gap(t, me) > 22 && gap(t, me) < 110 && gap(t, HOME) > 30; });
+    if (near.length) {
+      fellTree(near[Math.floor(Math.random() * near.length)], cycloneDir(), null);
+      s.felled++;
+    }
+  }
+  // Flying branches! (Only out in the open)
+  if (!sheltered() && state.time > (s.branchAt || s.start + 30)) {
+    s.branchAt = state.time + 8 + Math.random() * 8;
+    if (Math.random() < 0.6) {
+      shake = 0.4;
+      sound(function () { playNoise(0, 0.25, 1200, 300, 0.4); });
+      hurt(6, null, "THWACK! A branch flying through the wind hits you! Get to shelter: up in your treehouse, down in the tunnels, or inside a gyrosphere!");
+    }
+  }
+}
+// After the cyclone: driftwood washed up on the beaches
+function cycloneOver() {
+  let found = 0;
+  for (let n = 0; n < 40 && found < 7; n++) {
+    const a = Math.random() * Math.PI * 2;
+    for (let r = 120; r < 420; r += 3) {
+      const x = Math.cos(a) * r, z = Math.sin(a) * r, h = groundAt(x, z);
+      if (h < 0.2) break;
+      if (h < 1.1 && !biomeAt(x, z)) {
+        const log = { x: x, z: z, dir: Math.random() * Math.PI * 2, r: 0.35, high: 4 + Math.random() * 2, wide: 0.01 };
+        state.logs.push(log);
+        logModels.push(makeLogModel(log));
+        found++;
+        break;
+      }
+    }
+  }
+  say("The cyclone has passed, and the sun comes out. Look at all the fallen trees! And big pieces of driftwood have washed up on the beaches. Chop them up for wood!", 9);
+}
+
+// Leaves and twigs whirling past in the cyclone wind
+const DEBRIS_MANY = 70;
+const debris = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.35, 0.22), new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }), DEBRIS_MANY);
+debris.frustumCulled = false;
+debris.visible = false;
+scene.add(debris);
+const debrisSpots = [];
+for (let n = 0; n < DEBRIS_MANY; n++) {
+  debrisSpots.push({ x: (Math.random() - 0.5) * 40, y: Math.random() * 10, z: (Math.random() - 0.5) * 40, spin: Math.random() * 6 });
+  debris.setColorAt(n, new THREE.Color(n % 3 ? 0x5a8a32 : 0x7a5a32));
+}
+function drawCyclone(dt) {
+  const wind = cycloneWind();
+  const dir = cycloneDir();
+  // Rain blown sideways
+  rain.rotation.set(-Math.sin(dir) * wind * 0.9, 0, Math.cos(dir) * wind * 0.9);
+  // Big waves on the sea
+  sea.position.y = Math.sin(wall * 1.3) * 0.35 * wind;
+  debris.visible = wind > 0.2 && !me.under && mode === "play";
+  if (!debris.visible) return;
+  const vx = Math.cos(dir) * 22 * wind, vz = Math.sin(dir) * 22 * wind;
+  const c = camera.position;
+  debrisSpots.forEach(function (p, n) {
+    p.x += vx * dt; p.z += vz * dt; p.y += Math.sin(wall * 3 + n) * dt * 3; p.spin += dt * 9;
+    // (when a leaf blows too far away, it comes back round on the other side)
+    if (p.x > 20) p.x -= 40; if (p.x < -20) p.x += 40;
+    if (p.z > 20) p.z -= 40; if (p.z < -20) p.z += 40;
+    if (p.y > 10) p.y -= 10; if (p.y < 0) p.y += 10;
+    helper.position.set(c.x + p.x, c.y - 3 + p.y, c.z + p.z);
+    helper.rotation.set(p.spin, p.spin * 0.7, 0);
+    helper.scale.set(1, 1, 1);
+    helper.updateMatrix();
+    debris.setMatrixAt(n, helper.matrix);
+  });
+  debris.instanceMatrix.needsUpdate = true;
+  // The wind howls
+  if (wall > (drawCyclone.howlAt || 0)) {
+    drawCyclone.howlAt = wall + 1.8;
+    const loud = me.under ? 0.05 : 0.22 * wind;
+    sound(function () { playNoise(0, 2.4, 500 + Math.random() * 300, 150, loud); });
+  }
 }
 
 // Where lightning hits each of Bea's buildings
@@ -3896,7 +4054,11 @@ function dropDamage() {
 function updateStorm(dt) {
   const s = state.storm;
   if (s) {
-    if (!s.told && state.time >= s.start && state.time < s.end) {
+    if (!s.told && state.time >= s.start && state.time < s.end && s.cyclone) {
+      s.told = true;
+      say("The sky goes dark green-grey, and the wind starts to HOWL. The CYCLONE is here! Get to shelter!", 7);
+      sound(function () { playNoise(0, 4, 400, 80, 0.6); });
+    } else if (!s.told && state.time >= s.start && state.time < s.end) {
       s.told = true;
       say("Dark clouds are rolling in over the island... a THUNDERSTORM is coming!", 6);
       sound(function () { playNoise(0, 3, 300, 60, 0.5); });
@@ -3907,6 +4069,8 @@ function updateStorm(dt) {
     }
     if (state.time > s.end + 0.5) {
       state.storm = null;
+      if (s.cyclone && s.told) { cycloneOver(); rain.rotation.set(0, 0, 0); sea.position.y = 0; }
+      else
       if (!state.damage && s.told) say("The storm is over, and the sun comes out again.", 4);
     }
   }
@@ -3946,7 +4110,7 @@ function drawStorm(dt, wall) {
   const storm = stormAmount();
   rain.visible = storm > 0.05 && mode !== "design" && mode !== "intro";
   if (rain.visible) {
-    rain.material.opacity = 0.6 * storm;
+    rain.material.opacity = (state.storm && state.storm.cyclone ? 0.85 : 0.6) * storm;
     rain.position.set(camera.position.x, camera.position.y - 12, camera.position.z);
     const spots = rain.geometry.attributes.position;
     for (let n = 0; n < spots.count; n += 2) {
@@ -4161,7 +4325,7 @@ function fellTree(tree, dir, d) {
   if (far < 120) sound(function () { playNoise(far / 300, 0.8, 900, 60, 0.6); playNoise(far / 300 + 0.3, 0.6, 300, 50, 0.4); });
   if (far < 90 && state.time - treeSaidAt > 6) {
     treeSaidAt = state.time;
-    say("CRASH! A stampeding " + SPECIES[d.kind].name + " smashes right through a tree and knocks it flat! (Chop up the log for wood.)", 5);
+    say(d ? "CRASH! A stampeding " + SPECIES[d.kind].name + " smashes right through a tree and knocks it flat! (Chop up the log for wood.)" : "CRAAACK! The cyclone wind blows a whole tree over! (Chop up the log for wood later.)", 5);
   }
 }
 function makeLogModel(log) {
@@ -4328,6 +4492,7 @@ function tick(dt) {
   else moveMe(dt);
   updateMonkeys(dt);
   updateStorm(dt);
+  updateCyclone(dt);
   me.out = state.time < state.safeUntil;
   updateDinos(dt);
   updateFlyers(dt);
@@ -4724,6 +4889,7 @@ function draw(dt) {
   if (landHere) nowSky.lerp(tintSky.setHex(BIOMES[landHere].fog), landMuch * 0.65);
   nowSky.lerp(SKIES.night, dark);
   const storm = drawStorm(dt, wall);
+  drawCyclone(dt);
   nowSky.lerp(STORM_GREY, storm * 0.6 * (1 - dark * 0.6)).lerp(FLASH_WHITE, stormFlash * 0.45);
   scene.fog.color.copy(nowSky);
   renderer.setClearColor(nowSky);
@@ -4748,7 +4914,7 @@ function draw(dt) {
   moonBall.visible = tod > DARK;
   stars.material.opacity = dark;
   stars.position.copy(focus);
-  sea.position.set(focus.x, 0, focus.z);
+  sea.position.set(focus.x, sea.position.y, focus.z);
 
   // ----- Your treehouse: the flag flaps, the fire flickers, the lanterns glow at night -----
   const parts = homeModel.userData;
@@ -5210,7 +5376,7 @@ if (testing) {
     begin: begin, save: save, load: load, give: give, make: make, jab: jab, eat: eat, sleep: sleep, cook: cook, hurt: hurt,
     openDesigner: openDesigner, closeDesigner: closeDesigner, openMake: openMake, closeMake: closeMake, closeCard: closeCard,
     findNear: findNear, blowHorn: blowHorn, feedPet: feedPet, checkGoals: checkGoals, homeSpot: homeSpot, deckFree: deckFree, rebuildHome: rebuildHome,
-    swarms: swarms, jabLocusts: jabLocusts,
+    swarms: swarms, jabLocusts: jabLocusts, carcassCount: function () { return carcasses.length; }, startCyclone: startCyclone, cycloneWind: cycloneWind, cycloneDir: cycloneDir, maybeStorm: maybeStorm, debris: debris,
     step: function (n) { for (let i = 0; i < n; i++) { if (mode === "play") tick(0.05); } },
   };
 }

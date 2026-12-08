@@ -115,10 +115,71 @@ function stampede(d, dt) {
 
 
 // ----- Hunters catching their prey -----
-// Every so often a hunter goes after a plant-eater. If it catches it, it stays there eating
-// for a while (you might see it!). The one that was eaten comes back later, as a new one in its herd.
+// Every hunter eats 3 dinosaurs a day. It goes after a plant-eater, and if it catches it, it stays
+// there eating for a while (you might see it!). The one that was eaten comes back later, as a new
+// one in its herd. Hunters far away from you still eat their 3 meals: you just don't see it happen.
 const carcasses = [];
 let preySaidAt = -99;
+const MEALS_A_DAY = 3;
+// When is this hunter awake to hunt today? (Most hunt in the daytime; some hunt at night.)
+function huntWindow(d) {
+  const dayStart = Math.floor(state.time / DAY) * DAY;
+  if (d.kind === "phantom" || d.kind === "nightfang") return { from: dayStart + DARK * DAY, to: dayStart + DAY };
+  if (NIGHT_HUNTERS.includes(d.kind) || d.herd.night || d.kind === "eclipse") return { from: dayStart, to: dayStart + DAY };
+  return { from: dayStart, to: dayStart + DARK * DAY };
+}
+// How many meals has it had today? (A new day: hungry again!)
+function mealsToday(d) {
+  const day = Math.floor(state.time / DAY);
+  if (!d.meals || d.meals.day !== day) {
+    d.meals = { day: day, n: 0 };
+    d.huntAt = huntWindow(d).from + 3 + Math.random() * 12;
+  }
+  return d.meals.n;
+}
+// It just ate: when should it go hunting again? (Spread its meals out over the time it's awake.)
+function ateMeal(d) {
+  d.meals.n++;
+  const left = MEALS_A_DAY - d.meals.n;
+  if (left <= 0) { d.huntAt = Infinity; return; }
+  const win = huntWindow(d);
+  const wait = (win.to - state.time) / (left + 0.4) * (0.6 + Math.random() * 0.3);
+  d.huntAt = state.time + Math.max(37, Math.min(wait, 150));
+}
+// The plant-eater nearest to it that isn't too big to catch
+function findPrey(d, far, awayFromYou, bigger) {
+  const size = SPECIES[d.kind].size;
+  let best = null, bestGap = far;
+  for (const o of dinos) {
+    if (o.isPet || o.gone || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || BOSSES.includes(o.kind)) continue;
+    if (SPECIES[o.kind].size > size * (bigger || 0.95)) continue;
+    if (awayFromYou && gap(o, me) < 180) continue;
+    const g = gap(o, d);
+    if (g < bestGap) { bestGap = g; best = o; }
+  }
+  return best;
+}
+// A prey animal is eaten: it disappears, leaving a carcass, and a new one turns up in its herd later
+function eatPrey(d, p) {
+  p.gone = true;
+  p.backAt = state.time + 70 + Math.random() * 70;
+  p.prey = null;
+  d.prey = null;
+  d.feeding = { until: state.time + 35, kind: p.kind };
+  if (carcasses.length > 30) { scene.remove(carcasses[0].model); carcasses.shift(); }
+  carcasses.push({ model: makeCarcass(p), until: state.time + 120 });
+  ateMeal(d);
+}
+// A hunter far away from you has its meal "off-screen" (if it's awake and it's time)
+function farMeal(d, now) {
+  if (d.feeding && state.time > d.feeding.until) d.feeding = null;      // (finished eating)
+  if (d.isPet || d.herd.act !== "hunter" || d.gone || d.feeding || d.napping || sleepsNow(d)) return;
+  if (mealsToday(d) >= MEALS_A_DAY || (state.time < d.huntAt && !now)) return;
+  // (If there's nothing small enough nearby, a hungry hunter will go further, and take on bigger prey)
+  const p = findPrey(d, 400, true) || findPrey(d, 900, true, 2.5);
+  if (p) eatPrey(d, p);
+  else d.huntAt = state.time + 30;
+}
 function huntPrey(d, dt) {
   const size = SPECIES[d.kind].size;
   if (d.feeding) {
@@ -130,41 +191,32 @@ function huntPrey(d, dt) {
     if (state.time > d.feeding.until) d.feeding = null;
     return true;
   }
+  mealsToday(d);
   if (d.prey) {
     const p = d.prey;
     if (p.gone || state.time > d.preyUntil) {
       d.prey = null;
-      d.huntAt = state.time + 150 + Math.random() * 150;
+      d.huntAt = state.time + 5 + Math.random() * 10;        // (it got away! try again soon)
       return false;
     }
     scare(p, d, 2);
     d.mood = "roam";
-    if (stepTo(d, p.x, p.z, Math.max(d.herd.run, p.herd.run) * 1.2, dt) < 1.8 + size * 0.12) {
+    if (stepTo(d, p.x, p.z, Math.max(d.herd.run, p.herd.run) * 1.35, dt) < 2.2 + size * 0.12) {
       // Caught it!
-      p.gone = true;
-      p.backAt = state.time + 300 + Math.random() * 300;
-      d.prey = null;
-      d.feeding = { until: state.time + 45, kind: p.kind };
-      carcasses.push({ model: makeCarcass(p), until: state.time + 120 });
+      eatPrey(d, p);
       if (gap(d, me) < 80) sound(function () { playNoise(0, 0.4, 900, 200, 0.3); });
     }
     return true;
   }
-  if (!d.huntAt) d.huntAt = state.time + 40 + Math.random() * 150;
-  if (state.time < d.huntAt) return false;
+  if (d.meals.n >= MEALS_A_DAY || state.time < d.huntAt) return false;
   const far = gap(d, me);
-  if (far < 35 || far > 170) { d.huntAt = state.time + 20; return false; }
-  // The nearest plant-eater that isn't too big for it
-  let best = null, bestGap = 120;
-  for (const o of dinos) {
-    if (o.isPet || o.gone || o.napping || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || BOSSES.includes(o.kind)) continue;
-    if (SPECIES[o.kind].size > size * 0.95) continue;
-    const g = gap(o, d);
-    if (g < bestGap) { bestGap = g; best = o; }
-  }
-  if (!best) { d.huntAt = state.time + 90; return false; }
+  if (huntWindow(d).to - state.time < 25) { farMeal(d, true); return false; }   // (running out of time: it grabs a meal somewhere you can't see)
+  if (far > 170) { farMeal(d); return false; }                    // (too far away for you to see it)
+  if (far < 35) { d.huntAt = state.time + 10; return false; }      // (it's keeping an eye on YOU)
+  const best = findPrey(d, 220, false);
+  if (!best) { farMeal(d); return false; }
   d.prey = best;
-  d.preyUntil = state.time + 25;
+  d.preyUntil = state.time + 35;
   return true;
 }
 // A Skyclaw glides: it leaps along when it's chasing you, and flies up after you if you're in the air
@@ -279,6 +331,8 @@ function updateDinos(dt) {
       updatePet(d, dt);
       continue;
     }
+    // A hunter that's run out of time for its 3 meals today grabs one somewhere you can't see
+    if (d.herd.act === "hunter" && d.mood !== "chase" && mealsToday(d) < MEALS_A_DAY && huntWindow(d).to - state.time < 25) { d.feeding = null; d.prey = null; farMeal(d, true); }
     if (d.stampede) {
       // Spooked by the thunder: STAMPEDE!
       if (state.time > d.stampede.until) {
@@ -310,7 +364,10 @@ function updateDinos(dt) {
     }
     const far = gap(d, me);
     const act = d.herd.act;
-    if (far > 260 && d.mood !== "chase") continue;      // too far away to matter: let it stand
+    if (far > 260 && d.mood !== "chase") {      // too far away to matter: let it stand
+      farMeal(d);                                  // (but hunters still have their meals)
+      continue;
+    }
     if (state.time < d.fleeUntil) {
       // Running away from whatever frightened it
       const away = Math.atan2(d.x - d.fear.x, d.z - d.fear.z);
