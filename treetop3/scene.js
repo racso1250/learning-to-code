@@ -243,6 +243,7 @@ function treesNear(x, z) {
   return list;
 }
 
+armOn = false;          // (plant the old forest exactly where it always was)
 for (let x = -300; x < 300; x += 6.5) {
   for (let z = -300; z < 300; z += 6.5) {
     const tx = x + dice() * 5;
@@ -255,6 +256,8 @@ for (let x = -300; x < 300; x += 6.5) {
   }
 }
 
+armOn = true;
+for (const tree of trees) tree.y = groundAt(tree.x, tree.z);
 // All the trunks are one shape drawn many times, and so are the leaves. (That is what makes a big forest fast.)
 const trunkShape = new THREE.CylinderGeometry(0.7, 1, 1, 7);
 trunkShape.translate(0, 0.5, 0);
@@ -268,7 +271,7 @@ for (const mesh of [trunkMesh, leafMesh]) {
 
 const treeTint = new THREE.Color();
 function drawTree(tree) {
-  if (tree.isle) return drawIsleTree(tree);
+  if (tree.set) return drawSetTree(tree);
   const big = tree.gone ? 0.0001 : 1;
   helper.rotation.set(0, tree.x, 0);
   helper.position.set(tree.x, tree.y - 0.3, tree.z);
@@ -341,39 +344,108 @@ for (let x = -560; x < 560; x += 7.5) {
     (treeGrid[cell] = treeGrid[cell] || []).push(tree);
   }
 }
-const isleTrunks = new THREE.InstancedMesh(trunkShape, trunkMesh.material, isleTrees.length);
-const isleLeaves = new THREE.InstancedMesh(leafMesh.geometry, leafMesh.material, isleTrees.length * 3);
-for (const mesh of [isleTrunks, isleLeaves]) {
-  mesh.frustumCulled = false;
-  mesh.castShadow = true;
-  scene.add(mesh);
+// A forest of its own (Grand Isle, Redwood Valley): its own trunk and leaf shapes, drawn many times
+function makeForestSet(list, trunkColour) {
+  const set = {
+    trunks: new THREE.InstancedMesh(trunkShape, trunkColour ? paint(trunkColour) : trunkMesh.material, Math.max(1, list.length)),
+    leaves: new THREE.InstancedMesh(leafMesh.geometry, leafMesh.material, Math.max(1, list.length * 3)),
+  };
+  for (const mesh of [set.trunks, set.leaves]) {
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    scene.add(mesh);
+  }
+  list.forEach(function (tree, n) { tree.set = set; tree.idx = n; drawSetTree(tree); });
+  return set;
 }
-function drawIsleTree(tree) {
-  const big = tree.gone ? 0.0001 : 1;
+function drawSetTree(tree) {
+  const big = tree.gone ? 0.0001 : 1, set = tree.set;
   helper.rotation.set(0, tree.x, 0);
   helper.position.set(tree.x, tree.y - 0.3, tree.z);
   helper.scale.set(tree.r * big, tree.high * big, tree.r * big);
   helper.updateMatrix();
-  isleTrunks.setMatrixAt(tree.idx, helper.matrix);
-  const blobs = [[0, 1, 0, 1, 0.8, 1.08], [0.35, 0.82, 0.2, 0.75, 0.6, 0.86], [-0.32, 0.88, -0.25, 0.7, 0.55, 0.95]];
+  set.trunks.setMatrixAt(tree.idx, helper.matrix);
+  // (redwoods have tall, thin, pointy tops; other trees have three round leafy blobs)
+  const blobs = tree.redwood ? [[0, 1.02, 0, 0.7, 1.6, 1.0], [0, 0.85, 0, 1, 1.3, 0.9], [0, 0.68, 0, 1.2, 1.0, 0.82]] : [[0, 1, 0, 1, 0.8, 1.08], [0.35, 0.82, 0.2, 0.75, 0.6, 0.86], [-0.32, 0.88, -0.25, 0.7, 0.55, 0.95]];
   blobs.forEach(function (b, n) {
     helper.rotation.set(0, tree.x + n, 0);
     helper.position.set(tree.x + tree.wide * b[0], tree.y + tree.high * b[1], tree.z + tree.wide * b[2]);
     helper.scale.set(tree.wide * b[3] * big, tree.wide * b[4] * big, tree.wide * b[3] * big);
     helper.updateMatrix();
-    isleLeaves.setMatrixAt(tree.idx * 3 + n, helper.matrix);
-    isleLeaves.setColorAt(tree.idx * 3 + n, treeTint.setHex(tree.tint).multiplyScalar(b[5]));
+    set.leaves.setMatrixAt(tree.idx * 3 + n, helper.matrix);
+    set.leaves.setColorAt(tree.idx * 3 + n, treeTint.setHex(tree.tint).multiplyScalar(b[5]));
   });
-  isleTrunks.instanceMatrix.needsUpdate = isleLeaves.instanceMatrix.needsUpdate = true;
-  if (isleLeaves.instanceColor) isleLeaves.instanceColor.needsUpdate = true;
+  set.trunks.instanceMatrix.needsUpdate = set.leaves.instanceMatrix.needsUpdate = true;
+  if (set.leaves.instanceColor) set.leaves.instanceColor.needsUpdate = true;
 }
-for (const tree of isleTrees) drawIsleTree(tree);
+const isleSet = makeForestSet(isleTrees);
+
+// ===== Redwood Valley: the new arm of land to the north =====
+// The tip of it reaches past the edge of the main land shape, so it gets a strip of land of its own
+const armDice = seeded(5150);
+const armLand = (function () {
+  const shape = new THREE.PlaneGeometry(250, 125, 50, 25);
+  shape.rotateX(-Math.PI / 2);
+  shape.translate(150, 0, -562.5);
+  const spots = shape.attributes.position;
+  const colours = new Float32Array(spots.count * 3);
+  const colour = new THREE.Color();
+  for (let i = 0; i < spots.count; i++) {
+    const y = groundAt(spots.getX(i), spots.getZ(i));
+    spots.setY(i, y);
+    colour.setHex(y < -0.3 ? 0x3a7a8a : y < 1.2 ? 0xe8d8a0 : 0x3f7a3a).multiplyScalar(1 + 0.16 * armDice());
+    colours[i * 3] = colour.r; colours[i * 3 + 1] = colour.g; colours[i * 3 + 2] = colour.b;
+  }
+  shape.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  shape.computeVertexNormals();
+  const land = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  land.userData.isLand = true;
+  land.receiveShadow = true;
+  scene.add(land);
+  return land;
+})();
+// Giant redwoods: enormously tall, with reddish trunks (and the main island's ordinary trees never moved)
+const redwoodTrees = [];
+for (let x = -60; x < 320; x += 9) {
+  for (let z = -640; z < -280; z += 9) {
+    const tx = x + armDice() * 6, tz = z + armDice() * 6;
+    const roll = armDice();
+    const far = Math.hypot(tx, tz), turn = Math.abs(turnGap(Math.atan2(tz, tx), REDWOOD_ARM.a));
+    if (far < 320 || turn > 0.32 || groundAt(tx, tz) < 1.5 || gap({ x: tx, z: tz }, GIANT_STUMP) < GIANT_STUMP.r + 4) continue;
+    if (roll > 0.55) continue;
+    const tree = { x: tx, z: tz, y: groundAt(tx, tz), r: 0.9 + armDice() * 0.6, high: 30 + armDice() * 14, wide: 3.4 + armDice() * 1.4, slot: trees.length, redwood: true, gone: false, tint: [0x1f5a2a, 0x2a6a32, 0x24602e][Math.floor(armDice() * 3)] };
+    trees.push(tree);
+    redwoodTrees.push(tree);
+    const cell = cellOf(tx, tz);
+    (treeGrid[cell] = treeGrid[cell] || []).push(tree);
+  }
+}
+const redwoodSet = makeForestSet(redwoodTrees, 0x8a4a2e);
+// The Giant Stump: what's left of the biggest redwood that ever grew. You can stand on top of it!
+(function () {
+  const g = new THREE.Group();
+  g.position.set(GIANT_STUMP.x, groundAt(GIANT_STUMP.x, GIANT_STUMP.z) - 0.5, GIANT_STUMP.z);
+  piece(g, new THREE.CylinderGeometry(GIANT_STUMP.r, GIANT_STUMP.r + 1.2, 4, 20), paint(0x8a4a2e), 0, 2, 0);
+  piece(g, new THREE.CylinderGeometry(GIANT_STUMP.r - 0.3, GIANT_STUMP.r - 0.3, 0.1, 20), paint(0xc8905a), 0, 4.02, 0);
+  for (let n = 1; n < 6; n++) {
+    const ring = piece(g, new THREE.TorusGeometry(n * 1.3, 0.06, 4, 24), paint(0x8a5a3a), 0, 4.06, 0);
+    ring.rotation.x = Math.PI / 2;
+  }
+  for (let n = 0; n < 6; n++) {
+    const root = piece(g, new THREE.CylinderGeometry(0.6, 1.2, 7, 7), paint(0x7a4028), Math.cos(n) * (GIANT_STUMP.r + 1.5), 0.6, Math.sin(n) * (GIANT_STUMP.r + 1.5));
+    root.rotation.set(Math.sin(n) * 1.2, 0, -Math.cos(n) * 1.2);
+  }
+  shade(g);
+  scene.add(g);
+})();
 // Only draw the land you're near (so the game doesn't slow down drawing two forests at once)
 function showNearLand(x, z) {
   const onIsle = isleGap(x, z) < GRAND_ISLE.r + 450;
   const home = Math.hypot(x, z) < 1100;
-  isleLand.visible = isleTrunks.visible = isleLeaves.visible = onIsle;
-  landMesh.visible = trunkMesh.visible = leafMesh.visible = home;
+  const town = x < -1700;
+  isleLand.visible = isleSet.trunks.visible = isleSet.leaves.visible = onIsle;
+  landMesh.visible = trunkMesh.visible = leafMesh.visible = armLand.visible = redwoodSet.trunks.visible = redwoodSet.leaves.visible = home;
+  if (typeof townGroup !== "undefined") townGroup.visible = mainLand.visible = town;
 }
 
 // Ferns on the forest floor (just for looks)
@@ -556,6 +628,11 @@ const FIND_LOOKS = {
   brachEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8f0d0, each: 1, size: 1.7 },
   stegEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xe8d8a0, each: 1, size: 1.3 },
   diloEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xa8f0c8, each: 1, size: 0.9 },
+  pyroEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xff8a5a, each: 1, size: 0.8 },
+  atrociEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8a878, each: 1, size: 0.75 },
+  utahEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xf0f0ff, each: 1, size: 1.3 },
+  deinonEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ab8e8, each: 1, size: 0.9 },
+  dromaeoEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0xc8e87a, each: 1, size: 0.7 },
   oviEgg: { shape: new THREE.SphereGeometry(1, 9, 7), colour: 0x8ad0e8, each: 1, size: 0.8 },
   wire: { shape: new THREE.TorusGeometry(0.22, 0.07, 6, 12), colour: 0xff6a2a, each: 1, glow: 0x3a1000 },
   jetwings: { shape: new THREE.BoxGeometry(0.8, 0.08, 0.3), colour: 0xc8d0d8, each: 1 },
@@ -602,6 +679,17 @@ const FIND_LOOKS = {
       if ((type === "berry" || type === "stick") && isleForest(x, z) < 0.2) continue;
       if (treesNear(x, z).some(function (tree) { return Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.2; })) continue;
       finds[type].push({ x: x, z: z, y: y, back: 0 });
+      made++;
+    }
+  }
+  // ...and in Redwood Valley
+  for (const type of ["berry", "stick", "stone"]) {
+    let made = 0, tries = 0;
+    while (made < 10 && tries++ < 5000) {
+      const p = redwoodSpot(340 + isleDice() * 200, (isleDice() - 0.5) * 140);
+      const y = groundAt(p.x, p.z);
+      if (y < 1.5 || treesNear(p.x, p.z).some(function (tree) { return Math.hypot(tree.x - p.x, tree.z - p.z) < tree.r + 1.2; })) continue;
+      finds[type].push({ x: p.x, z: p.z, y: y, back: 0 });
       made++;
     }
   }
@@ -1452,6 +1540,63 @@ const PLANS = {
   A: { quad: true,  body: [0.22, 0.12, 0.33],   hip: 0.17, neck: 0.03, up: 0,     head: [0.085, 0.065, 0.1],             tail: 0.3,  leg: 0.05 },
 };
 
+// ----- Feathers -----
+// One feather picture (a shaft down the middle, with fine strands either side), coloured to suit each dinosaur
+const featherPicture = (function () {
+  const c = document.createElement("canvas");
+  c.width = 32; c.height = 128;
+  const pen = c.getContext("2d");
+  // the soft vane: a long leaf shape
+  pen.fillStyle = "#ffffff";
+  pen.beginPath();
+  pen.moveTo(16, 4);
+  pen.bezierCurveTo(31, 30, 30, 90, 16, 126);
+  pen.bezierCurveTo(2, 90, 1, 30, 16, 4);
+  pen.fill();
+  // little strands (barbs), slanting out from the shaft
+  pen.strokeStyle = "rgba(150,150,150,0.55)";
+  pen.lineWidth = 1;
+  for (let y = 10; y < 122; y += 4) {
+    for (const sd of [-1, 1]) {
+      pen.beginPath();
+      pen.moveTo(16, y + 6);
+      pen.lineTo(16 + sd * 13, y);
+      pen.stroke();
+    }
+  }
+  // a couple of gaps where the strands have split, like a real feather
+  pen.globalCompositeOperation = "destination-out";
+  pen.lineWidth = 2;
+  pen.beginPath(); pen.moveTo(16, 70); pen.lineTo(30, 62); pen.stroke();
+  pen.beginPath(); pen.moveTo(16, 44); pen.lineTo(2, 37); pen.stroke();
+  pen.globalCompositeOperation = "source-over";
+  // the shaft
+  pen.strokeStyle = "rgba(255,255,255,0.95)";
+  pen.lineWidth = 2;
+  pen.beginPath(); pen.moveTo(16, 2); pen.lineTo(16, 126); pen.stroke();
+  const tex = new THREE.CanvasTexture(c);
+  return tex;
+})();
+const featherGeo = new THREE.PlaneGeometry(1, 1);
+featherGeo.translate(0, 0.5, 0);           // (so a feather grows out from its base)
+const featherMats = {};
+function featherMat(colour) {
+  if (!featherMats[colour]) featherMats[colour] = new THREE.MeshLambertMaterial({ map: featherPicture, color: colour, alphaTest: 0.45, side: THREE.DoubleSide });
+  return featherMats[colour];
+}
+// One feather: "up" tips it from pointing straight up towards the back, "turn" turns it round.
+// (flat = a feather lying flat, like on a tail fan; otherwise it stands up, like on a wing)
+function feather(parent, mat, long, wide, x, y, z, up, turn, roll, flat) {
+  const f = new THREE.Mesh(featherGeo, mat);
+  f.position.set(x, y, z);
+  f.scale.set(wide, long, 1);
+  if (flat) { f.rotation.order = "YXZ"; f.rotation.set(up, turn, roll); }
+  else f.rotation.set(up, turn, roll);
+  f.castShadow = true;
+  parent.add(f);
+  return f;
+}
+
 function makeDino(kind) {
   const sp = SPECIES[kind];
   const plan = PLANS[sp.plan];
@@ -1564,7 +1709,12 @@ function makeDino(kind) {
       legs.push(arm);
       if (has("longarms")) cone(arm, horn, thick * 0.3, armLong * 0.5, 0, -armLong * 1.1, -thick).rotation.x = Math.PI;
       if (has("thumbs")) cone(arm, horn, thick * 0.25, armLong * 0.3, 0, -armLong * 0.9, -thick * 0.8).rotation.x = -1.2;
-      if (has("feathers") || has("wings")) piece(arm, new THREE.BoxGeometry(0.012 * L, armLong * (has("wings") ? 1.1 : 0.7), 0.1 * L * (has("wings") ? 1.6 : 1)), trim, s * thick * 0.5, -armLong * 0.5, 0.05 * L);
+      if (has("wings")) piece(arm, new THREE.BoxGeometry(0.012 * L, armLong * 1.1, 0.16 * L), trim, s * thick * 0.5, -armLong * 0.5, 0.05 * L);
+      if (has("feathers")) {
+        // Wing feathers: a row of long feathers along the arm, sweeping back
+        const quill = featherMat(sp.c);
+        for (let f = 0; f < 6; f++) feather(arm, quill, (0.1 + f * 0.018) * L, 0.035 * L, s * thick * 0.55, -armLong * (0.2 + f * 0.15), 0.01 * L, Math.PI / 2 + 0.25 + f * 0.08, Math.PI / 2, 0);
+      }
       if (has("batwings")) {
         // Big leathery bat wings, stretched between the long arm and the body, with finger bones in them
         const web = new THREE.MeshPhongMaterial({ color: sp.c, flatShading: true, side: THREE.DoubleSide, transparent: true, opacity: 0.85 });
@@ -1627,8 +1777,17 @@ function makeDino(kind) {
     ball(head, fuzz, hx * 0.75, hy * 0.5, hz * 0.6, 0, hy0 + hy * 0.6, hz0 + hz * 0.3);
   }
   if (has("feathers")) {
-    piece(tail, new THREE.BoxGeometry(0.13 * L, 0.012 * L, 0.16 * L), trim, 0, 0, tailLong * 0.88);
-    for (let n = 0; n < 3; n++) cone(head, trim, hx * 0.14, hy * 0.7, 0, hy0 + hy * 1.1, hz0 + hz * (0.1 + n * 0.25)).rotation.x = 0.6;
+    const quill = featherMat(sp.c), plume = featherMat(new THREE.Color(sp.a).lerp(new THREE.Color(sp.c), 0.3).getHex());
+    // A fan of feathers at the end of the tail, and more along it
+    for (let n = 0; n < 7; n++) feather(tail, quill, 0.2 * L * (1 - Math.abs(n - 3) * 0.08), 0.05 * L, 0, 0.005 * L, tailLong * 0.82, Math.PI / 2, (n - 3) * 0.22, 0, true);
+    for (let n = 0; n < 5; n++) for (const sd of [-1, 1]) feather(tail, plume, 0.1 * L, 0.03 * L, sd * 0.015 * L, 0.01 * L, tailLong * (0.2 + n * 0.13), Math.PI / 2 + 0.15, sd * 0.5, 0, true);
+    // A crest of plumes on the head
+    for (let n = 0; n < 4; n++) feather(head, quill, (0.07 - n * 0.008) * L, 0.022 * L, 0, hy0 + hy * 0.85, hz0 + hz * (0.1 + n * 0.22), 0.7 + n * 0.15, Math.PI / 2, 0);
+    // Plumes down the back
+    for (let n = 0; n < 7; n++) {
+      const z = -rz * 0.7 + n * rz * 0.22;
+      for (const sd of [-1, 1]) feather(g, plume, 0.085 * L, 0.03 * L, sd * rx * 0.25, topAt(z) - 0.01 * L, z, Math.PI / 2 - 0.35, Math.PI / 2 + sd * 0.35, 0);
+    }
   }
   if (has("quillback")) {
     // Rows of glowing green quills, all down its back and tail
@@ -2250,6 +2409,28 @@ function makeTreehouse(design, built, egg, hatch, extra) {
       if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < 0.3) continue;
       box(g, darkWood, 0.1, 1, 0.1, rx + Math.cos(a) * (ROOM_R - 0.12), DECK + 0.5, rz + Math.sin(a) * (ROOM_R - 0.12));
     }
+    if (room.id === "dome") {
+      // The Metal Dome: a shiny riveted dome (with a gap for the doorway), portholes, and an antenna
+      const steel = new THREE.MeshPhongMaterial({ color: 0xc8d0d8, shininess: 160, specular: 0xffffff, side: THREE.DoubleSide });
+      const shell = piece(g, new THREE.SphereGeometry(ROOM_HUT + 0.3, 24, 12, 0, Math.PI * 2 - 0.9, 0, Math.PI / 2), steel, rx, DECK, rz);
+      shell.rotation.y = -door - Math.PI / 2 + 0.45 + Math.PI;          // (the gap faces your tree)
+      for (let n = 1; n < 4; n++) {
+        const ring = piece(g, new THREE.TorusGeometry((ROOM_HUT + 0.32) * Math.cos(n * 0.38), 0.04, 4, 32), paint(0x8a929a), rx, DECK + (ROOM_HUT + 0.3) * Math.sin(n * 0.38), rz);
+        ring.rotation.x = Math.PI / 2;
+      }
+      for (let n = 0; n < 5; n++) {
+        const a = door + Math.PI * 0.45 + n * Math.PI * 0.27;
+        const port = piece(g, new THREE.CircleGeometry(0.3, 12), new THREE.MeshBasicMaterial({ color: 0x6ad8ff, side: THREE.DoubleSide }), rx + Math.cos(a) * (ROOM_HUT + 0.05), DECK + 1.3, rz + Math.sin(a) * (ROOM_HUT + 0.05));
+        port.rotation.y = Math.PI / 2 - a;
+      }
+      piece(g, new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), paint(0x8a929a), rx, DECK + ROOM_HUT + 1.3, rz);
+      ball(g, bright(0xff3a3a), 0.12, 0.12, 0.12, rx, DECK + ROOM_HUT + 2.45, rz);
+      // Inside: a glowing hologram table
+      piece(g, new THREE.CylinderGeometry(0.6, 0.7, 0.9, 16), paint(0x3a424a), rx, DECK + 0.45, rz);
+      const holo = piece(g, new THREE.SphereGeometry(0.45, 16, 10), new THREE.MeshBasicMaterial({ color: 0x4af0ff, transparent: true, opacity: 0.45, wireframe: true }), rx, DECK + 1.5, rz);
+      holo.userData.spin = true;
+      g.userData.holo = holo;
+    } else {
     // The hut: twelve planks in a ring, with one left out for the doorway, and a pointed roof
     const hutWall = paint(room.wall);
     for (let n = 1; n < 12; n++) {
@@ -2258,6 +2439,7 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     }
     box(g, hutWall, 1.4, 0.4, 0.14, rx + Math.cos(door) * ROOM_HUT, DECK + 2.1, rz + Math.sin(door) * ROOM_HUT).rotation.y = Math.PI / 2 - door;
     piece(g, new THREE.ConeGeometry(ROOM_HUT + 0.7, 2, 12), top, rx, DECK + 3.3, rz);
+    }
     const c = document.createElement("canvas");
     c.width = 256;
     c.height = 64;
@@ -2411,6 +2593,7 @@ function makeTreehouse(design, built, egg, hatch, extra) {
       g.add(hinge);
       moving.barnDoors.push(hinge);
     }
+    box(g, paint(0xd8c070), BARN.w - 0.4, 0.06, BARN.d - 0.4, bx, 0.03, bz);       // (a straw floor)
     // Hay bales inside and out
     for (let n = 0; n < 4; n++) box(g, paint(0xe8c860), 1, 0.6, 0.6, bx + (n < 2 ? 1.5 : -hw - 1.6), 0.3 + (n % 2) * 0.6, bz + (n < 2 ? -1.5 : 2.9));
     const c = document.createElement("canvas");
@@ -3754,7 +3937,7 @@ const under = (function () {
       panel.rotation.y = -a;
     }
     lampSpots.push(new THREE.Vector3(n.x, Y + H - 0.05, n.z));
-    if (n.hatch || n.bunker) {
+    if (n.hatch || n.bunker || n.secret) {
       // A ladder going up into a dark shaft
       for (const s of [-0.3, 0.3]) post(g, dark, 0.04, 0.04, H + 4, n.x + s, Y + (H + 4) / 2, n.z + n.r - 0.6);
       for (let y = 0.3; y < H + 4; y += 0.35) box(g, dark, 0.6, 0.04, 0.04, n.x, Y + y, n.z + n.r - 0.6);
@@ -3797,7 +3980,7 @@ const under = (function () {
     const m = function (n) { return [128 + n.x / 3.6, 140 + n.z / 3.6]; };
     for (const [a, b] of UNDER_LINKS) { const p = m(UNDER_NODES[a]), q = m(UNDER_NODES[b]); pen.beginPath(); pen.moveTo(p[0], p[1]); pen.lineTo(q[0], q[1]); pen.stroke(); }
     pen.fillStyle = "#ffffff";
-    for (const id in UNDER_NODES) { const p = m(UNDER_NODES[id]); pen.fillRect(p[0] - 3, p[1] - 3, 6, 6); }
+    for (const id in UNDER_NODES) { if (UNDER_NODES[id].secret || UNDER_NODES[id].bunker) continue; const p = m(UNDER_NODES[id]); pen.fillRect(p[0] - 3, p[1] - 3, 6, 6); }
     pen.fillStyle = "#ff4a4a"; pen.font = "bold 12px sans-serif";
     const lab = m(UNDER_NODES.lab); pen.fillText("RESTRICTED", lab[0] - 30, lab[1] - 8);
     const face = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c) });

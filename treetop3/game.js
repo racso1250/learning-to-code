@@ -334,8 +334,12 @@ function groundFree(x, z) {
   }
   if (!me.driving && Math.hypot(x - state.jeep.x, z - state.jeep.z) < 2.2) return false;      // (the parked jeep)
   if (state.built.barn) {
-    const bx = x - HOME.x - BARN.x, bz = z - HOME.z - BARN.z;
-    if (Math.abs(bx) < BARN.w / 2 + 0.35 && Math.abs(bz) < BARN.d / 2 + 0.35) return false;
+    // The barn's walls are solid, but you can walk in and out through the big doors (while they're open)
+    const bx = x - HOME.x - BARN.x, bz = z - HOME.z - BARN.z, hw = BARN.w / 2, hd = BARN.d / 2, t = 0.4;
+    const doorway = !state.locked && Math.abs(bz) < 1.4;
+    if (Math.abs(bz) < hd + t && ((Math.abs(bx + hw) < t && !doorway) || Math.abs(bx - hw) < t)) return false;      // (the end walls, and the doors)
+    if (Math.abs(bx) < hw + t && Math.abs(Math.abs(bz) - hd) < t) return false;                                         // (the side walls)
+    if (Math.abs(bx - 1.5) < 0.85 && Math.abs(bz + 1.5) < 0.65) return false;                                           // (the hay bales inside)
   }
   return true;
 }
@@ -343,8 +347,10 @@ function groundFree(x, z) {
 // ===== 4. Moving about =====
 function canWalk(x, z) {
   if (onDock(x, z)) return true;
-  if (state.fins && !me.driving && me.riding === null) return Math.hypot(x, z) < 490 || isleGap(x, z) < GRAND_ISLE.r + 150;       // (with Turbo fins you can swim anywhere, out to the edge of the world)
-  return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
+  if (x < -1800 && Math.hypot(x - MAINLAND.x, z - MAINLAND.z) > MAINLAND.r) return false;     // (don't wander out of Dinoville)
+  if (groundAt(x, z) > -1.5) return true;       // dry land, or water shallow enough to wade in
+  // Any deeper and the water is over your head... unless you have Turbo fins: then you can swim, out to the edge of the world
+  return !!state.fins && !me.driving && me.riding === null && (Math.hypot(x, z) < 600 || isleGap(x, z) < GRAND_ISLE.r + 150 || x < -1800);
 }
 
 // Can you go into the land at this spot? Each new land needs its own thing: a coat, a flask or boots.
@@ -899,6 +905,11 @@ function take(type, find) {
         if (d.kind === "dilo" && gap(d, me) < 60) d.biteAt = 0;
       }
       say("You have a Dilophosaurus egg! Watch out for flying spit!", 5);
+    } else if (RAPTOR_KINDS.includes(nest.kind)) {
+      for (const d of dinos) {
+        if (d.kind === nest.kind && gap(d, me) < 80 && state.time > d.fleeUntil) startChase(d);
+      }
+      say("You have the " + name + " egg... and the " + name + " pack has seen you! RUN!", 5);
     } else if (angry) say("You have the " + name + " egg... and its parents are FURIOUS! Get away, fast!", 5);
     else say("You have a" + (/^[AEIOU]/.test(name) ? "n " : " ") + name + " egg! Hatch it in a nest box at home.", 5);
     return;
@@ -996,7 +1007,7 @@ function trainRaptor() {
   if (running) return say("Wait for " + state.pets[running.pet].name + " to finish the course.", 3);
   if (!state.pets.length) return say("You have no raptor to train yet. Hatch one in your nest box.", 4);
   if (state.locked) return say("Your dinosaurs are asleep in the barn. Let them out first.", 3);
-  const here = dinos.filter(function (d) { return d.isPet && state.pets[d.pet].kind === "raptor" && gap(d, post) < 20; });
+  const here = dinos.filter(function (d) { return d.isPet && RAPTOR_KINDS.some(function (k) { return petIs(state.pets[d.pet], k); }) && gap(d, post) < 20; });
   if (!here.length && dinos.some(function (d) { return d.isPet && gap(d, post) < 20; })) return say("Only raptors are clever enough to learn tricks!", 3);
   const grown = here.filter(function (d) { return state.pets[d.pet].grow >= 1; });
   if (!grown.length) return say(here.length ? "Only grown-up raptors can be trained. Keep feeding your baby raptor." : "Bring your raptor here to train it." + (state.stay ? " (You told it to stay: press R to call it.)" : ""), 4);
@@ -2201,6 +2212,7 @@ function climbUp(id) {
 // What E does down in the tunnels
 function underOffers(offer) {
   if (window.bunkerUnderOffers) bunkerUnderOffers(offer);
+  if (window.hybridUnderOffers) hybridUnderOffers(offer);       // (the secret Hybrid Workshop: see hybrid.js)
   for (const id in UNDER_NODES) {
     const n = UNDER_NODES[id];
     if (n.hatch) offer(gap(me, { x: n.x, z: n.z + n.r - 0.6 }), 1.8, "Climb up the ladder (it comes out " + n.where + ")", function () { climbUp(id); });
@@ -2957,7 +2969,7 @@ function roomActions(offer) {
       if (!state.pets.length) return showCard("THE PET BOARD\n\nNo pets yet! Hatch an egg in a nest box.");
       const lines = state.pets.map(function (p) {
         const kind = PET_KINDS[p.kind];
-        return p.name + " the " + kind.name + ": " + (p.grow >= 1 ? "grown up" : Math.round(p.grow * 100) + "% grown") + (p.kind === "raptor" ? ", knows " + p.skill + " trick" + (p.skill === 1 ? "" : "s") : "");
+        return p.name + " the " + kind.name + ": " + (p.grow >= 1 ? "grown up" : Math.round(p.grow * 100) + "% grown") + (RAPTOR_KINDS.some(function (k) { return petIs(p, k); }) ? ", knows " + p.skill + " trick" + (p.skill === 1 ? "" : "s") : "");
       });
       const counts = Object.keys(PET_KINDS).map(function (kind) { return PET_KINDS[kind].name + "s " + kindCount(kind) + "/" + PET_KINDS[kind].max; });
       showCard("THE PET BOARD\n\n" + lines.join("\n") + "\n\n" + counts.join(", "));
@@ -2985,6 +2997,11 @@ function toggleBarn() {
     if (!state.pets.length) return say("The barn is empty. Hatch some pets first!", 3);
     state.locked = true;
     me.riding = null;
+    // (if you're standing inside the barn, you step back out before the doors shut)
+    if (Math.abs(me.x - HOME.x - BARN.x) < BARN.w / 2 + 0.5 && Math.abs(me.z - HOME.z - BARN.z) < BARN.d / 2 + 0.5) {
+      me.x = HOME.x + BARN.door.x - 1;
+      me.z = HOME.z + BARN.door.z;
+    }
     for (const d of dinos) {
       if (d.isPet) {
         d.course = undefined;
@@ -3311,7 +3328,7 @@ function findNear() {
     if (d.isPet && state.locked) continue;
     // (Your hungry pets come first)
     if (d.isPet && petHungry(state.pets[d.pet])) offer(gap(me, d) - 2.6, 1.6, "Feed " + state.pets[d.pet].name, function () { feedPet(state.pets[d.pet]); });
-    else if (d.isPet && (state.pets[d.pet].kind === "galli" || state.pets[d.pet].kind === "titan") && state.pets[d.pet].grow >= 1 && d.course === undefined) {
+    else if (d.isPet && ["galli", "titan", "utah"].some(function (k) { return petIs(state.pets[d.pet], k); }) && state.pets[d.pet].grow >= 1 && d.course === undefined) {
       offer(gap(me, d) - 2, 1.4, "Ride " + state.pets[d.pet].name, function () {
         me.riding = d.pet;
         me.x = d.x;
@@ -3325,7 +3342,9 @@ function findNear() {
     const post = yardPost();
     offer(gap(me, { x: HOME.x + post.x, z: HOME.z + post.z }) - 0.5, 1.6, "Train your raptor (it costs a treat)", trainRaptor);
   }
-  if (window.owenOffers) owenOffers(offer);           // (Owen, the Cyclone Bunker and the secret tunnel: see owen.js)
+  if (window.owenOffers) owenOffers(offer);
+  if (window.trucksOffers) trucksOffers(offer);
+  if (window.mainStreetOffers) mainStreetOffers(offer);   // (Lost Park Main Street, and the Metal Dome: see mainstreet.js)           // (the dinosaur trucks, and Dinoville: see trucks.js)           // (Owen, the Cyclone Bunker and the secret tunnel: see owen.js)
   // The secret hatches into the tunnels (you have to be standing right on one to notice it!)
   if (!me.up) {
     for (const id in UNDER_NODES) {
@@ -3663,7 +3682,7 @@ function drawMake() {
       return '<span class="' + (state.bag[type] >= item.needs[type] ? "got" : "need") + '">' + ITEMS[type].name + " " + item.needs[type] + "</span>";
     }).join(", ");
     const noTool = item.tool && !state.tools[item.tool];        // (some things are made from a tool you already have)
-    html += '<button data-make="' + id + '"' + (have || noTool || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + (noTool ? '<span class="need">your ' + MAKES[item.tool].name + "</span>, " : "") + needs) + "</button>";
+    html += '<button data-make="' + id + '"' + (have || noTool || !canPay(item.needs) ? " disabled" : "") + "><b>" + item.name + "</b>" + (have ? ' <span class="got">(you have it)</span>' : item.type === "kit" && state.bag.flare ? ' <span class="got">(you have ' + state.bag.flare + ")</span>" : "") + "<br>" + item.what + "." + (have ? "" : "<br>Needs: " + [item.tool ? '<span class="' + (noTool ? "need" : "got") + '">your ' + MAKES[item.tool].name + "</span>" : "", needs].filter(Boolean).join(", ") + (!item.tool && !needs ? "nothing at all!" : "")) + "</button>";
   }
   el("make-list").innerHTML = html;
 }
@@ -4187,6 +4206,8 @@ function updateLocusts(dt) {
     if (!rest) {
       // Scared by a torch or a flare? Scatter!
       if (state.time > w.scatterUntil && ((state.lit && near < 9) || flareNear(w, 16))) scatterLocusts(w, "The locusts hate the fire! The whole swarm whirls away.");
+      const snapper = state.time > w.scatterUntil && near < 14 && petNear("dromaeo", me, 20);
+      if (snapper) scatterLocusts(w, state.pets[snapper.pet].name + " the Dromaeosaurus leaps and snaps at the locusts. The whole swarm scatters!");
       if (state.time < w.eatUntil) {
         // Munching a bush
       } else if (w.goal && Math.hypot(w.goal.x - w.x, w.goal.z - w.z) < 1.5) {
@@ -4375,6 +4396,13 @@ function newDay(day) {
   festiveMorning(day);               // a new month? celebration presents? (see extras.js)
   maybeStorm(day);                   // a thunderstorm today?
   planTitanHunters(day);             // are the dinosaur hunters coming for your Titan Rex?
+  if (window.trucksNewDay) trucksNewDay(day);     // are the trucks coming to take dinosaurs to the mainland? (trucks.js)
+  // Your grown-up Deinonychus bring you feathers they've found
+  const finders = state.pets.filter(function (p) { return p.kind === "deinon" && p.grow >= 1; });
+  if (finders.length) {
+    give("feather", finders.length * 2);
+    say(finders.map(function (p) { return p.name; }).join(" and ") + " drop" + (finders.length > 1 ? "" : "s") + " a bundle of feathers at your feet. Feathers +" + finders.length * 2, 5);
+  }
   // Builder Bea: she flies in the morning after you call, and finishes building overnight
   if (state.bea === "coming") {
     state.bea = "here";
@@ -4504,6 +4532,10 @@ function tick(dt) {
   updateLocusts(dt);
   drawLocusts();
   if (window.updateOwen) { updateOwen(dt); drawOwen(); }
+  if (window.updateTrucks) { updateTrucks(); updatePeople(dt); }
+  if (window.updateHybrid) updateHybrid(dt);
+  if (window.updateQuetz) { updateQuetz(dt); drawQuetz(); }
+  if (window.updatePens) updatePens();
 
   // Finding the new places
   if (wall - (tick.placeAt || 0) > 0.5) {
@@ -4524,6 +4556,18 @@ function tick(dt) {
       "Hybrid Lab": "Tanks of bubbling green liquid... and in the middle, an incubator, glowing red. There's an EGG inside!",
       "Lost Park Visitor Centre": "There's a giant skeleton in the middle, and an old gift shop in the corner. Is there anything left on the shelves?",
       "Petting Zoo": "Baby dinosaurs! Go and pet them (gently).",
+      "Truck Depot": "A big flat clearing by the dock, with tyre tracks all over it. What could park here?",
+      "Redwood Valley": "Wow! These redwood trees are GIGANTIC, taller than any tree you've ever seen. Something with enormous claws is rustling about...",
+      "The Giant Stump": "The stump of the biggest redwood that ever grew. You could hold a party on top of it! Count the rings: it was thousands of years old.",
+      "Dinoville Harbour": "A busy harbour, with the ferry tied up at the pier. This is where the trucks bring the dinosaurs from Treetop Island.",
+      "Dinoville Town Square": "A fountain with a statue of a Parasaurolophus in the middle, and shops all round. People and dinosaurs everywhere!",
+      "Dino Sanctuary": "A huge fenced meadow, where the big dinosaurs from Treetop Island live, safe and happy. People come to watch them from the gate.",
+      "Dinoville Park": "Trees, a pond, and benches... and Gallimimus zooming about between the joggers!",
+      "Pyroraptor Paddock": "An old raptor paddock: tall concrete pillars, thick cables, and a massive gate. But part of the fence has crashed down... and something red is moving inside.",
+      "Atrociraptor Paddock": "A raptor paddock in the middle of the desert. The fence is broken, and there are clawed footprints going in and out of the gap...",
+      "Utahraptor Paddock": "A huge raptor paddock, half buried in snow. The broken fence wires are fizzing. Whatever lives here is BIG.",
+      "Deinonychus Paddock": "An old raptor paddock in the forest. A sign by the gap says KEEP OUT! RAPTORS. Good advice!",
+      "Dromaeosaurus Paddock": "A raptor paddock, overgrown with ferns. Little feathery raptors dart in and out through the broken fence.",
       "Owen's Camp": "A tent, a crackling campfire, a weather station... and a pen for raptors! Someone lives here.",
       "Cyclone Bunker": "A low concrete hump with a heavy steel door. If a cyclone ever comes, this is the place to be!",
       "Grand Isle": "It's ENORMOUS! Hills and forests as far as you can see, and a giant mountain in the middle.",
@@ -4775,7 +4819,8 @@ mapBase.width = mapBase.height = 150;
 
 function drawMap() {
   const pen = el("map").getContext("2d");
-  if (isleGap(me.x, me.z) < GRAND_ISLE.r + 250 && window.drawIsleMap) return drawIsleMap(pen);      // (on Grand Isle: its own map)
+  if (isleGap(me.x, me.z) < GRAND_ISLE.r + 250 && window.drawIsleMap) return drawIsleMap(pen);
+  if (me.x < -1700 && window.drawTownMap) return drawTownMap(pen);      // (on Grand Isle: its own map)
   pen.drawImage(mapBase, 0, 0);
   const dot = function (thing, colour, size) {
     pen.fillStyle = colour;
@@ -4785,7 +4830,7 @@ function drawMap() {
   dot(HOME, "#ffd23a", 5);
   // The lookout lets you see every dinosaur: red for hunters, orange for spitters, pale for the rest
   // A grown-up Parasaurolophus with you hears the hunters nearby, so your map shows them
-  const listener = !state.built.lookout && petNear("para", me, 30);
+  const listener = !state.built.lookout && (petNear("para", me, 30) || petNear("atroci", me, 30));
   const spotter = !state.built.lookout && petNear("ptero", me, 30);
   if (listener) {
     for (const d of dinos) {
@@ -4933,6 +4978,7 @@ function draw(dt) {
   // ----- Your treehouse: the flag flaps, the fire flickers, the lanterns glow at night -----
   const parts = homeModel.userData;
   if (parts.flag) parts.flag.rotation.y = Math.sin(wall * 3) * 0.25;
+  if (parts.holo) parts.holo.rotation.y += dt * 0.8;             // (the Metal Dome's hologram turns)
   if (parts.scarer) parts.scarer.rotation.y += dt * 5;
   // Treetop Island 3: the radio light blinks, the waterfall flows, mushrooms glow at night, the fire crackles
   radioLight.visible = Math.sin(wall * 3) > 0;
@@ -5083,7 +5129,7 @@ function load() {
 function begin(saved) {
   me.zip = null;
   resetLocusts();
-  setTimeout(function () { if (window.resetOwen) resetOwen(); }, 0);          // (once the saved game has loaded)
+  setTimeout(function () { if (window.resetOwen) resetOwen(); if (window.trucksBegin) trucksBegin(); if (window.hybridBegin) hybridBegin(); }, 0);          // (once the saved game has loaded)
   for (const r of raiders) scene.remove(r.model.group);
   raiders.length = 0;
   if (raidHeli) { scene.remove(raidHeli); raidHeli = null; }
@@ -5102,6 +5148,7 @@ function begin(saved) {
   state = freshState();
   if (saved) {
     for (const key in saved) state[key] = saved[key];
+    registerHybrids(saved.hybrids);           // (your own hybrids, made in the Secret Hybrid Workshop)
     // (A game saved before you could have more than one raptor)
     if (saved.pet && !saved.pets) state.pets = [saved.pet];
     delete state.pet;

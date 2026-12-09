@@ -63,7 +63,7 @@ function keptAway(d) {
   if (d.isPet) return false;
   const built = state.built;
   if (built.chimes && d.herd.act === "thief") return true;                       // Compsognathus hate the tinkling
-  if (built.lights && d.kind === "raptor" && isNight()) return true;             // raptors don't like the lights
+  if (built.lights && RAPTOR_KINDS.includes(d.kind) && isNight()) return true;             // raptors don't like the lights
   if (built.cactuspot && d.kind === "dilo") return true;                         // Dilophosaurus keep clear of prickles
   if (built.obsdino && BIG_HUNTERS.includes(d.kind)) return true;                // big hunters think the statue is a rival
   return false;
@@ -73,6 +73,24 @@ function roam(d, dt) {
   if (d.wait > 0) {
     d.wait -= dt;
     return;
+  }
+  if (!d.goal && d.after) {
+    // (it squeezed through the broken fence: now it goes where it was heading)
+    d.goal = d.after;
+    d.after = null;
+  }
+  if (!d.goal && d.herd.pen) {
+    // A raptor in a paddock: mostly it wanders about inside... but sometimes it slips out through the
+    // broken bit of fence to explore, and later it comes back in the same way
+    const pen = penOf(d.herd.pen);
+    const inside = inPen(pen, d.x, d.z);
+    const out = inside ? Math.random() < 0.25 : Math.random() < 0.6;
+    const goal = out ? landSpot({ x: pen.x + Math.cos(pen.gap) * (pen.r + 30), z: pen.z + Math.sin(pen.gap) * (pen.r + 30), r: 25 }, Math.random) : landSpot(d.herd.at, Math.random);
+    if (inside !== inPen(pen, goal.x, goal.z)) {
+      // through the gap first
+      d.goal = { x: pen.x + Math.cos(pen.gap) * pen.r, z: pen.z + Math.sin(pen.gap) * pen.r };
+      d.after = goal;
+    } else d.goal = goal;
   }
   if (!d.goal) {
     let home = d.herd.night && isNight() ? d.herd.night : d.herd.at;
@@ -151,9 +169,9 @@ function findPrey(d, far, awayFromYou, bigger) {
   const size = SPECIES[d.kind].size;
   let best = null, bestGap = far;
   for (const o of dinos) {
-    if (o.isPet || o.gone || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || o.kind === "giga" || BOSSES.includes(o.kind)) continue;
+    if (o.isPet || o.gone || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || o.kind === "giga" || o.herd.town || BOSSES.includes(o.kind)) continue;
     if (SPECIES[o.kind].size > size * (bigger || 0.95)) continue;
-    if (awayFromYou && gap(o, me) < 180) continue;
+    if (awayFromYou && gap(o, me) < (awayFromYou === true ? 180 : awayFromYou)) continue;
     const g = gap(o, d);
     if (g < bestGap) { bestGap = g; best = o; }
   }
@@ -176,7 +194,7 @@ function farMeal(d, now) {
   if (d.isPet || d.herd.act !== "hunter" || d.gone || d.feeding || d.napping || sleepsNow(d)) return;
   if (mealsToday(d) >= MEALS_A_DAY || (state.time < d.huntAt && !now)) return;
   // (If there's nothing small enough nearby, a hungry hunter will go further, and take on bigger prey)
-  const p = findPrey(d, 400, true) || findPrey(d, 900, true, 2.5);
+  const p = findPrey(d, 400, true) || findPrey(d, 900, true, 2.5) || findPrey(d, 900, 70, 2.5);
   if (p) eatPrey(d, p);
   else d.huntAt = state.time + 30;
 }
@@ -212,11 +230,76 @@ function huntPrey(d, dt) {
   const far = gap(d, me);
   if (huntWindow(d).to - state.time < 25) { farMeal(d, true); return false; }   // (running out of time: it grabs a meal somewhere you can't see)
   if (far > 170) { farMeal(d); return false; }                    // (too far away for you to see it)
+  if (d.herd.pen && inPen(penOf(d.herd.pen), d.x, d.z)) { farMeal(d); return false; }     // (inside its paddock, it can't chase prey outside the fence)
   if (far < 35) { d.huntAt = state.time + 10; return false; }      // (it's keeping an eye on YOU)
   const best = findPrey(d, 220, false);
   if (!best) { farMeal(d); return false; }
   d.prey = best;
   d.preyUntil = state.time + 35;
+  return true;
+}
+// The Thorn Rex's sneakiest attack: it runs to a tree near you, scrabbles up the trunk, crouches in the
+// branches... and then leaps down on you from above! Gives back true while it's busy doing that.
+function thornLeap(d, dt, far) {
+  const j = d.leap;
+  if (!j) {
+    if (far < 12 || far > 34 || state.time < (d.leapAt || 0) || me.up) return false;
+    d.leapAt = state.time + 14;
+    // The best tree: one between it and you, not too far from either
+    let best = null, bestScore = 1e9;
+    for (const tree of treesNear(d.x + (me.x - d.x) * 0.25, d.z + (me.z - d.z) * 0.25)) {
+      const score = gap(tree, d) + gap(tree, me) * 0.6;
+      if (tree.high < 8 || gap(tree, me) < 7 || gap(tree, d) > 14) continue;
+      if (score < bestScore) { bestScore = score; best = tree; }
+    }
+    if (!best) return false;
+    d.leap = { tree: best, phase: "run", t: 0 };
+    return true;
+  }
+  const tree = j.tree, top = Math.min(tree.high * 0.65, 9);
+  if (j.phase === "run") {
+    const before = gap(d, tree);
+    stepTo(d, tree.x, tree.z, d.herd.run, dt);
+    j.stuck = gap(d, tree) > before - 0.02 ? (j.stuck || 0) + dt : 0;
+    if (j.stuck > 0.6) { d.leap = null; d.leapAt = state.time + 4; return false; }      // (something in the way: try again soon)
+    if (gap(d, tree) < tree.r + 3) { j.phase = "climb"; j.t = 0; d.x = tree.x + (d.x - tree.x) * 0.5; d.z = tree.z + (d.z - tree.z) * 0.5; sound(function () { playNoise(0, 1.2, 1500, 600, 0.2); }); }
+    else if (state.time > d.leapAt - 6) d.leap = null;          // (couldn't get there: give up)
+  } else if (j.phase === "climb") {
+    j.t += dt;
+    d.hop = top * Math.min(1, j.t / 1.4);
+    stepTo(d, me.x, me.z, 0.01, dt);                              // (turns to watch you)
+    if (j.t > 1.4) {
+      j.phase = "perch"; j.t = 0;
+      say("Scritch scratch... the Thorn Rex has climbed up a tree! It's crouching in the branches, glaring at you... it's going to JUMP!", 3);
+    }
+  } else if (j.phase === "perch") {
+    j.t += dt;
+    stepTo(d, me.x, me.z, 0.01, dt);
+    if (j.t > 1.2) {
+      // Leap! It aims at where you are right now (so keep moving!)
+      j.phase = "leap"; j.t = 0;
+      j.from = { x: d.x, z: d.z, h: d.hop };
+      j.to = { x: me.x, z: me.z };
+      j.long = Math.max(0.6, gap(d, me) / 18);
+      soundRoar();
+    }
+  } else if (j.phase === "leap") {
+    j.t += dt;
+    const k = Math.min(1, j.t / j.long);
+    d.x = j.from.x + (j.to.x - j.from.x) * k;
+    d.z = j.from.z + (j.to.z - j.from.z) * k;
+    d.y = groundAt(d.x, d.z);
+    d.hop = j.from.h * (1 - k) + Math.sin(k * Math.PI) * 4;
+    d.moving = d.herd.run;
+    if (k >= 1) {
+      d.hop = 0;
+      d.leap = null;
+      shake = 0.7;
+      sound(function () { playNoise(0, 0.5, 400, 60, 0.6); });
+      if (gap(d, me) < 3.5 && !me.up) hurt(d.herd.bite || 22, d, "The Thorn Rex lands right on top of you! OOF!");
+      else say("THUD! The Thorn Rex lands where you were standing. Phew, you dodged it!", 3);
+    }
+  }
   return true;
 }
 // A Skyclaw glides: it leaps along when it's chasing you, and flies up after you if you're in the air
@@ -299,20 +382,21 @@ function noticeRange(d) {
   let far = isNight() ? (d.kind === "nightfang" || d.kind === "eclipse" ? 55 : 36) : 28;
   if (me.sneak) far *= 0.5;
   if (state.lit) far *= 0.7;                    // raptors are wary of fire
+  if (isNight() && petNear("pyro", me, 25)) far *= 0.6;      // (your Pyroraptor's bright red feathers warn them off)
   return far;
 }
 
 // Your grown-up raptors guard you. Is one of them near this spot?
 function guardNear(thing, far) {
   return dinos.find(function (d) {
-    return d.isPet && !state.locked && state.pets[d.pet] && ["raptor", "tri", "steg"].includes(state.pets[d.pet].kind) && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
+    return d.isPet && !state.locked && state.pets[d.pet] && RAPTOR_KINDS.concat(["tri", "steg"]).some(function (k) { return petIs(state.pets[d.pet], k); }) && state.pets[d.pet].grow >= 1 && d.course === undefined && gap(d, thing) < far;
   });
 }
 
 // A grown-up pet of one kind, near a spot (if there is one)
 function petNear(kind, thing, far) {
   return dinos.find(function (d) {
-    return d.isPet && !state.locked && state.pets[d.pet] && state.pets[d.pet].kind === kind && state.pets[d.pet].grow >= 1 && me.riding !== d.pet && gap(d, thing) < far;
+    return d.isPet && !state.locked && state.pets[d.pet] && petIs(state.pets[d.pet], kind) && state.pets[d.pet].grow >= 1 && me.riding !== d.pet && gap(d, thing) < far;
   });
 }
 
@@ -377,7 +461,8 @@ function updateDinos(dt) {
     const high = me.fly ? me.flyH - groundAt(me.x, me.z) : 0;
     // (Skyclaws can glide up and catch you in the air, unless you fly REALLY high)
     const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && (high < 3 || (d.kind === "skyclaw" && high < 16));
-    if (d.kind === "skyclaw") glide(d, dt, reach && d.mood === "chase" ? high : 0);      // can it get at you at all? (not up a tree, or high in the air)
+    if (d.kind === "skyclaw") glide(d, dt, reach && d.mood === "chase" ? high : 0);
+    if (d.kind === "thorn" && (d.mood !== "chase" || !reach) && (d.leap || d.hop)) { d.leap = null; d.hop = 0; }     // (gave up the chase: down from the tree)      // can it get at you at all? (not up a tree, or high in the air)
     // Sleepy time: at night most dinosaurs lie down and go to sleep (raptors, Troodons and Nanuqsaurus
     // stay awake to hunt; the Phantom Rex does it the other way round, and naps in the daytime).
     // Creep past with C to sneak. Run near them, and they wake up!
@@ -530,16 +615,18 @@ function updateDinos(dt) {
         say(state.pets[tri.pet].name + " lowers its horns and charges! The " + SPECIES[d.kind].name + " runs away!", 4);
         continue;
       }
-      const guard = d.kind === "raptor" && guardNear(d, 16);
+      const guard = RAPTOR_KINDS.includes(d.kind) && SPECIES[d.kind].size < 5 && guardNear(d, 16);
       if (guard) {
         // Your grown-up raptor sees it off
         guard.goal = { x: d.x, z: d.z };
         guard.goalUntil = state.time + 6;
         scare(d, guard, 40);
-        say(state.pets[guard.pet].name + " chases the raptor away!", 3);
+        say(state.pets[guard.pet].name + " chases the " + SPECIES[d.kind].name + " away!", 3);
         soundGrowl();
         continue;
       }
+      // The Thorn Rex climbs up a tree... and LEAPS down at you!
+      if (d.kind === "thorn" && thornLeap(d, dt, far)) continue;
       // The Thorn Rex and the Eclipse Rex shoot glowing quills at you from a distance
       if (QUILLERS.includes(d.kind) && far > 7 && far < 26 && state.time > (d.quillAt || 0)) {
         d.quillAt = state.time + 3;

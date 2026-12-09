@@ -15,7 +15,87 @@ const GI_JUNGLE = { x: GRAND_ISLE.x + 200, z: GRAND_ISLE.z + 200, r: 120, name: 
 const GI_CAVE = { x: GRAND_ISLE.x - 30, z: GRAND_ISLE.z - GRAND_ISLE.r + 75, r: 12, name: "Tunnel Cave" };
 // Owen's camp (a tent, a campfire, and a pen for his raptors) and the Cyclone Bunker in Sunny Meadow
 const OWEN_CAMP = { x: -52, z: -68, r: 11, name: "Owen's Camp" };
-const BUNKER = { x: -110, z: -5, r: 7, name: "Cyclone Bunker" };
+const BUNKER = { x: -122, z: 14, r: 7, name: "Cyclone Bunker" };
+// ----- Redwood Valley: a new arm of land out to the north, with giant redwood trees -----
+const REDWOOD_ARM = { a: -1.3, long: 270, wide: 0.27, name: "Redwood Valley" };
+let armOn = true;              // (scene.js switches it off for a moment while it plants the old forest, so no tree moves)
+function redwoodSpot(r, c) {
+  const a = REDWOOD_ARM.a;
+  return { x: Math.cos(a) * r - Math.sin(a) * c, z: Math.sin(a) * r + Math.cos(a) * c };
+}
+const REDWOODS = Object.assign(redwoodSpot(440, 0), { r: 110, name: "Redwood Valley" });
+const GIANT_STUMP = Object.assign(redwoodSpot(470, 25), { r: 8, name: "The Giant Stump" });
+// ----- The mainland: Dinoville, a town where people and dinosaurs live side by side -----
+// (From day 70, trucks come to Treetop Island to take some dinosaurs there. Hop in one to visit!)
+const MAINLAND = { x: -2600, z: 150, r: 640, name: "Dinoville" };
+const HARBOUR = { x: -2205, z: 150, name: "Dinoville Harbour" };
+const TOWN_SQUARE = { x: -2550, z: 150, r: 24, name: "Dinoville Town Square" };
+const SANCTUARY = { x: -2560, z: -210, r: 115, name: "Dino Sanctuary" };
+const TOWN_PARK = { x: -2780, z: 470, r: 70, name: "Dinoville Park" };
+const TOWN_Y = 3;              // the town is built on flat ground, this high above the sea
+// The roads: { x0, z0, x1, z1, w } (all straight, running east-west or north-south)
+const ROADS = [
+  { x0: -2950, z0: 150, x1: -2195, z1: 150, w: 9, name: "Main Street" },
+  { x0: -2350, z0: -60, x1: -2350, z1: 390, w: 7 },
+  { x0: -2550, z0: -80, x1: -2550, z1: 390, w: 7 },
+  { x0: -2750, z0: -60, x1: -2750, z1: 400, w: 7 },
+  { x0: -2850, z0: -60, x1: -2300, z1: -60, w: 7 },
+  { x0: -2850, z0: 390, x1: -2300, z1: 390, w: 7 },
+];
+function onRoad(x, z, pad) {
+  return ROADS.some(function (r) { return x > Math.min(r.x0, r.x1) - r.w / 2 - pad && x < Math.max(r.x0, r.x1) + r.w / 2 + pad && z > Math.min(r.z0, r.z1) - r.w / 2 - pad && z < Math.max(r.z0, r.z1) + r.w / 2 + pad; });
+}
+// The shops along Main Street, near the square
+const SHOPS = [
+  { name: "DINO DINER", x: -2490, z: 128, colour: 0xe85a4a },
+  { name: "FOSSIL SHOP", x: -2610, z: 128, colour: 0xc8a050 },
+  { name: "ICE CREAM", x: -2490, z: 172, colour: 0xff9ad8 },
+  { name: "DINO VET", x: -2610, z: 172, colour: 0x6ac8a8 },
+  { name: "TOY SHOP", x: -2440, z: 128, colour: 0x6a8ae8 },
+  { name: "BAKERY", x: -2660, z: 172, colour: 0xf0c060 },
+];
+// Houses along the roads: each one { x, z, w, d, high, colour, roof, face } (face = which way its door looks)
+const HOUSES = (function () {
+  const list = [], roll = seeded(4040);
+  const walls = [0xf4e8d0, 0xe8d0b0, 0xd8e8f0, 0xf0d8d8, 0xe0f0d0, 0xf8f0c0, 0xd0d8e8];
+  const roofs = [0xa84a3a, 0x5a6a7a, 0x7a4a3a, 0x3a5a4a, 0x8a3a3a];
+  for (const r of ROADS) {
+    const along = r.z0 === r.z1;                // (an east-west road)
+    const from = along ? Math.min(r.x0, r.x1) : Math.min(r.z0, r.z1), to = along ? Math.max(r.x0, r.x1) : Math.max(r.z0, r.z1);
+    for (let t = from + 18; t < to - 10; t += 24) {
+      for (const side of [-1, 1]) {
+        const x = along ? t : r.x0 + side * 15, z = along ? r.z0 + side * 15 : t;
+        const here = { x: x, z: z };
+        if (gap(here, TOWN_SQUARE) < TOWN_SQUARE.r + 14 || gap(here, SANCTUARY) < SANCTUARY.r + 12 || gap(here, TOWN_PARK) < TOWN_PARK.r + 8 || gap(here, HARBOUR) < 40) continue;
+        if (SHOPS.some(function (shop) { return gap(here, shop) < 20; })) continue;
+        if (onRoad(x, z, 5.5) || list.some(function (h) { return gap(h, here) < 16; })) continue;
+        list.push({ x: x, z: z, w: 9, d: 8, high: 3.4 + roll() * 1.8, colour: walls[Math.floor(roll() * walls.length)], roof: roofs[Math.floor(roll() * roofs.length)],
+          face: along ? (side < 0 ? "south" : "north") : (side < 0 ? "east" : "west") });
+      }
+    }
+  }
+  return list;
+})();
+// The shape of the mainland's coast and hills (the town itself is flat)
+function mainlandAt(x, z) {
+  const coast = -2150 + 30 * Math.sin(z * 0.01) + 12 * Math.sin(z * 0.037);
+  let high = 4 + 3 * Math.sin(x * 0.012) * Math.cos(z * 0.015);
+  high += (TOWN_Y - high) * smooth((560 - gap({ x: x, z: z }, MAINLAND)) / 60);
+  return -7 + (high + 7) * smooth((coast - x) / 40);
+}
+function mainlandPlace(x, z) {
+  const here = { x: x, z: z };
+  if (gap(here, HARBOUR) < 30) return HARBOUR.name;
+  if (gap(here, TOWN_SQUARE) < TOWN_SQUARE.r + 4) return TOWN_SQUARE.name;
+  if (gap(here, SANCTUARY) < SANCTUARY.r) return SANCTUARY.name;
+  if (gap(here, TOWN_PARK) < TOWN_PARK.r) return TOWN_PARK.name;
+  if (ROADS.some(function (r) { return r.name && onRoad(x, z, 0) && Math.abs(z - r.z0) < 6; })) return "Main Street";
+  return MAINLAND.name;
+}
+// The truck depot on Treetop Island, near the dock (the trucks come over on a big ferry)
+const TRUCK_DEPOT = { x: 118, z: 156, r: 13, name: "Truck Depot" };
+// The kinds of dinosaur the trucks take to the mainland (the friendly ones)
+const TAKEABLE = ["brach", "tri", "steg", "anky", "para", "edmonto", "galli", "pachy", "compy", "proto", "ovi"];
 // How far a spot is from the middle of Grand Isle
 function isleGap(x, z) {
   return Math.hypot(x - GRAND_ISLE.x, z - GRAND_ISLE.z);
@@ -38,7 +118,28 @@ const PET_NESTS = [
   { kind: "brach", egg: "brachEgg", x: 140, z: 82 },
   { kind: "steg", egg: "stegEgg", x: -62, z: 108 },
   { kind: "dilo", egg: "diloEgg", x: 45, z: 112 },
+  // The new kinds of raptor, each in its own part of the island
+  { kind: "pyro", egg: "pyroEgg", x: -229, z: 241 },
+  { kind: "atroci", egg: "atrociEgg", x: 340, z: 40 },
+  { kind: "utah", egg: "utahEgg", x: -59, z: -296 },
+  { kind: "deinon", egg: "deinonEgg", x: -150, z: 80 },
+  { kind: "dromaeo", egg: "dromaeoEgg", x: 160, z: -70 },
 ];
+// The new raptors each live in an old park raptor paddock: a ring of tall concrete pillars with thick
+// electric cables between them, a heavy gate, a feeding crane and a lookout tower. But the power went off
+// long ago, and part of every fence has fallen down... so the raptors can get out!
+const PEN_GAP = 0.22;           // how wide the broken part of the fence is (as a turn)
+const RAPTOR_PENS = PET_NESTS.filter(function (n) { return ["pyro", "atroci", "utah", "deinon", "dromaeo"].includes(n.kind); }).map(function (n, i) {
+  return { kind: n.kind, x: n.x, z: n.z, r: 22, gap: 0.6 + i * 1.7, gate: 0.6 + i * 1.7 + 2.6 };
+});
+function penOf(kind) {
+  return RAPTOR_PENS.find(function (p) { return p.kind === kind; });
+}
+function inPen(pen, x, z) {
+  return Math.hypot(x - pen.x, z - pen.z) < pen.r;
+}
+// Every kind of raptor you can hatch. (They're all clever enough to learn tricks.)
+const RAPTOR_KINDS = ["raptor", "pyro", "atroci", "utah", "deinon", "dromaeo"];
 
 // ----- Old buildings, left to fall down long ago -----
 // Each wall is a box { x0, z0, x1, z1, h } measured from the middle of the ruin. You can't walk
@@ -100,8 +201,16 @@ const BLOCKS = [];
 for (const ruin of RUINS) {
   for (const b of ruin.walls.concat(ruin.blocks)) BLOCKS.push({ x0: ruin.x + b.x0, z0: ruin.z + b.z0, x1: ruin.x + b.x1, z1: ruin.z + b.z1 });
 }
+for (const h of HOUSES) BLOCKS.push({ x0: h.x - h.w / 2, z0: h.z - h.d / 2, x1: h.x + h.w / 2, z1: h.z + h.d / 2 });
+for (const shop of SHOPS) BLOCKS.push({ x0: shop.x - 6, z0: shop.z - 5, x1: shop.x + 6, z1: shop.z + 5 });
 // Is there a wall here? ("pad" is how fat the thing walking is)
 function blockedAt(x, z, pad) {
+  if (typeof MAIN_SHOPS !== "undefined" && mainStreetBlocked(x, z, pad)) return true;
+  for (const pen of RAPTOR_PENS) {
+    // The paddock fence (you can only get through where it's broken)
+    const d = Math.hypot(x - pen.x, z - pen.z);
+    if (Math.abs(d - pen.r) < pad + 0.35 && Math.abs(turnGap(Math.atan2(z - pen.z, x - pen.x), pen.gap)) > PEN_GAP) return true;
+  }
   for (const b of BLOCKS) {
     if (x > b.x0 - pad && x < b.x1 + pad && z > b.z0 - pad && z < b.z1 + pad) return true;
   }
@@ -157,6 +266,40 @@ const PARK_ARM = { a: -0.75, long: 245, wide: 0.42, name: "Lost Park" };
 function parkSpot(r, c) {
   const a = PARK_ARM.a;
   return { x: Math.cos(a) * r - Math.sin(a) * c, z: Math.sin(a) * r + Math.cos(a) * c };
+}
+// ----- Lost Park Main Street: the old avenue of shops leading up to the Lost Park gateway -----
+// (The monorail runs right over the top of it.) Spots on it are measured along the arm (r) and across it (c).
+const MAIN_ST = { r0: 192, r1: 254, c: -8, w: 14, y: 6.5, name: "Lost Park Main Street" };
+const MAIN_SHOPS = [
+  { name: "DINO BITES", r: 200, side: -1, colour: 0xe8603a, what: "food" },
+  { name: "FOSSIL GRILL", r: 216, side: 1, colour: 0xc8a050, what: "food" },
+  { name: "CLAWS & PAWS GIFTS", r: 200, side: 1, colour: 0x5a9ad8, what: "gifts" },
+  { name: "RAPTOR ROAST COFFEE", r: 238, side: -1, colour: 0x8a5a3a, what: "coffee" },
+  { name: "DINO DASH ARCADE", r: 246, side: 1, colour: 0xa85ad8, what: "arcade" },
+];
+const DISCOVERY_DOME = { r: 236, side: 1, rad: 11, name: "Discovery Dome" };
+const MAIN_PLAZA = { r: 224, c: -8, rad: 11 };
+// A spot measured along (r) and across (c) the Lost Park arm, back from x and z
+function parkRC(x, z) {
+  const a = PARK_ARM.a;
+  return { r: x * Math.cos(a) + z * Math.sin(a), c: -x * Math.sin(a) + z * Math.cos(a) };
+}
+function shopC(side) {
+  return MAIN_ST.c + side * (MAIN_ST.w / 2 + 6);
+}
+// Is this spot inside one of Main Street's buildings?
+function mainStreetBlocked(x, z, pad) {
+  const p = parkRC(x, z);
+  if (p.r < MAIN_ST.r0 - 20 || p.r > MAIN_ST.r1 + 20) return false;
+  for (const shop of MAIN_SHOPS) {
+    if (Math.abs(p.r - shop.r) < 6 + pad && Math.abs(p.c - shopC(shop.side)) < 5 + pad) return true;
+  }
+  const dome = parkSpot(DISCOVERY_DOME.r, MAIN_ST.c + DISCOVERY_DOME.side * (MAIN_ST.w / 2 + DISCOVERY_DOME.rad + 1));
+  return Math.hypot(x - dome.x, z - dome.z) < DISCOVERY_DOME.rad + pad;
+}
+function onMainStreet(x, z) {
+  const p = parkRC(x, z);
+  return p.r > MAIN_ST.r0 - 6 && p.r < MAIN_ST.r1 + 4 && Math.abs(p.c - MAIN_ST.c) < 32;
 }
 // The Great Aviary: a gigantic glass dome where pterosaurs live. There's a big crack in it, high up.
 const AVIARY = Object.assign(parkSpot(340, 40), { r: 36, high: 48, name: "The Great Aviary" });
@@ -430,6 +573,7 @@ function bump(x, z, place, wide) {
 // How high the ground is at any spot. The sea is at height 0, so anything below 0 is under water.
 function groundAt(x, z) {
   if (isleGap(x, z) < GRAND_ISLE.r + 140) return grandIsleAt(x, z);
+  if (x < -1800) return mainlandAt(x, z);
   const far = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
   let edge = 245 + 22 * Math.sin(angle * 3 + 0.5) + 12 * Math.sin(angle * 7 + 2);   // a wobbly coastline
@@ -440,6 +584,8 @@ function groundAt(x, z) {
   }
   const tp = turnGap(angle, PARK_ARM.a) / PARK_ARM.wide;
   edge += PARK_ARM.long * Math.exp(-tp * tp);                 // (and the arm that Lost Park is on)
+  const tr = turnGap(angle, REDWOOD_ARM.a) / REDWOOD_ARM.wide;
+  if (armOn) edge += REDWOOD_ARM.long * Math.exp(-tr * tr);   // (and Redwood Valley, out to the north)
   let high = 3.5 + 2.2 * Math.sin(x * 0.023 + 1) * Math.cos(z * 0.019) + 1.2 * Math.sin(x * 0.051 + z * 0.043);
   high += 24 * bump(x, z, RIDGE, RIDGE.r);
   high -= 9.5 * bump(x, z, LAKE, LAKE.r);
@@ -456,6 +602,10 @@ function groundAt(x, z) {
   high -= 1.4 * bump(x, z, { x: FALLS.x, z: FALLS.z + 1 }, 6);
   high += (3.5 - high) * smooth((36 - gap({ x: x, z: z }, HOME)) / 14);  // flat ground round your tree
   high += (2.3 - high) * smooth((OVI_PEN.r + 7 - gap({ x: x, z: z }, OVI_PEN)) / 6);  // flat ground in the Oviraptor Pen
+  // flat ground for Lost Park Main Street
+  const ms = parkRC(x, z);
+  const msOut = Math.hypot(Math.max(MAIN_ST.r0 - 6 - ms.r, ms.r - MAIN_ST.r1 - 4, 0), Math.max(Math.abs(ms.c - MAIN_ST.c) - 30, 0));
+  if (msOut < 12) high += (MAIN_ST.y - high) * smooth((12 - msOut) / 12);
   // Lost Park: the Mosasaur Stadium's deep lagoon, with a walkway round it and sloping stands behind
   const e = stadiumE(x, z);
   if (e < 2.2) {
@@ -494,12 +644,18 @@ function grandIslePlace(x, z) {
 }
 // Trees are cleared away round Owen's Camp and the bunker
 function campCleared(tree) {
-  return gap(tree, OWEN_CAMP) < OWEN_CAMP.r + 3 || gap(tree, BUNKER) < BUNKER.r + 5;
+  return gap(tree, OWEN_CAMP) < OWEN_CAMP.r + 3 || gap(tree, BUNKER) < BUNKER.r + 5 || gap(tree, TRUCK_DEPOT) < TRUCK_DEPOT.r + 3 || onMainStreet(tree.x, tree.z) || RAPTOR_PENS.some(function (pen) { return Math.abs(Math.hypot(tree.x - pen.x, tree.z - pen.z) - pen.r) < tree.r + 2; });
 }
 
 // The name of the place you are standing in
 function placeAt(x, z) {
   if (isleGap(x, z) < GRAND_ISLE.r + 80) return grandIslePlace(x, z);
+  if (x < -1800) return mainlandPlace(x, z);
+  if (gap({ x: x, z: z }, GIANT_STUMP) < GIANT_STUMP.r + 3) return GIANT_STUMP.name;
+  if (Math.hypot(x, z) > 330 && Math.abs(turnGap(Math.atan2(z, x), REDWOOD_ARM.a)) < 0.3) return REDWOOD_ARM.name;
+  if (gap({ x: x, z: z }, TRUCK_DEPOT) < TRUCK_DEPOT.r) return TRUCK_DEPOT.name;
+  if (onMainStreet(x, z)) return MAIN_ST.name;
+  for (const pen of RAPTOR_PENS) if (Math.hypot(x - pen.x, z - pen.z) < pen.r + 3) return SPECIES[pen.kind].name + " Paddock";
   const here = { x: x, z: z };
   if (gap(here, OWEN_CAMP) < OWEN_CAMP.r + 2) return OWEN_CAMP.name;
   if (gap(here, BUNKER) < BUNKER.r + 3) return BUNKER.name;
@@ -604,6 +760,20 @@ const ROWS = [
   // The Eclipse Rex: Nightfang + Phantom Rex + Thorn Rex, all in one. It camouflages itself, hunts
   // day AND night, and shoots glowing quills. It is the most dangerous dinosaur on the island.
   ["eclipse", "Eclipse Rex", "T", 16, 0x18181f, 0xe8e6de, 0xe8b020, "quillback browhorns spiky redeyes goldline"],
+  // More kinds of raptor (wild ones, and the ones you hatch, which are brighter)
+  ["pyro", "Pyroraptor", "R", 2.5, 0xc8401e, 0xf0c8a0, 0xffb01a, "feathers crest1"],
+  ["atroci", "Atrociraptor", "R", 2.2, 0x5a4a3a, 0xd8c0a0, 0x1a1a1a, "feathers stripes"],
+  ["utah", "Utahraptor", "R", 6.5, 0xd8d0c0, 0xf4f0e8, 0x8a6a4a, "feathers"],
+  ["deinon", "Deinonychus", "R", 3.4, 0x3a5a7a, 0xc8d8e8, 0xe8e8f0, "feathers"],
+  ["dromaeo", "Dromaeosaurus", "R", 1.9, 0x7a8a3a, 0xe0e8b0, 0xd8302a, "feathers crest2"],
+  ["petpyro", "your Pyroraptor", "R", 2.3, 0xff5a1a, 0xfff0d8, 0xffd23a, "feathers crest1"],
+  ["petatroci", "your Atrociraptor", "R", 2.1, 0x8a6a3a, 0xf0e0c0, 0x1a1a1a, "feathers stripes"],
+  ["petutah", "your Utahraptor", "R", 5, 0xf0f0f8, 0xffffff, 0x4a8ad8, "feathers"],
+  ["petdeinon", "your Deinonychus", "R", 3, 0x2a7ad8, 0xe0f0ff, 0xffffff, "feathers"],
+  ["petdromaeo", "your Dromaeosaurus", "R", 1.8, 0x8ad83a, 0xf0ffd8, 0xff3a5a, "feathers crest2"],
+  // Redwood Valley: Therizinosaurus (with the longest claws of any animal ever!) and Iguanodon (with spiky thumbs)
+  ["therizino", "Therizinosaurus", "H", 9.5, 0x8a6a4a, 0xd8c8a8, 0x3a2a1a, "longarms feathers smallhead longneck"],
+  ["iguano", "Iguanodon", "H", 10, 0x6a7a5a, 0xc8d0b0, 0x4a4a3a, "thumbs"],
   // Grand Isle's giants: the biggest dinosaur that ever lived, 34 metres long!
   ["giga", "Titanosaurus", "S", 34, 0x8a7a68, 0xc8bca8, 0x5a4a3a, "longneck bump"],
   // Owen's three raptors (a team of their own, with orange stripes)
@@ -615,7 +785,7 @@ const ROWS = [
 const BIG = 1;
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "eclipse", "owenraptor"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "eclipse", "owenraptor", "pyro", "atroci", "utah", "deinon", "dromaeo", "petpyro", "petatroci", "petutah", "petdeinon", "petdromaeo"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -667,6 +837,27 @@ const HERDS = [
   { kind: "clubneck", count: 2, at: { x: BIOMES.desert.x - 40, z: BIOMES.desert.z + 40, r: 50 }, walk: 1.4, run: 1.4, act: "calm" },
   // The Eclipse Rex lurks in the valley by the Gyrosphere Station. (You're safe inside a gyrosphere!)
   { kind: "eclipse", count: 1, at: Object.assign(parkSpot(335, -70), { r: 40 }), walk: 2.6, run: 10, act: "hunter", bite: 55, reach: 5.5, hp: 12 },
+  // ----- Redwood Valley -----
+  { kind: "therizino", count: 2, at: Object.assign(redwoodSpot(430, -30), { r: 50 }), walk: 1.4, run: 5, act: "grumpy" },
+  { kind: "iguano", count: 5, at: Object.assign(redwoodSpot(400, 30), { r: 55 }), walk: 1.8, run: 6, act: "shy" },
+  // ----- The new kinds of raptor -----
+  { kind: "pyro", count: 3, at: { x: penOf("pyro").x, z: penOf("pyro").z, r: 17 }, pen: "pyro", walk: 2.2, run: 9, act: "hunter", bite: 7, reach: 1.6 },
+  { kind: "atroci", count: 3, at: { x: penOf("atroci").x, z: penOf("atroci").z, r: 17 }, pen: "atroci", walk: 2.2, run: 9.2, act: "hunter", bite: 7, reach: 1.6 },
+  { kind: "utah", count: 2, at: { x: penOf("utah").x, z: penOf("utah").z, r: 17 }, pen: "utah", walk: 2.4, run: 8.6, act: "hunter", bite: 14, reach: 2.4, hp: 3 },
+  { kind: "deinon", count: 3, at: { x: penOf("deinon").x, z: penOf("deinon").z, r: 17 }, pen: "deinon", walk: 2.2, run: 8.8, act: "hunter", bite: 9, reach: 1.8, hp: 2 },
+  { kind: "dromaeo", count: 4, at: { x: penOf("dromaeo").x, z: penOf("dromaeo").z, r: 17 }, pen: "dromaeo", walk: 2, run: 9, act: "hunter", bite: 5, reach: 1.4 },
+  // ----- Dinoville on the mainland (each herd only appears once the trucks have brought some there) -----
+  { kind: "brach", count: 4, at: { x: SANCTUARY.x, z: SANCTUARY.z, r: SANCTUARY.r - 15 }, walk: 1.5, run: 1.5, act: "calm", town: true },
+  { kind: "tri", count: 4, at: { x: SANCTUARY.x - 40, z: SANCTUARY.z + 20, r: 60 }, walk: 1.4, run: 4, act: "calm", town: true },
+  { kind: "steg", count: 3, at: { x: SANCTUARY.x + 40, z: SANCTUARY.z - 20, r: 60 }, walk: 1.2, run: 3, act: "calm", town: true },
+  { kind: "anky", count: 2, at: { x: SANCTUARY.x + 30, z: SANCTUARY.z + 40, r: 50 }, walk: 1.1, run: 3, act: "calm", town: true },
+  { kind: "para", count: 4, at: { x: SANCTUARY.x - 30, z: SANCTUARY.z - 40, r: 60 }, walk: 1.8, run: 4, act: "calm", town: true },
+  { kind: "edmonto", count: 3, at: { x: SANCTUARY.x, z: SANCTUARY.z + 30, r: 70 }, walk: 1.8, run: 4, act: "calm", town: true },
+  { kind: "galli", count: 5, at: TOWN_PARK, walk: 2.2, run: 5, act: "calm", town: true },
+  { kind: "pachy", count: 3, at: TOWN_PARK, walk: 1.6, run: 4, act: "calm", town: true },
+  { kind: "proto", count: 4, at: TOWN_PARK, walk: 1.6, run: 4, act: "calm", town: true },
+  { kind: "compy", count: 6, at: { x: TOWN_SQUARE.x, z: TOWN_SQUARE.z, r: 70 }, walk: 1.6, run: 4, act: "calm", town: true },
+  { kind: "ovi", count: 3, at: { x: TOWN_SQUARE.x - 100, z: TOWN_SQUARE.z + 60, r: 50 }, walk: 1.6, run: 4, act: "calm", town: true },
   // ----- Grand Isle -----
   { kind: "giga", count: 3, at: GI_VALLEY, walk: 1.3, run: 1.3, act: "calm" },
   { kind: "brach", count: 4, at: { x: GRAND_ISLE.x + 60, z: GRAND_ISLE.z + 120, r: 90 }, walk: 1.5, run: 1.5, act: "calm" },
@@ -722,6 +913,12 @@ const ITEMS = {
   oviEgg: { name: "Oviraptor egg" },
   wire: { name: "Electrical wire" },
   cyclonegear: { name: "Cyclone gear" },
+  files: { name: "Old park files" },
+  pyroEgg: { name: "Pyroraptor egg" },
+  atrociEgg: { name: "Atrociraptor egg" },
+  utahEgg: { name: "Utahraptor egg" },
+  deinonEgg: { name: "Deinonychus egg" },
+  dromaeoEgg: { name: "Dromaeosaurus egg" },
   jetwings: { name: "Jet wings" },
   fins: { name: "Turbo fins" },
   shell: { name: "Seashells" },
@@ -783,6 +980,11 @@ const FINDS = {
   crystal: { count: 4, back: 600, gives: 1, word: "Pick a glow crystal" },
   keycard: { count: 1, back: 99999, gives: 1, word: "Take the keycard (it says HYBRID LAB)" },
   cyclonegear: { count: 1, back: 99999, gives: 1, word: "Take the cyclone gear (a storm suit, goggles and boots)" },
+  pyroEgg: { count: 1, back: 500, gives: 1, word: "Take the Pyroraptor egg" },
+  atrociEgg: { count: 1, back: 500, gives: 1, word: "Take the Atrociraptor egg" },
+  utahEgg: { count: 1, back: 500, gives: 1, word: "Take the Utahraptor egg" },
+  deinonEgg: { count: 1, back: 500, gives: 1, word: "Take the Deinonychus egg" },
+  dromaeoEgg: { count: 1, back: 500, gives: 1, word: "Take the Dromaeosaurus egg" },
   titanEgg: { count: 1, back: 99999, gives: 1, word: "Take the glowing hybrid egg" },
   supply: { count: 3, back: 600, gives: 1, word: "Open the supply crate" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
@@ -832,7 +1034,7 @@ const MAKES = {
   yard:    { name: "Raptor training yard", type: "part", needs: { wood: 8, stone: 4, rope: 2, scrap: 2, whistle: 1 }, what: "A fenced yard at the foot of your tree. Train your grown-up raptors there to learn new tricks" },
   bridge:  { name: "Rope bridge and hatchery", type: "part", needs: { wood: 10, vine: 4, rope: 3 }, what: "A bridge to the next tree, and a deck with three more nest boxes. Raise a whole pack of raptors!" },
 };
-const MAX_PETS = 12;          // (no more than 12 pets in all: up to 4 raptors, and up to 2 of each other kind)
+const MAX_PETS = 22;          // (no more than 22 pets in all: up to 4 raptors, and up to 2 of each other kind)
 
 // The kinds of pet you can hatch. "egg" is what you carry home, "eats" is what babies eat,
 // and "power" is what a grown-up one does for you.
@@ -859,10 +1061,67 @@ const PET_KINDS = {
     power: "It spreads its frill and spits in the eyes of any hunter that chases you (except the T. rex), so it runs away" },
   titan: { name: "Titan Rex", egg: "titanEgg", max: 1, eats: ["fish", "meal", "egg"], names: ["Titan", "Thunderclaw", "Goliath", "Doom"],
     power: "It is the strongest dinosaur on the island! Its roar scares off EVERY hunter (even the wild T. rex), it charges at anything that comes for you, and you can ride it faster than anything" },
+  pyro: { name: "Pyroraptor", egg: "pyroEgg", max: 2, eats: ["fish", "meal", "egg", "berry"], names: ["Ember", "Blaze", "Sparky", "Cinder"],
+    power: "A raptor that learns tricks. At night, its bright red feathers make hunters keep their distance" },
+  atroci: { name: "Atrociraptor", egg: "atrociEgg", max: 2, eats: ["fish", "meal", "egg", "berry"], names: ["Tiger", "Shadow", "Prowl", "Stripe"],
+    power: "A raptor that learns tricks. It's a brilliant tracker: while it's with you, your map shows hunters nearby" },
+  utah: { name: "Utahraptor", egg: "utahEgg", max: 2, eats: ["fish", "meal", "egg"], names: ["Bigfoot", "Avalanche", "Snowy", "Titan"],
+    power: "The biggest raptor of all, and it learns tricks. When it's grown up you can RIDE it (press E beside it)" },
+  deinon: { name: "Deinonychus", egg: "deinonEgg", max: 2, eats: ["fish", "meal", "egg", "berry"], names: ["Sickle", "Bluebell", "Hook", "Ace"],
+    power: "A raptor that learns tricks. Every morning it brings you feathers it has found" },
+  dromaeo: { name: "Dromaeosaurus", egg: "dromaeoEgg", max: 2, eats: ["fish", "meal", "egg", "berry"], names: ["Pickle", "Zippy", "Chirp", "Nipper"],
+    power: "A small, speedy raptor that learns tricks. It snaps at giant locusts, so swarms keep away from you" },
   ovi: { name: "Oviraptor", egg: "oviEgg", max: 2, eats: ["berry", "banana", "fish", "egg"], names: ["Omelette", "Squawk", "Nugget", "Pecky"],
     power: "It pecks about in the bushes and brings you berries and bananas" },
 };
-const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg", "oviEgg", "titanEgg"];
+const EGG_ORDER = ["egg", "compyEgg", "galliEgg", "paraEgg", "triEgg", "rexEgg", "pteroEgg", "brachEgg", "stegEgg", "diloEgg", "oviEgg", "pyroEgg", "atrociEgg", "utahEgg", "deinonEgg", "dromaeoEgg", "titanEgg"];
+// ----- Your own hybrids, made in the Secret Hybrid Workshop (under the Hybrid Lab) -----
+// The hybrids that already exist can't go in the machine: only ordinary dinosaurs
+const HYBRID_KINDS = ["phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "spiketops", "clubneck", "eclipse", "titan", "pettitan"];
+const UNDER_WORKSHOP = { x: -310, z: 228, r: 10 };
+function canMix(kind) {
+  const sp = SPECIES[kind];
+  return !!sp && sp.plan !== "F" && !HYBRID_KINDS.includes(kind) && !/^(pet|hyb)|owenraptor/.test(kind);
+}
+// A name for a hybrid: the front of one dinosaur's name, and the end of the other's
+function hybridName(a, b) {
+  const na = SPECIES[a].name.split(" ")[0], nb = SPECIES[b].name.split(" ")[0];
+  let front = na.slice(0, Math.ceil(na.length / 2)), back = nb.slice(Math.floor(nb.length / 2)).toLowerCase();
+  if (na.toLowerCase().endsWith(back)) back = nb.slice(0, Math.ceil(nb.length / 2)).toLowerCase();     // (both end in "saurus"!)
+  if (/[aeiou]$/.test(front) && /^[aeiou]/.test(back)) back = back.slice(1);
+  return front + back;
+}
+function mixColour(a, b) {
+  const ca = [(a >> 16) & 255, (a >> 8) & 255, a & 255], cb = [(b >> 16) & 255, (b >> 8) & 255, b & 255];
+  return (Math.round((ca[0] + cb[0]) / 2) << 16) | (Math.round((ca[1] + cb[1]) / 2) << 8) | Math.round((ca[2] + cb[2]) / 2);
+}
+// Make a hybrid real: its look, its egg, and what it can do as your pet. h = { id, a, b, name }
+// (a gives the body; b gives the head, colours and features. It gets the powers of both!)
+function registerHybrid(h) {
+  const A = SPECIES[h.a], B = SPECIES[h.b];
+  if (!A || !B) return;
+  const feats = A.feats.concat(B.feats.filter(function (f) { return !A.feats.includes(f); }));
+  const row = { name: h.name, plan: A.plan, size: Math.min(14, Math.max(A.size, B.size) * 0.85), a: mixColour(A.a, B.a), b: A.b, c: B.c, feats: feats, diet: A.diet === "meat" || B.diet === "meat" ? "meat" : "plants" };
+  SPECIES[h.id] = row;
+  SPECIES["pet" + h.id] = Object.assign({}, row, { name: "your " + h.name, size: Math.min(7, row.size * 0.7) });
+  ITEMS[h.id + "Egg"] = { name: h.name + " egg" };
+  const pa = PET_KINDS[h.a], pb = PET_KINDS[h.b];
+  const eats = row.diet === "meat" ? ["fish", "meal", "egg", "berry"] : ["berry", "frostberry", "cactus"];
+  const powers = [pa ? pa.power : "", pb ? pb.power : ""].filter(Boolean);
+  PET_KINDS[h.id] = { name: h.name, egg: h.id + "Egg", max: 1, eats: eats, parents: [h.a, h.b], names: [h.name.slice(0, 5) + "y", "Mixy", "Spliced", "Patch"],
+    power: "Your very own hybrid: part " + A.name + ", part " + B.name + "!" + (powers.length ? " It has the powers of both. " + powers.join(". ") : " It's tough, and it follows you everywhere") };
+  if (!EGG_ORDER.includes(h.id + "Egg")) EGG_ORDER.splice(EGG_ORDER.length - 1, 0, h.id + "Egg");
+}
+function registerHybrids(list) {
+  (list || []).forEach(registerHybrid);
+}
+// Is this pet of a kind (or a hybrid with a parent of that kind)? Hybrids get both parents' powers.
+function petIs(p, kind) {
+  if (!p) return false;
+  if (p.kind === kind) return true;
+  const pk = PET_KINDS[p.kind];
+  return !!(pk && pk.parents && pk.parents.includes(kind));
+}
 function eggKind(egg) {
   return Object.keys(PET_KINDS).find(function (kind) { return PET_KINDS[kind].egg === egg; });
 }
@@ -889,6 +1148,8 @@ const DECOR = {
 };
 
 // The fossil museum is a room too
+// The Metal Dome: a shiny new part of your treehouse, built with the upgraded workbench (it costs nothing!)
+ROOMS_UP.push({ id: "dome", name: "Metal Dome", a: 0.1, wall: 0xc8d0d8, needs: {}, tool: "bench2", what: "A gleaming metal dome in the next tree, with glowing portholes, a radio antenna, and a hologram computer inside that keeps track of your adventures" });
 ROOMS_UP.push({ id: "museum", name: "Fossil museum", a: 2.75, wall: 0xe8e0d0, needs: { wood: 10, vine: 3, sandstone: 3 }, what: "A room for the fossils you dig up in the desert. Every fossil goes on show" });
 for (const room of ROOMS_UP) {
   room.x = Math.cos(room.a) * ROOM_FAR;
@@ -898,7 +1159,9 @@ for (const id in DECOR) MAKES[id] = { name: DECOR[id].name, type: "deco", needs:
 MAKES.lamp = { name: "Crystal lamp", type: "part", needs: { firecrystal: 1, frostcrystal: 1, scrap: 2 }, what: "The Fire crystal and the Frost crystal, together in a lamp on top of your treehouse. It glows for the whole island to see" };
 
 // The rooms can be made at your workbench too
-for (const room of ROOMS_UP) MAKES[room.id] = { name: room.name, type: "part", needs: room.needs, what: room.what };
+for (const room of ROOMS_UP) MAKES[room.id] = { name: room.name, type: "part", needs: room.needs, what: room.what, tool: room.tool };
+// The workbench upgrade: made from the old park files you find on Lost Park Main Street (and nothing else)
+MAKES.bench2 = { name: "Workbench upgrade", type: "tool", needs: { files: 1 }, what: "Use the old park files to fit your workbench with the park's high-tech tools. Then you can build the Metal Dome" };
 MAKES.barn = { name: "Dino barn", type: "part", needs: { wood: 14, stone: 6, rope: 2 }, what: "A big barn beside your tree. Lock all your dinosaurs in for the night, and they sleep safe and sound" };
 
 const TRICKS = [
@@ -1100,6 +1363,8 @@ const UNDER_NODES = {
   generator: { x: 300, z: 75, r: 9, name: "Generator Room" },
   cold:      { x: -85, z: -300, r: 8, name: "Cold Storage" },
   lab:       { x: -255, z: 165, r: 9, name: "Hybrid Lab" },
+  // The Secret Hybrid Workshop: down a hidden ladder, under where the Titan Rex egg was
+  workshop:  { x: UNDER_WORKSHOP.x, z: UNDER_WORKSHOP.z, r: UNDER_WORKSHOP.r, name: "Secret Hybrid Workshop", secret: true },
   // The Cyclone Bunker: a room of its own (not joined to the tunnels), with a ladder up to its door
   bunker:    { x: BUNKER.x, z: BUNKER.z, r: BUNKER.r, name: "Cyclone Bunker", bunker: true },
 };
