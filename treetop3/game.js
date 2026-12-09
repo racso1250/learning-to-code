@@ -231,14 +231,15 @@ function roomFree(x, z) {
     const ux = Math.cos(room.a), uz = Math.sin(room.a);
     const along = x * ux + z * uz;
     const side = -x * uz + z * ux;
-    if (along > DECK_R - 0.8 && along < ROOM_FAR - ROOM_R + 0.6 && Math.abs(side) < 0.45) return true;
+    if (along > DECK_R - 0.8 && along < roomFar(room) - roomR(room) + 0.6 && Math.abs(side) < 0.45) return true;
     const far = Math.hypot(x - room.x, z - room.z);
-    if (far < 1.1 || far > ROOM_R - 0.4) continue;
-    if (Math.abs(far - ROOM_HUT) < 0.3) {
+    if (far < (room.id === "dome" ? 1.5 : 1.1) || far > roomR(room) - 0.4) continue;
+    // (the Metal Dome has consoles all round the inside of its wall, so you can't get right up to it)
+    if (room.id === "dome" ? far > roomHut(room) - 1.3 && far < roomHut(room) + 0.3 : Math.abs(far - ROOM_HUT) < 0.3) {
       // The hut wall: you can only get through at the doorway
       const a = Math.atan2(z - room.z, x - room.x);
       const toDoor = Math.atan2(Math.sin(a - room.a - Math.PI), Math.cos(a - room.a - Math.PI));
-      if (Math.abs(toDoor) > 0.24) continue;
+      if (Math.abs(toDoor) > (room.id === "dome" ? 0.17 : 0.24)) continue;
     }
     return true;
   }
@@ -247,7 +248,7 @@ function roomFree(x, z) {
 
 // Which room are you in (or on the deck of)? Gives back the room, or nothing.
 function roomAt(x, z) {
-  return ROOMS_UP.find(function (room) { return state.built[room.id] && Math.hypot(x - HOME.x - room.x, z - HOME.z - room.z) < ROOM_R; }) || null;
+  return ROOMS_UP.find(function (room) { return state.built[room.id] && Math.hypot(x - HOME.x - room.x, z - HOME.z - room.z) < roomR(room); }) || null;
 }
 
 // The Sky Lodge: its long rope bridge, and its big round floor (round the trunk, and not in the pool!)
@@ -425,7 +426,7 @@ function moveMe(dt) {
       if (state.built.bridge) solid.push({ x: HOME.x + ANNEX.x, z: HOME.z + ANNEX.z, r: 1 });
       solid.push({ x: HOME.x + LODGE.x, z: HOME.z + LODGE.z, r: 1.5 });      // (the Sky Lodge's giant tree)
       for (const room of ROOMS_UP) {
-        if (state.built[room.id]) solid.push({ x: HOME.x + room.x, z: HOME.z + room.z, r: 1 });
+        if (state.built[room.id]) solid.push({ x: HOME.x + room.x, z: HOME.z + room.z, r: room.id === "dome" ? 1.7 : 1 });
       }
       for (const tree of solid) {
         const dx = me.x - tree.x;
@@ -3233,6 +3234,7 @@ function findNear() {
         });
       });
     }
+    if (window.mainStreetOffers) mainStreetOffers(offer);     // (the Metal Dome's hologram computer and teleporter)
     return best;
   }
   // Monkeys: give a wild one bananas to make friends, or play with a friend
@@ -3344,7 +3346,7 @@ function findNear() {
   }
   if (window.owenOffers) owenOffers(offer);
   if (window.trucksOffers) trucksOffers(offer);
-  if (window.mainStreetOffers) mainStreetOffers(offer);   // (Lost Park Main Street, and the Metal Dome: see mainstreet.js)           // (the dinosaur trucks, and Dinoville: see trucks.js)           // (Owen, the Cyclone Bunker and the secret tunnel: see owen.js)
+  if (window.mainStreetOffers) mainStreetOffers(offer);   // (Lost Park Main Street, and the Metal Dome: see mainstreet.js)
   // The secret hatches into the tunnels (you have to be standing right on one to notice it!)
   if (!me.up) {
     for (const id in UNDER_NODES) {
@@ -4979,6 +4981,8 @@ function draw(dt) {
   const parts = homeModel.userData;
   if (parts.flag) parts.flag.rotation.y = Math.sin(wall * 3) * 0.25;
   if (parts.holo) parts.holo.rotation.y += dt * 0.8;             // (the Metal Dome's hologram turns)
+  if (parts.radar) parts.radar.rotation.y += dt * 1.2;           // (its radar dish sweeps round)
+  if (parts.beacon) parts.beacon.visible = Math.sin(wall * 4) > 0;     // (and its beacon blinks)
   if (parts.scarer) parts.scarer.rotation.y += dt * 5;
   // Treetop Island 3: the radio light blinks, the waterfall flows, mushrooms glow at night, the fire crackles
   radioLight.visible = Math.sin(wall * 3) > 0;

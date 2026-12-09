@@ -143,6 +143,23 @@ function mainStreetOffers(offer) {
       say("BLEEP! The hologram glows: \"DAY " + state.day + " ON THE ISLAND. KINDS OF DINOSAUR SEEN: " + seen + ". PETS: " + state.pets.length + ". HYBRIDS MADE: " + ((state.hybrids || []).length) + ". DINOSAURS IN DINOVILLE: " + Object.values(state.mainland || {}).reduce(function (a, b) { return a + b; }, 0) + ". KEEP EXPLORING!\"", 8);
     });
   }
+  // The Metal Dome's teleporter: beam down to the ground, or back up again
+  if (state.built.dome) {
+    const room = ROOMS_UP.find(function (r) { return r.id === "dome"; });
+    const up = roomSpot(room, 0, roomHut(room) - 2), down = domeGroundPad();
+    if (me.up && roomAt(me.x, me.z) === room) offer(gap(me, { x: HOME.x + up.x, z: HOME.z + up.z }), 1.4, "Step onto the teleporter: beam down to the ground", function () {
+      me.up = false; me.grand = false; me.high = false; me.tower = false;
+      me.x = down.x; me.z = down.z + 1.6;
+      beamSound();
+      say("ZZZWOOP! A column of blue light, a tingle all over... and you're standing on the ground below the Metal Dome!", 4);
+    });
+    if (!me.up && !me.under) offer(gap(me, down), 1.4, "Step onto the teleporter: beam up into the Metal Dome", function () {
+      me.up = true; me.grand = false; me.high = false; me.tower = false;
+      me.x = HOME.x + up.x; me.z = HOME.z + up.z;
+      beamSound();
+      say("ZZZWOOP! Blue light fizzes all round you... and you're up inside the Metal Dome!", 4);
+    });
+  }
   if (me.up || !onMainStreet(me.x, me.z)) return;
   for (const shop of MAIN_SHOPS) {
     const spot = shopFront(shop);
@@ -186,4 +203,8 @@ function mainStreetOffers(offer) {
     state.factN = ((state.factN || 0) + 1) % FUN_FACTS.length;
     say("A screen flickers into life beside the giant T. rex skeleton: " + FUN_FACTS[state.factN], 7);
   });
+}
+
+function beamSound() {
+  sound(function () { playTone(0, 0.6, 200, 1600, 0.08); playNoise(0.1, 0.5, 3000, 1500, 0.1); playTone(0.5, 0.3, 1600, 2400, 0.05); });
 }

@@ -302,6 +302,110 @@ function thornLeap(d, dt, far) {
   }
   return true;
 }
+// ----- Predators fighting over territory -----
+// Every so often a big hunter goes looking for a rival from a neighbouring territory. When they meet,
+// they stare each other down and ROAR, circle round each other, then charge and clash, again and again,
+// until one gives up and runs away. The winner gives a great victory roar. (Bigger ones usually win.)
+const TERRITORIAL = ["rex", "allo", "carno", "spino", "bary", "cerato", "nanuq", "utah", "brute", "phantom", "thorn", "eclipse"];
+let fightSaidAt = -99, sawFight = false;
+function rivalFor(d, far) {
+  return dinos.find(function (o) {
+    return o !== d && !o.isPet && !o.gone && !o.napping && !o.fight && !o.leap && o.mood !== "chase" && o.kind !== d.kind && TERRITORIAL.includes(o.kind) && state.time > (o.fleeUntil || 0) && gap(o, d) < far;
+  });
+}
+// (Called for a hunter that isn't busy: maybe it goes off to pick a fight. Gives back true if it's busy with that.)
+function challengeRival(d, dt) {
+  if (!TERRITORIAL.includes(d.kind) || d.herd.town) return false;
+  if (d.rival) {
+    const o = d.rival;
+    if (o.gone || o.fight || o.mood === "chase" || o.napping || state.time > d.rivalUntil || gap(o, d) > 300) { d.rival = null; return false; }
+    if (stepTo(d, o.x, o.z, d.herd.walk * 2, dt) < 14 + (SPECIES[d.kind].size + SPECIES[o.kind].size) * 0.35) startFight(d, o);
+    return true;
+  }
+  if (!d.challengeAt) d.challengeAt = state.time + 30 + Math.random() * 120;
+  if (state.time < d.challengeAt) return false;
+  const o = rivalFor(d, 300);
+  if (!o) { d.challengeAt = state.time + 30; return false; }        // (nobody to fight: look again soon)
+  d.challengeAt = state.time + 150 + Math.random() * 150;
+  d.rival = o;
+  d.rivalUntil = state.time + 70;
+  return true;
+}
+function startFight(a, b) {
+  const f = { a: a, b: b, phase: "stare", t: 0, hits: 0, score: 0 };
+  for (const d of [a, b]) { d.fight = f; d.rival = null; d.goal = null; d.prey = null; d.feeding = null; d.mood = "roam"; }
+  const far = Math.min(gap(a, me), gap(b, me));
+  if (far < 150 && state.time - fightSaidAt > 30) {
+    fightSaidAt = state.time;
+    say("Two predators are fighting over territory! The " + SPECIES[a.kind].name + " and the " + SPECIES[b.kind].name + " are glaring at each other... keep back and watch!", 6);
+    sawFight = true;
+  }
+}
+function endFight(f, winner) {
+  for (const d of [f.a, f.b]) { d.fight = null; d.fightMove = 0; d.hop = 0; }
+  if (!winner) return;
+  const loser = winner === f.a ? f.b : f.a;
+  scare(loser, winner, 45);
+  winner.wait = 4;
+  if (Math.min(gap(f.a, me), gap(f.b, me)) < 150) {
+    soundRoar();
+    shake = Math.max(shake, 0.5 * (1 - gap(winner, me) / 150));
+    say("The " + SPECIES[winner.kind].name + " wins the fight! The " + SPECIES[loser.kind].name + " turns tail and runs away, and the " + SPECIES[winner.kind].name + " gives a huge victory ROAR. This is ITS territory now.", 7);
+  }
+}
+function updateFight(f, dt) {
+  const a = f.a, b = f.b;
+  if (a.gone || b.gone || gap(a, b) > 70 || a.stun > 0 || b.stun > 0) return endFight(f, null);
+  f.t += dt;
+  const sa = SPECIES[a.kind].size, sb = SPECIES[b.kind].size;
+  const touch = (sa + sb) * 0.3 + 2;
+  const near = Math.min(gap(a, me), gap(b, me));
+  const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
+  const move = function (d, x, z, speed) { stepTo(d, x, z, speed, dt); d.fightMove = d.moving; };
+  const face = function (d, o) { stepTo(d, o.x, o.z, 0.001, dt); d.fightMove = 0; };
+  if (f.phase === "stare") {
+    // Staring each other down, and roaring in turn
+    face(a, b); face(b, a);
+    if (gap(a, b) < touch + 6) { move(a, a.x + (a.x - b.x), a.z + (a.z - b.z), a.herd.walk); move(b, b.x + (b.x - a.x), b.z + (b.z - a.z), b.herd.walk); }
+    if (!f.roar1 && f.t > 0.3) { f.roar1 = true; if (near < 150) { soundRoar(); shake = Math.max(shake, 0.4 * (1 - near / 150)); } }
+    if (!f.roar2 && f.t > 2) { f.roar2 = true; if (near < 150) { soundRoar(); shake = Math.max(shake, 0.4 * (1 - near / 150)); } }
+    if (f.t > 3.5) { f.phase = "circle"; f.t = 0; }
+  } else if (f.phase === "circle") {
+    // Circling round each other, looking for an opening
+    const r = Math.max(touch + 4, gap(a, b) / 2);
+    for (const [d, s] of [[a, 1], [b, 1]]) {
+      const ang = Math.atan2(d.z - mid.z, d.x - mid.x) + s * 0.9;
+      move(d, mid.x + Math.cos(ang) * r, mid.z + Math.sin(ang) * r, d.herd.walk * 1.3);
+    }
+    if (f.t > 3) { f.phase = "charge"; f.t = 0; }
+  } else if (f.phase === "charge") {
+    // CHARGE!
+    move(a, b.x, b.z, a.herd.run * 0.8);
+    move(b, a.x, a.z, b.herd.run * 0.8);
+    if (gap(a, b) < touch || f.t > 4) {
+      // CRASH! They slam together, jaws snapping
+      f.hits++;
+      f.score += sa * (0.6 + Math.random()) * (BOSSES.includes(a.kind) ? 1.3 : 1) - sb * (0.6 + Math.random()) * (BOSSES.includes(b.kind) ? 1.3 : 1);
+      a.hop = b.hop = 0.8;
+      if (near < 120) {
+        sound(function () { playNoise(0, 0.5, 500, 80, 0.5 * (1 - near / 120)); playNoise(0.1, 0.3, 1500, 400, 0.3 * (1 - near / 120)); });
+        shake = Math.max(shake, 0.6 * (1 - near / 120));
+      }
+      f.phase = "back"; f.t = 0;
+    }
+  } else if (f.phase === "back") {
+    // Staggering back apart, ready to go again
+    a.hop = b.hop = Math.max(0, 0.8 - f.t * 1.6);
+    move(a, a.x + (a.x - b.x), a.z + (a.z - b.z), a.herd.walk);
+    move(b, b.x + (b.x - a.x), b.z + (b.z - a.z), b.herd.walk);
+    face(a, b); face(b, a);
+    if (f.t > 1.4) {
+      // After three clashes (or if one is clearly winning), one of them gives up
+      if (f.hits >= 3 || Math.abs(f.score) > (sa + sb) * 0.9) return endFight(f, f.score >= 0 ? a : b);
+      f.phase = "charge"; f.t = 0;
+    }
+  }
+}
 // A Skyclaw glides: it leaps along when it's chasing you, and flies up after you if you're in the air
 function glide(d, dt, high) {
   let want = 0;
@@ -403,7 +507,7 @@ function petNear(kind, thing, far) {
 function updateDinos(dt) {
   updateCarcasses();
   for (const d of dinos) {
-    d.moving = 0;
+    d.moving = d.fight ? d.fightMove || 0 : 0;
     if (d.gone) {
       // Eaten! A new one turns up in its herd after a while
       if (state.time < d.backAt) continue;
@@ -479,6 +583,11 @@ function updateDinos(dt) {
       continue;
     }
     d.napping = false;
+    // Fighting a rival over territory (too busy to notice you!)
+    if (d.fight) {
+      if (d.fight.a === d) updateFight(d.fight, dt);
+      continue;
+    }
     // A burning flare! Hunters go and stare at it. Small creatures and shy ones keep away from it.
     const lure = flareNear(d, act === "hunter" ? 55 : 14);
     if (lure && act === "hunter") {
@@ -571,7 +680,7 @@ function updateDinos(dt) {
         for (const mate of dinos) {
           if (mate.herd === d.herd && mate !== d && gap(mate, d) < 45 && state.time > mate.fleeUntil) mate.mood = "chase", mate.chaseUntil = d.chaseUntil;
         }
-      } else if (!huntPrey(d, dt)) {
+      } else if (!challengeRival(d, dt) && !huntPrey(d, dt)) {
         roam(d, dt);
       }
     } else {
@@ -1160,7 +1269,7 @@ function poseDinos(t) {
       continue;
     }
     walkCycle(d, m, t, big);
-    const angry = d.mood === "chase" && d.herd.act !== "thief";
+    const angry = (d.mood === "chase" || !!d.fight) && d.herd.act !== "thief";
     if (d.mood === "roam" && !d.moving && d.id % 2 && SPECIES[d.kind].diet === "plants") m.head.rotation.x = -0.45 + Math.sin(t * 3 + d.id) * 0.06;      // (grazing)
     // An Oviraptor sitting on its nest snuggles down over the eggs
     if (d.sitting && !d.moving) {

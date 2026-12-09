@@ -2393,43 +2393,114 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     if (!built[room.id]) continue;
     const rx = room.x, rz = room.z;
     const door = room.a + Math.PI;               // the doorway faces back towards your tree
-    piece(g, new THREE.CylinderGeometry(0.6, 1, DECK + 10, 9), bark, rx, (DECK + 10) / 2, rz);
-    for (let n = 0; n < 4; n++) {
-      const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], rx + Math.cos(n * 1.6) * 2.4, DECK + 10 + (n % 2) * 1.5, rz + Math.sin(n * 1.6) * 2.4);
-      blob.scale.set(4, 3, 4);
+    const RR = roomR(room), RH = roomHut(room);
+    const isDome = room.id === "dome";
+    piece(g, new THREE.CylinderGeometry(isDome ? 1.1 : 0.6, isDome ? 1.6 : 1, isDome ? DECK : DECK + 10, 9), bark, rx, (isDome ? DECK : DECK + 10) / 2, rz);
+    if (!isDome) {
+      for (let n = 0; n < 4; n++) {
+        const blob = piece(g, new THREE.IcosahedronGeometry(1, 1), leaf[n % 3], rx + Math.cos(n * 1.6) * 2.4, DECK + 10 + (n % 2) * 1.5, rz + Math.sin(n * 1.6) * 2.4);
+        blob.scale.set(4, 3, 4);
+      }
     }
-    piece(g, new THREE.CylinderGeometry(ROOM_R, ROOM_R, 0.3, 18), wood, rx, DECK - 0.15, rz);
-    for (let n = 0; n < 4; n++) {
-      const a = n * Math.PI / 2 + 0.4;
-      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, 3.6, 6), darkWood, rx + Math.cos(a) * 1.6, DECK - 1.5, rz + Math.sin(a) * 1.6);
+    piece(g, new THREE.CylinderGeometry(RR, RR, 0.3, isDome ? 32 : 18), isDome ? paint(0x5a626a) : wood, rx, DECK - 0.15, rz);
+    for (let n = 0; n < (isDome ? 8 : 4); n++) {
+      const a = n * Math.PI * 2 / (isDome ? 8 : 4) + 0.4, spread = isDome ? 3.6 : 1.6;
+      const beam = piece(g, new THREE.CylinderGeometry(0.12, 0.12, isDome ? 6 : 3.6, 6), isDome ? paint(0x6a7078) : darkWood, rx + Math.cos(a) * spread, DECK - (isDome ? 2.6 : 1.5), rz + Math.sin(a) * spread);
       beam.rotation.set(Math.sin(a) * 0.8, 0, -Math.cos(a) * 0.8);
     }
-    for (let n = 0; n < 18; n++) {
-      const a = n * Math.PI / 9;
-      if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < 0.3) continue;
-      box(g, darkWood, 0.1, 1, 0.1, rx + Math.cos(a) * (ROOM_R - 0.12), DECK + 0.5, rz + Math.sin(a) * (ROOM_R - 0.12));
+    for (let n = 0; n < (isDome ? 36 : 18); n++) {
+      const a = n * Math.PI * 2 / (isDome ? 36 : 18);
+      if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < 0.3 * (isDome ? 0.55 : 1)) continue;
+      box(g, isDome ? paint(0x8a929a) : darkWood, 0.1, 1, 0.1, rx + Math.cos(a) * (RR - 0.12), DECK + 0.5, rz + Math.sin(a) * (RR - 0.12));
     }
-    if (room.id === "dome") {
-      // The Metal Dome: a shiny riveted dome (with a gap for the doorway), portholes, and an antenna
+    if (isDome) {
+      // ===== The Metal Dome =====
       const steel = new THREE.MeshPhongMaterial({ color: 0xc8d0d8, shininess: 160, specular: 0xffffff, side: THREE.DoubleSide });
-      const shell = piece(g, new THREE.SphereGeometry(ROOM_HUT + 0.3, 24, 12, 0, Math.PI * 2 - 0.9, 0, Math.PI / 2), steel, rx, DECK, rz);
-      shell.rotation.y = -door - Math.PI / 2 + 0.45 + Math.PI;          // (the gap faces your tree)
-      for (let n = 1; n < 4; n++) {
-        const ring = piece(g, new THREE.TorusGeometry((ROOM_HUT + 0.32) * Math.cos(n * 0.38), 0.04, 4, 32), paint(0x8a929a), rx, DECK + (ROOM_HUT + 0.3) * Math.sin(n * 0.38), rz);
-        ring.rotation.x = Math.PI / 2;
+      const seam = paint(0x7a828a);
+      const glow = new THREE.MeshBasicMaterial({ color: 0x4af0ff });
+      const gapW = 0.42, phiDoor = Math.PI - door;           // (a gap in the dome for the doorway, facing your tree)
+      piece(g, new THREE.SphereGeometry(RH, 40, 16, phiDoor + gapW / 2, Math.PI * 2 - gapW, 0.4, Math.PI / 2 - 0.4), steel, rx, DECK, rz);
+      // A glass skylight in the very top
+      piece(g, new THREE.SphereGeometry(RH, 32, 6, 0, Math.PI * 2, 0, 0.4), new THREE.MeshPhongMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0.4, shininess: 150, side: THREE.DoubleSide, depthWrite: false }), rx, DECK, rz);
+      // Panel seams running up the dome, and two glowing light bands round it
+      for (let n = 0; n < 16; n++) {
+        const a = n * Math.PI / 8;
+        if (Math.abs(Math.atan2(Math.sin(a - door), Math.cos(a - door))) < gapW) continue;
+        const arc = piece(g, new THREE.TorusGeometry(RH + 0.02, 0.045, 4, 16, Math.PI / 2), seam, rx, DECK, rz);
+        arc.rotation.y = -a;
       }
-      for (let n = 0; n < 5; n++) {
-        const a = door + Math.PI * 0.45 + n * Math.PI * 0.27;
-        const port = piece(g, new THREE.CircleGeometry(0.3, 12), new THREE.MeshBasicMaterial({ color: 0x6ad8ff, side: THREE.DoubleSide }), rx + Math.cos(a) * (ROOM_HUT + 0.05), DECK + 1.3, rz + Math.sin(a) * (ROOM_HUT + 0.05));
+      for (const t of [0.6, 0.85]) {
+        const band = piece(g, new THREE.TorusGeometry(RH * Math.sin(t) + 0.04, 0.07, 6, 48), glow, rx, DECK + RH * Math.cos(t), rz);
+        band.rotation.x = Math.PI / 2;
+      }
+      // Round glowing portholes all the way round
+      for (let n = 0; n < 12; n++) {
+        const a = door + 0.55 + n * (Math.PI * 2 - 1.1) / 11;
+        const port = piece(g, new THREE.CircleGeometry(0.42, 16), new THREE.MeshBasicMaterial({ color: 0x8ae8ff, side: THREE.DoubleSide }), rx + Math.cos(a) * (RH + 0.03), DECK + 1.9, rz + Math.sin(a) * (RH + 0.03));
         port.rotation.y = Math.PI / 2 - a;
+        const rim = piece(g, new THREE.TorusGeometry(0.45, 0.06, 4, 16), seam, rx + Math.cos(a) * (RH + 0.05), DECK + 1.9, rz + Math.sin(a) * (RH + 0.05));
+        rim.rotation.y = Math.PI / 2 - a;
       }
-      piece(g, new THREE.CylinderGeometry(0.04, 0.04, 2.2, 6), paint(0x8a929a), rx, DECK + ROOM_HUT + 1.3, rz);
-      ball(g, bright(0xff3a3a), 0.12, 0.12, 0.12, rx, DECK + ROOM_HUT + 2.45, rz);
-      // Inside: a glowing hologram table
-      piece(g, new THREE.CylinderGeometry(0.6, 0.7, 0.9, 16), paint(0x3a424a), rx, DECK + 0.45, rz);
-      const holo = piece(g, new THREE.SphereGeometry(0.45, 16, 10), new THREE.MeshBasicMaterial({ color: 0x4af0ff, transparent: true, opacity: 0.45, wireframe: true }), rx, DECK + 1.5, rz);
-      holo.userData.spin = true;
+      // The doorway: a frame with a glowing strip, and a sign
+      for (const s2 of [-1, 1]) {
+        const a = door + s2 * gapW / 2;
+        post(g, seam, 0.18, 0.18, 3.2, rx + Math.cos(a) * RH, DECK + 1.6, rz + Math.sin(a) * RH);
+        post(g, glow, 0.05, 0.05, 3, rx + Math.cos(a) * (RH + 0.12), DECK + 1.5, rz + Math.sin(a) * (RH + 0.12));
+      }
+      // On top: a spinning radar dish and a blinking beacon
+      const radar = new THREE.Group();
+      radar.position.set(rx + 1.6, DECK + RH * 0.93, rz);
+      piece(radar, new THREE.CylinderGeometry(0.12, 0.2, 1, 8), seam, 0, 0.5, 0);
+      const dish = piece(radar, new THREE.SphereGeometry(0.9, 16, 6, 0, Math.PI * 2, 0, 0.9), new THREE.MeshPhongMaterial({ color: 0xe8ecf0, shininess: 100, side: THREE.DoubleSide }), 0, 1.6, 0.3);
+      dish.rotation.x = -1.2;
+      piece(radar, new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4), seam, 0, 1.5, -0.1).rotation.x = 1.2;
+      g.add(radar);
+      g.userData.radar = radar;
+      post(g, seam, 0.05, 0.05, 2.4, rx - 1.4, DECK + RH * 0.95 + 1, rz);
+      const beacon = ball(g, bright(0xff3a3a), 0.16, 0.16, 0.16, rx - 1.4, DECK + RH * 0.95 + 2.3, rz);
+      g.userData.beacon = beacon;
+      // ----- Inside -----
+      // A glowing ring of light in the floor
+      const floorRing = piece(g, new THREE.TorusGeometry(3.4, 0.06, 4, 48), glow, rx, DECK + 0.03, rz);
+      floorRing.rotation.x = Math.PI / 2;
+      // The hologram table, with a hologram T. rex turning slowly above it
+      piece(g, new THREE.CylinderGeometry(1.1, 1.3, 1, 24), paint(0x3a424a), rx, DECK + 0.5, rz);
+      piece(g, new THREE.CylinderGeometry(1.0, 1.0, 0.04, 24), glow, rx, DECK + 1.02, rz);
+      const holo = new THREE.Group();
+      holo.position.set(rx, DECK + 1.1, rz);
+      const holoDino = makeDino("rex");
+      const holoLook = new THREE.MeshBasicMaterial({ color: 0x4af0ff, transparent: true, opacity: 0.55, wireframe: true });
+      holoDino.group.traverse(function (p) { if (p.isMesh) { p.material = holoLook; p.castShadow = false; } });
+      holoDino.group.scale.setScalar(0.11);
+      holo.add(holoDino.group);
+      g.add(holo);
       g.userData.holo = holo;
+      // Control consoles round the wall, each with a glowing screen
+      const screens = ["#4aff8a", "#4ac8ff", "#ffd23a", "#ff6a8a", "#4aff8a", "#b88aff"];
+      for (let n = 0; n < 6; n++) {
+        const a = door + 0.9 + n * (Math.PI * 2 - 1.8) / 5;
+        if (Math.abs(Math.atan2(Math.sin(a - door - Math.PI), Math.cos(a - door - Math.PI))) < 0.35) continue;      // (room for the teleporter)
+        const cx = rx + Math.cos(a) * (RH - 0.8), cz = rz + Math.sin(a) * (RH - 0.8);
+        const desk = box(g, paint(0x4a525a), 1.6, 1.1, 0.8, cx, DECK + 0.55, cz);
+        desk.rotation.y = Math.PI / 2 - a;
+        const c = document.createElement("canvas");
+        c.width = 64; c.height = 40;
+        const pen = c.getContext("2d");
+        pen.fillStyle = "#08141a"; pen.fillRect(0, 0, 64, 40);
+        pen.strokeStyle = screens[n]; pen.lineWidth = 2;
+        pen.beginPath(); for (let k = 0; k < 64; k += 4) pen.lineTo(k, 20 + Math.sin(k * 0.3 + n) * 10); pen.stroke();
+        const scr = piece(g, new THREE.PlaneGeometry(1.3, 0.8), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), rx + Math.cos(a) * (RH - 1.25), DECK + 1.6, rz + Math.sin(a) * (RH - 1.25));
+        scr.rotation.y = Math.PI / 2 - a;
+        scr.rotation.x = 0;
+      }
+      // The teleporter pad (at the back, opposite the door), and its partner on the ground below
+      const pad = roomSpot(room, 0, RH - 2);
+      piece(g, new THREE.CylinderGeometry(1, 1.1, 0.15, 24), paint(0x5a626a), pad.x, DECK + 0.08, pad.z);
+      piece(g, new THREE.CylinderGeometry(0.85, 0.85, 0.02, 24), glow, pad.x, DECK + 0.17, pad.z);
+      const ground = domeGroundPad();
+      piece(g, new THREE.CylinderGeometry(1, 1.1, 0.25, 24), paint(0x5a626a), ground.x - HOME.x, 0.12, ground.z - HOME.z);
+      piece(g, new THREE.CylinderGeometry(0.85, 0.85, 0.02, 24), glow, ground.x - HOME.x, 0.26, ground.z - HOME.z);
+      for (const s2 of [-1, 1]) post(g, seam, 0.08, 0.08, 2.4, ground.x - HOME.x + s2 * 1.1, 1.2, ground.z - HOME.z);
     } else {
     // The hut: twelve planks in a ring, with one left out for the doorway, and a pointed roof
     const hutWall = paint(room.wall);
@@ -2450,11 +2521,11 @@ function makeTreehouse(design, built, egg, hatch, extra) {
     pen.font = "bold 32px Georgia, serif";
     pen.textAlign = "center";
     pen.fillText(room.name.toUpperCase(), 128, 44, 240);
-    const sign = piece(g, new THREE.PlaneGeometry(1.5, 0.38), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), rx + Math.cos(door) * (ROOM_HUT + 0.1), DECK + 2.1, rz + Math.sin(door) * (ROOM_HUT + 0.1));
+    const sign = piece(g, new THREE.PlaneGeometry(isDome ? 2.4 : 1.5, isDome ? 0.6 : 0.38), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), side: THREE.DoubleSide }), rx + Math.cos(door) * (RH + 0.15), DECK + (isDome ? 3.5 : 2.1), rz + Math.sin(door) * (RH + 0.15));
     sign.rotation.y = Math.atan2(Math.cos(door), Math.sin(door));
     // The rope bridge
     const ux = Math.cos(room.a), uz = Math.sin(room.a);
-    const start = DECK_R - 0.3, end = ROOM_FAR - ROOM_R + 0.3;
+    const start = DECK_R - 0.3, end = roomFar(room) - RR + 0.3;
     for (let t = start; t <= end; t += 0.42) {
       const sag = Math.sin((t - start) / (end - start) * Math.PI) * 0.35;
       box(g, wood, 1.15, 0.07, 0.3, ux * t, DECK - 0.04 - sag, uz * t).rotation.y = Math.atan2(ux, uz);

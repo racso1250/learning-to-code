@@ -233,8 +233,19 @@ const ROOMS_UP = [
 ];
 const ROOM_FAR = 13, ROOM_R = 3.4, ROOM_HUT = 2.5;
 for (const room of ROOMS_UP) {
-  room.x = Math.cos(room.a) * ROOM_FAR;
-  room.z = Math.sin(room.a) * ROOM_FAR;
+  room.x = Math.cos(room.a) * (room.far || ROOM_FAR);
+  room.z = Math.sin(room.a) * (room.far || ROOM_FAR);
+}
+// How far out each room is, how big its deck is, and how far its walls are from the middle
+// (most rooms are the same size, but the Metal Dome is BIG)
+function roomFar(room) { return room.far || ROOM_FAR; }
+function roomR(room) { return room.r || ROOM_R; }
+function roomHut(room) { return room.hut || ROOM_HUT; }
+// The Metal Dome's teleporter pad on the ground, near the foot of its tree
+function domeGroundPad() {
+  const room = ROOMS_UP.find(function (r) { return r.id === "dome"; });
+  const k = (roomFar(room) - 3.6) / roomFar(room);
+  return { x: HOME.x + room.x * k, z: HOME.z + room.z * k };
 }
 // A spot inside a room: "turn" is measured from the doorway (0) round to the back wall (half a turn)
 function roomSpot(room, turn, far) {
@@ -1149,11 +1160,11 @@ const DECOR = {
 
 // The fossil museum is a room too
 // The Metal Dome: a shiny new part of your treehouse, built with the upgraded workbench (it costs nothing!)
-ROOMS_UP.push({ id: "dome", name: "Metal Dome", a: 0.1, wall: 0xc8d0d8, needs: {}, tool: "bench2", what: "A gleaming metal dome in the next tree, with glowing portholes, a radio antenna, and a hologram computer inside that keeps track of your adventures" });
+ROOMS_UP.push({ id: "dome", name: "Metal Dome", a: 1.62, far: 21, r: 6.6, hut: 5.6, wall: 0xc8d0d8, needs: {}, tool: "bench2", what: "A gleaming metal dome in the next tree, with glowing portholes, a radio antenna, and a hologram computer inside that keeps track of your adventures" });
 ROOMS_UP.push({ id: "museum", name: "Fossil museum", a: 2.75, wall: 0xe8e0d0, needs: { wood: 10, vine: 3, sandstone: 3 }, what: "A room for the fossils you dig up in the desert. Every fossil goes on show" });
 for (const room of ROOMS_UP) {
-  room.x = Math.cos(room.a) * ROOM_FAR;
-  room.z = Math.sin(room.a) * ROOM_FAR;
+  room.x = Math.cos(room.a) * (room.far || ROOM_FAR);
+  room.z = Math.sin(room.a) * (room.far || ROOM_FAR);
 }
 for (const id in DECOR) MAKES[id] = { name: DECOR[id].name, type: "deco", needs: DECOR[id].needs, what: DECOR[id].what };
 MAKES.lamp = { name: "Crystal lamp", type: "part", needs: { firecrystal: 1, frostcrystal: 1, scrap: 2 }, what: "The Fire crystal and the Frost crystal, together in a lamp on top of your treehouse. It glows for the whole island to see" };
