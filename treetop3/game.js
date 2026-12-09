@@ -343,7 +343,7 @@ function groundFree(x, z) {
 // ===== 4. Moving about =====
 function canWalk(x, z) {
   if (onDock(x, z)) return true;
-  if (state.fins && !me.driving && me.riding === null) return Math.hypot(x, z) < 490;       // (with Turbo fins you can swim anywhere, out to the edge of the world)
+  if (state.fins && !me.driving && me.riding === null) return Math.hypot(x, z) < 490 || isleGap(x, z) < GRAND_ISLE.r + 150;       // (with Turbo fins you can swim anywhere, out to the edge of the world)
   return groundAt(x, z) > -1.5;       // any deeper and the water is over your head
 }
 
@@ -386,7 +386,7 @@ function moveMe(dt) {
     const wet = !me.up && groundAt(me.x, me.z) < -0.2;
     let speed = (me.sneak ? 2.2 : me.running ? 8.5 : me.up ? 3.4 : 4.8) * (wet ? 0.6 : 1);
     if (state.time < (state.sleepy || 0)) speed *= 0.55;          // (hit by a sleepy quill)
-    const wind = me.up || me.under ? 0 : cycloneWind();
+    const wind = me.up || me.under || (window.cycloneGear && cycloneGear()) ? 0 : cycloneWind();
     if (wind > 0) {
       // In a cyclone, walking into the wind is hard work, and the wind pushes you along the other way
       const wx = Math.cos(cycloneDir()), wz = Math.sin(cycloneDir());
@@ -2200,6 +2200,7 @@ function climbUp(id) {
 }
 // What E does down in the tunnels
 function underOffers(offer) {
+  if (window.bunkerUnderOffers) bunkerUnderOffers(offer);
   for (const id in UNDER_NODES) {
     const n = UNDER_NODES[id];
     if (n.hatch) offer(gap(me, { x: n.x, z: n.z + n.r - 0.6 }), 1.8, "Climb up the ladder (it comes out " + n.where + ")", function () { climbUp(id); });
@@ -2856,7 +2857,7 @@ function zipCleared(tree) {
 }
 function clearZipTrees() {
   for (const tree of trees) {
-    const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
+    const gone = state.chopped.includes(tree.slot) || zipCleared(tree) || campCleared(tree);
     if (tree.gone !== gone) {
       tree.gone = gone;
       drawTree(tree);
@@ -3324,6 +3325,7 @@ function findNear() {
     const post = yardPost();
     offer(gap(me, { x: HOME.x + post.x, z: HOME.z + post.z }) - 0.5, 1.6, "Train your raptor (it costs a treat)", trainRaptor);
   }
+  if (window.owenOffers) owenOffers(offer);           // (Owen, the Cyclone Bunker and the secret tunnel: see owen.js)
   // The secret hatches into the tunnels (you have to be standing right on one to notice it!)
   if (!me.up) {
     for (const id in UNDER_NODES) {
@@ -3839,7 +3841,7 @@ function startCyclone(at) {
   const dir = Math.random() * Math.PI * 2;
   state.storm = { cyclone: true, start: at, end: at + CYCLONE_LONG, dir: dir, strikeAt: at + CYCLONE_LONG * 0.3, willStrike: beaBuilds().length > 0 && Math.random() < 0.6, struck: false, told: false, felled: 0 };
   state.nextCyclone = Math.floor(at / DAY) + 1 + 15;
-  say("WEATHER WARNING! The radio crackles: \"A CYCLONE is heading straight for Treetop Island! It will arrive later today. Get to shelter: your treehouse, the tunnels, or a gyrosphere!\"", 10);
+  say("WEATHER WARNING! The radio crackles: \"A CYCLONE is heading straight for Treetop Island! It will arrive later today. Get to shelter: your treehouse, the tunnels, the Cyclone Bunker, or a gyrosphere!\"", 10);
   sound(function () { for (let n = 0; n < 3; n++) playTone(n * 0.5, 0.35, 880, 880, 0.12); });
 }
 // How strong the cyclone's wind is right now (0 to 1)
@@ -3899,7 +3901,8 @@ function updateCyclone(dt) {
   // Flying branches! (Only out in the open)
   if (!sheltered() && state.time > (s.branchAt || s.start + 30)) {
     s.branchAt = state.time + 8 + Math.random() * 8;
-    if (Math.random() < 0.6) {
+    if (window.cycloneGear && cycloneGear() && Math.random() < 0.3) say("BONK! A branch bounces right off your cyclone gear. You don't feel a thing!", 3);
+    else if (Math.random() < 0.6) {
       shake = 0.4;
       sound(function () { playNoise(0, 0.25, 1200, 300, 0.4); });
       hurt(6, null, "THWACK! A branch flying through the wind hits you! Get to shelter: up in your treehouse, down in the tunnels, or inside a gyrosphere!");
@@ -4500,6 +4503,7 @@ function tick(dt) {
   updateDarts(dt);
   updateLocusts(dt);
   drawLocusts();
+  if (window.updateOwen) { updateOwen(dt); drawOwen(); }
 
   // Finding the new places
   if (wall - (tick.placeAt || 0) > 0.5) {
@@ -4520,6 +4524,13 @@ function tick(dt) {
       "Hybrid Lab": "Tanks of bubbling green liquid... and in the middle, an incubator, glowing red. There's an EGG inside!",
       "Lost Park Visitor Centre": "There's a giant skeleton in the middle, and an old gift shop in the corner. Is there anything left on the shelves?",
       "Petting Zoo": "Baby dinosaurs! Go and pet them (gently).",
+      "Owen's Camp": "A tent, a crackling campfire, a weather station... and a pen for raptors! Someone lives here.",
+      "Cyclone Bunker": "A low concrete hump with a heavy steel door. If a cyclone ever comes, this is the place to be!",
+      "Grand Isle": "It's ENORMOUS! Hills and forests as far as you can see, and a giant mountain in the middle.",
+      "Titan Valley": "A wide grassy valley... and the ground is shaking. Look up! Titanosaurus: the biggest dinosaurs that ever lived!",
+      "Giant's Peak": "The tallest mountain you've ever climbed, with snow on the very top. You can see the whole of Grand Isle from up here!",
+      "Hidden Lake": "A deep blue lake, hidden among the hills. Something big swims in it... and something with a sail on its back hunts along the shore.",
+      "Thunder Jungle": "Thick, steamy jungle. Rustling in the leaves all round you... raptors!",
       "Dino Carousel": "An old merry-go-round with dinosaurs to ride. It still works!",
       "Rainbow Reef": "Corals of every colour, and shoals of fish! Look for seashells on the sea floor.",
       "The Glowing Grotto": "A cave under a rocky island, full of glowing blue crystals!",
@@ -4764,6 +4775,7 @@ mapBase.width = mapBase.height = 150;
 
 function drawMap() {
   const pen = el("map").getContext("2d");
+  if (isleGap(me.x, me.z) < GRAND_ISLE.r + 250 && window.drawIsleMap) return drawIsleMap(pen);      // (on Grand Isle: its own map)
   pen.drawImage(mapBase, 0, 0);
   const dot = function (thing, colour, size) {
     pen.fillStyle = colour;
@@ -4789,6 +4801,7 @@ function drawMap() {
   }
   // Your monkey friends: little brown dots
   for (const m of monkeys) if (monkeyFriend(m)) dot(m, "#c8843a", 3);
+  if (window.owenMapDots) owenMapDots(dot);
   // You: a white dot, with a line showing which way you are facing
   dot(me, "#000", 5);
   dot(me, "#fff", 3);
@@ -4915,6 +4928,7 @@ function draw(dt) {
   stars.material.opacity = dark;
   stars.position.copy(focus);
   sea.position.set(focus.x, sea.position.y, focus.z);
+  showNearLand(focus.x, focus.z);
 
   // ----- Your treehouse: the flag flaps, the fire flickers, the lanterns glow at night -----
   const parts = homeModel.userData;
@@ -5069,6 +5083,7 @@ function load() {
 function begin(saved) {
   me.zip = null;
   resetLocusts();
+  setTimeout(function () { if (window.resetOwen) resetOwen(); }, 0);          // (once the saved game has loaded)
   for (const r of raiders) scene.remove(r.model.group);
   raiders.length = 0;
   if (raidHeli) { scene.remove(raidHeli); raidHeli = null; }
@@ -5118,7 +5133,7 @@ function begin(saved) {
   if (state.raid && state.raid.on) state.raid = null;            // (a raid can't carry on after loading)
   // Put the island back the way the save says: trees that were cut down, and things that were picked
   for (const tree of trees) {
-    const gone = state.chopped.includes(tree.slot) || zipCleared(tree);
+    const gone = state.chopped.includes(tree.slot) || zipCleared(tree) || campCleared(tree);
     if (tree.gone !== gone) {
       tree.gone = gone;
       drawTree(tree);

@@ -4,6 +4,22 @@
 
 // ----- Places (x is east, z is south, in metres. Your tree is in the middle.) -----
 const HOME = { x: 0, z: 0 };
+// ----- Grand Isle: a secret island, much BIGGER than this one, far out to the south -----
+// (Owen knows the way: a hidden tunnel under the sea, starting behind the Whispering Waterfall)
+const GRAND_ISLE = { x: 150, z: 1900, r: 520, name: "Grand Isle" };
+const GI_PEAK = { x: GRAND_ISLE.x + 150, z: GRAND_ISLE.z - 60, r: 110, name: "Giant's Peak" };
+const GI_LAKE = { x: GRAND_ISLE.x - 170, z: GRAND_ISLE.z + 40, r: 62, name: "Hidden Lake" };
+const GI_VALLEY = { x: GRAND_ISLE.x - 20, z: GRAND_ISLE.z + 270, r: 150, name: "Titan Valley" };
+const GI_JUNGLE = { x: GRAND_ISLE.x + 200, z: GRAND_ISLE.z + 200, r: 120, name: "Thunder Jungle" };
+// Where the secret tunnel comes out: a cave on the north beach, facing Treetop Island
+const GI_CAVE = { x: GRAND_ISLE.x - 30, z: GRAND_ISLE.z - GRAND_ISLE.r + 75, r: 12, name: "Tunnel Cave" };
+// Owen's camp (a tent, a campfire, and a pen for his raptors) and the Cyclone Bunker in Sunny Meadow
+const OWEN_CAMP = { x: -52, z: -68, r: 11, name: "Owen's Camp" };
+const BUNKER = { x: -110, z: -5, r: 7, name: "Cyclone Bunker" };
+// How far a spot is from the middle of Grand Isle
+function isleGap(x, z) {
+  return Math.hypot(x - GRAND_ISLE.x, z - GRAND_ISLE.z);
+}
 const DECK = 8;                               // how high the treehouse floor is above the ground
 const LAKE = { x: 140, z: 20, r: 34, name: "Mirror Lake" };
 const MARSH = { x: 15, z: 135, r: 42, name: "Spitter Marsh" };
@@ -413,6 +429,7 @@ function bump(x, z, place, wide) {
 
 // How high the ground is at any spot. The sea is at height 0, so anything below 0 is under water.
 function groundAt(x, z) {
+  if (isleGap(x, z) < GRAND_ISLE.r + 140) return grandIsleAt(x, z);
   const far = Math.hypot(x, z);
   const angle = Math.atan2(z, x);
   let edge = 245 + 22 * Math.sin(angle * 3 + 0.5) + 12 * Math.sin(angle * 7 + 2);   // a wobbly coastline
@@ -454,9 +471,38 @@ function groundAt(x, z) {
   return -7 + (high + 7) * smooth((edge - far) / 50) + templeLift(x, z);
 }
 
+// The shape of Grand Isle: a wobbly coastline, rolling hills, a huge mountain, a lake, and a wide flat valley
+function grandIsleAt(x, z) {
+  const far = isleGap(x, z);
+  const a = Math.atan2(z - GRAND_ISLE.z, x - GRAND_ISLE.x);
+  const edge = GRAND_ISLE.r + 40 * Math.sin(a * 3 + 1) + 25 * Math.sin(a * 5 + 2) + 12 * Math.sin(a * 11);
+  let high = 5 + 3 * Math.sin(x * 0.019 + 2) * Math.cos(z * 0.016) + 1.5 * Math.sin(x * 0.047 - z * 0.039);
+  high += 78 * bump(x, z, GI_PEAK, GI_PEAK.r) + 12 * bump(x, z, GI_PEAK, GI_PEAK.r * 2.2);
+  high -= 13 * bump(x, z, GI_LAKE, GI_LAKE.r);
+  high += (4 - high) * smooth((GI_VALLEY.r - gap({ x: x, z: z }, GI_VALLEY)) / 60);   // (the valley is flat and grassy)
+  high += (2.2 - high) * smooth((GI_CAVE.r + 8 - gap({ x: x, z: z }, GI_CAVE)) / 6);    // (flat sand at the cave mouth)
+  return -7 + (high + 7) * smooth((edge - far) / 60);
+}
+function grandIslePlace(x, z) {
+  const here = { x: x, z: z };
+  if (gap(here, GI_CAVE) < GI_CAVE.r + 4) return GI_CAVE.name;
+  if (gap(here, GI_PEAK) < GI_PEAK.r * 0.7) return GI_PEAK.name;
+  for (const spot of [GI_LAKE, GI_VALLEY, GI_JUNGLE]) {
+    if (gap(here, spot) < spot.r) return spot.name;
+  }
+  return groundAt(x, z) < 1.2 ? "Grand Isle beach" : GRAND_ISLE.name;
+}
+// Trees are cleared away round Owen's Camp and the bunker
+function campCleared(tree) {
+  return gap(tree, OWEN_CAMP) < OWEN_CAMP.r + 3 || gap(tree, BUNKER) < BUNKER.r + 5;
+}
+
 // The name of the place you are standing in
 function placeAt(x, z) {
+  if (isleGap(x, z) < GRAND_ISLE.r + 80) return grandIslePlace(x, z);
   const here = { x: x, z: z };
+  if (gap(here, OWEN_CAMP) < OWEN_CAMP.r + 2) return OWEN_CAMP.name;
+  if (gap(here, BUNKER) < BUNKER.r + 3) return BUNKER.name;
   if (gap(here, HOME) < 24) return "Home Glade";
   for (const spot of NEW_PLACES) {
     if (gap(here, spot) < spot.r) return spot.name;
@@ -558,6 +604,10 @@ const ROWS = [
   // The Eclipse Rex: Nightfang + Phantom Rex + Thorn Rex, all in one. It camouflages itself, hunts
   // day AND night, and shoots glowing quills. It is the most dangerous dinosaur on the island.
   ["eclipse", "Eclipse Rex", "T", 16, 0x18181f, 0xe8e6de, 0xe8b020, "quillback browhorns spiky redeyes goldline"],
+  // Grand Isle's giants: the biggest dinosaur that ever lived, 34 metres long!
+  ["giga", "Titanosaurus", "S", 34, 0x8a7a68, 0xc8bca8, 0x5a4a3a, "longneck bump"],
+  // Owen's three raptors (a team of their own, with orange stripes)
+  ["owenraptor", "Owen's raptor", "R", 3.4, 0x5a6a7a, 0xd8dce0, 0xff8a2a, "feathers stripes"],
   // Pterosaurs fly, so they are built by a builder of their own (makeFlyer in scene.js)
   ["ptero", "Pteranodon", "F", 3, 0x8a7a6a, 0xd8ccb8, 0xd8442e, ""],
 ];
@@ -565,7 +615,7 @@ const ROWS = [
 const BIG = 1;
 const SPECIES = {};
 for (const row of ROWS) {
-  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "eclipse"].includes(row[0]) ? "meat" : "plants" };
+  SPECIES[row[0]] = { name: row[1], plan: row[2], size: row[3], a: row[4], b: row[5], c: row[6], feats: row[7].split(" ").filter(Boolean), diet: ["compy", "dilo", "raptor", "rex", "ptero", "pet", "pet1", "pet2", "pet3", "petcompy", "petrex", "petptero", "petdilo", "allo", "carno", "bary", "troodon", "nanuq", "ovi", "spino", "cerato", "pettitan", "phantom", "nightfang", "thorn", "brute", "skyclaw", "sailclaw", "eclipse", "owenraptor"].includes(row[0]) ? "meat" : "plants" };
 }
 
 // Where each kind lives, how many there are, how fast it walks and runs, and how it behaves:
@@ -617,6 +667,19 @@ const HERDS = [
   { kind: "clubneck", count: 2, at: { x: BIOMES.desert.x - 40, z: BIOMES.desert.z + 40, r: 50 }, walk: 1.4, run: 1.4, act: "calm" },
   // The Eclipse Rex lurks in the valley by the Gyrosphere Station. (You're safe inside a gyrosphere!)
   { kind: "eclipse", count: 1, at: Object.assign(parkSpot(335, -70), { r: 40 }), walk: 2.6, run: 10, act: "hunter", bite: 55, reach: 5.5, hp: 12 },
+  // ----- Grand Isle -----
+  { kind: "giga", count: 3, at: GI_VALLEY, walk: 1.3, run: 1.3, act: "calm" },
+  { kind: "brach", count: 4, at: { x: GRAND_ISLE.x + 60, z: GRAND_ISLE.z + 120, r: 90 }, walk: 1.5, run: 1.5, act: "calm" },
+  { kind: "tri", count: 5, at: { x: GRAND_ISLE.x - 120, z: GRAND_ISLE.z + 180, r: 70 }, walk: 1.4, run: 7, act: "grumpy" },
+  { kind: "para", count: 6, at: { x: GI_LAKE.x + 30, z: GI_LAKE.z - 70, r: 60 }, walk: 1.8, run: 5, act: "shy" },
+  { kind: "galli", count: 8, at: { x: GI_VALLEY.x + 40, z: GI_VALLEY.z - 40, r: 110 }, walk: 2.4, run: 11, act: "shy" },
+  { kind: "steg", count: 3, at: { x: GRAND_ISLE.x + 280, z: GRAND_ISLE.z + 40, r: 60 }, walk: 1.2, run: 3, act: "grumpy" },
+  { kind: "anky", count: 2, at: { x: GRAND_ISLE.x - 260, z: GRAND_ISLE.z - 120, r: 60 }, walk: 1.1, run: 3.5, act: "grumpy" },
+  { kind: "pachy", count: 3, at: { x: GRAND_ISLE.x + 60, z: GRAND_ISLE.z - 260, r: 60 }, walk: 1.6, run: 7, act: "grumpy" },
+  { kind: "rex", count: 2, at: { x: GI_PEAK.x - 40, z: GI_PEAK.z + 150, r: 80 }, walk: 3, run: 7.6, act: "hunter" },
+  { kind: "raptor", count: 4, at: GI_JUNGLE, walk: 2.2, run: 8.8, act: "hunter" },
+  { kind: "allo", count: 2, at: { x: GRAND_ISLE.x - 250, z: GRAND_ISLE.z + 60, r: 70 }, walk: 2.4, run: 7.8, act: "hunter", bite: 22, reach: 3.6, hp: 4 },
+  { kind: "spino", count: 1, at: { x: GI_LAKE.x, z: GI_LAKE.z, r: GI_LAKE.r + 30 }, walk: 2, run: 7.4, act: "hunter", bite: 26, reach: 4, hp: 5 },
   { kind: "anky", count: 2, at: { x: BIOMES.volcano.x + 40, z: BIOMES.volcano.z - 30, r: 50 }, walk: 1.1, run: 3.5, act: "grumpy" },
   { kind: "pachy", count: 3, at: { x: BIOMES.volcano.x + 20, z: BIOMES.volcano.z + 60, r: 45 }, walk: 1.6, run: 7, act: "grumpy" },
   { kind: "cerato", count: 2, at: { x: BIOMES.volcano.x + 50, z: BIOMES.volcano.z + 10, r: 55 }, walk: 2.4, run: 8.8, act: "hunter", bite: 15, reach: 3, hp: 3 },
@@ -658,6 +721,7 @@ const ITEMS = {
   brachEgg: { name: "Brachiosaurus egg" },
   oviEgg: { name: "Oviraptor egg" },
   wire: { name: "Electrical wire" },
+  cyclonegear: { name: "Cyclone gear" },
   jetwings: { name: "Jet wings" },
   fins: { name: "Turbo fins" },
   shell: { name: "Seashells" },
@@ -718,6 +782,7 @@ const FINDS = {
   ferrychest: { count: 1, back: 99999, gives: 1, word: "Open the ferry's treasure chest" },
   crystal: { count: 4, back: 600, gives: 1, word: "Pick a glow crystal" },
   keycard: { count: 1, back: 99999, gives: 1, word: "Take the keycard (it says HYBRID LAB)" },
+  cyclonegear: { count: 1, back: 99999, gives: 1, word: "Take the cyclone gear (a storm suit, goggles and boots)" },
   titanEgg: { count: 1, back: 99999, gives: 1, word: "Take the glowing hybrid egg" },
   supply: { count: 3, back: 600, gives: 1, word: "Open the supply crate" },
   oviEgg: { count: 5, back: 360, gives: 1, word: "Take an Oviraptor egg (the mothers won't like it!)" },
@@ -1035,6 +1100,8 @@ const UNDER_NODES = {
   generator: { x: 300, z: 75, r: 9, name: "Generator Room" },
   cold:      { x: -85, z: -300, r: 8, name: "Cold Storage" },
   lab:       { x: -255, z: 165, r: 9, name: "Hybrid Lab" },
+  // The Cyclone Bunker: a room of its own (not joined to the tunnels), with a ladder up to its door
+  bunker:    { x: BUNKER.x, z: BUNKER.z, r: BUNKER.r, name: "Cyclone Bunker", bunker: true },
 };
 const UNDER_LINKS = [["grove", "hub"], ["grove", "west"], ["grove", "north"], ["north", "radio"], ["west", "ranger"], ["west", "lab"], ["hub", "east"],
   ["east", "parkj"], ["parkj", "visitor"], ["parkj", "control"], ["east", "generator"], ["north", "cold"], ["hub", "south"], ["south", "ranger"]];

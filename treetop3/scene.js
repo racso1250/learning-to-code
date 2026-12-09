@@ -268,6 +268,7 @@ for (const mesh of [trunkMesh, leafMesh]) {
 
 const treeTint = new THREE.Color();
 function drawTree(tree) {
+  if (tree.isle) return drawIsleTree(tree);
   const big = tree.gone ? 0.0001 : 1;
   helper.rotation.set(0, tree.x, 0);
   helper.position.set(tree.x, tree.y - 0.3, tree.z);
@@ -288,6 +289,92 @@ function drawTree(tree) {
   if (leafMesh.instanceColor) leafMesh.instanceColor.needsUpdate = true;
 }
 for (const tree of trees) drawTree(tree);
+
+// ===== Grand Isle: its land and its forest =====
+// (It has its own dice, so adding it didn't move a single tree or berry bush on Treetop Island.)
+const isleDice = seeded(1902);
+let isleLand = null;
+(function () {
+  const size = 1300;
+  const shape = new THREE.PlaneGeometry(size, size, 220, 220);
+  shape.rotateX(-Math.PI / 2);
+  shape.translate(GRAND_ISLE.x, 0, GRAND_ISLE.z);
+  const spots = shape.attributes.position;
+  const colours = new Float32Array(spots.count * 3);
+  const colour = new THREE.Color(), other = new THREE.Color();
+  for (let i = 0; i < spots.count; i++) {
+    const x = spots.getX(i), z = spots.getZ(i);
+    const y = groundAt(x, z);
+    spots.setY(i, y);
+    if (y < -0.3) colour.setHex(0x3a7a8a);
+    else if (y < 1.2) colour.setHex(0xe8d8a0);
+    else if (y > 45) colour.setHex(y > 70 ? 0xf0f4f8 : 0x8a8478);              // (bare rock, and snow on the very top of Giant's Peak)
+    else colour.setHex(0x6ab84a).lerp(other.setHex(0x2f6a34), clamp(isleForest(x, z) * 1.8, 0, 1));
+    colour.multiplyScalar(1.0 + 0.16 * isleDice());
+    colours[i * 3] = colour.r; colours[i * 3 + 1] = colour.g; colours[i * 3 + 2] = colour.b;
+  }
+  shape.setAttribute("color", new THREE.BufferAttribute(colours, 3));
+  shape.computeVertexNormals();
+  isleLand = new THREE.Mesh(shape, new THREE.MeshLambertMaterial({ vertexColors: true }));
+  isleLand.userData.isLand = true;
+  isleLand.receiveShadow = true;
+  scene.add(isleLand);
+})();
+// How thick the forest is on Grand Isle (0 = open ground, 1 = thick jungle)
+function isleForest(x, z) {
+  const y = groundAt(x, z), here = { x: x, z: z };
+  if (y < 1.5 || y > 40) return 0;
+  if (gap(here, GI_CAVE) < GI_CAVE.r + 10 || gap(here, GI_LAKE) < GI_LAKE.r + 8) return 0;
+  if (gap(here, GI_VALLEY) < GI_VALLEY.r - 15) return 0.04;
+  if (gap(here, GI_JUNGLE) < GI_JUNGLE.r) return 0.8;
+  return 0.42 + 0.2 * Math.sin(x * 0.03) * Math.cos(z * 0.04);
+}
+const isleTrees = [];
+for (let x = -560; x < 560; x += 7.5) {
+  for (let z = -560; z < 560; z += 7.5) {
+    const tx = GRAND_ISLE.x + x + isleDice() * 5, tz = GRAND_ISLE.z + z + isleDice() * 5;
+    if (isleDice() > isleForest(tx, tz)) continue;
+    const tree = { x: tx, z: tz, y: groundAt(tx, tz), r: 0.4 + isleDice() * 0.5, high: 11 + isleDice() * 12, wide: 3 + isleDice() * 2.2, slot: trees.length, idx: isleTrees.length, isle: true, gone: false, tint: [0x2a7a32, 0x35883a, 0x1f6a2a, 0x3f8a32, 0x2a6a3a, 0x4a8a2a][Math.floor(isleDice() * 6)] };
+    trees.push(tree);
+    isleTrees.push(tree);
+    const cell = cellOf(tx, tz);
+    (treeGrid[cell] = treeGrid[cell] || []).push(tree);
+  }
+}
+const isleTrunks = new THREE.InstancedMesh(trunkShape, trunkMesh.material, isleTrees.length);
+const isleLeaves = new THREE.InstancedMesh(leafMesh.geometry, leafMesh.material, isleTrees.length * 3);
+for (const mesh of [isleTrunks, isleLeaves]) {
+  mesh.frustumCulled = false;
+  mesh.castShadow = true;
+  scene.add(mesh);
+}
+function drawIsleTree(tree) {
+  const big = tree.gone ? 0.0001 : 1;
+  helper.rotation.set(0, tree.x, 0);
+  helper.position.set(tree.x, tree.y - 0.3, tree.z);
+  helper.scale.set(tree.r * big, tree.high * big, tree.r * big);
+  helper.updateMatrix();
+  isleTrunks.setMatrixAt(tree.idx, helper.matrix);
+  const blobs = [[0, 1, 0, 1, 0.8, 1.08], [0.35, 0.82, 0.2, 0.75, 0.6, 0.86], [-0.32, 0.88, -0.25, 0.7, 0.55, 0.95]];
+  blobs.forEach(function (b, n) {
+    helper.rotation.set(0, tree.x + n, 0);
+    helper.position.set(tree.x + tree.wide * b[0], tree.y + tree.high * b[1], tree.z + tree.wide * b[2]);
+    helper.scale.set(tree.wide * b[3] * big, tree.wide * b[4] * big, tree.wide * b[3] * big);
+    helper.updateMatrix();
+    isleLeaves.setMatrixAt(tree.idx * 3 + n, helper.matrix);
+    isleLeaves.setColorAt(tree.idx * 3 + n, treeTint.setHex(tree.tint).multiplyScalar(b[5]));
+  });
+  isleTrunks.instanceMatrix.needsUpdate = isleLeaves.instanceMatrix.needsUpdate = true;
+  if (isleLeaves.instanceColor) isleLeaves.instanceColor.needsUpdate = true;
+}
+for (const tree of isleTrees) drawIsleTree(tree);
+// Only draw the land you're near (so the game doesn't slow down drawing two forests at once)
+function showNearLand(x, z) {
+  const onIsle = isleGap(x, z) < GRAND_ISLE.r + 450;
+  const home = Math.hypot(x, z) < 1100;
+  isleLand.visible = isleTrunks.visible = isleLeaves.visible = onIsle;
+  landMesh.visible = trunkMesh.visible = leafMesh.visible = home;
+}
 
 // Ferns on the forest floor (just for looks)
 (function () {
@@ -477,6 +564,7 @@ const FIND_LOOKS = {
   ferrychest: { shape: new THREE.BoxGeometry(1.2, 0.8, 0.8), colour: 0x8a5a2a, each: 1 },
   crystal: { shape: new THREE.OctahedronGeometry(0.3, 0), colour: 0x6ae8ff, each: 1, glow: 0x2a8aaa },
   keycard: { shape: new THREE.BoxGeometry(0.3, 0.02, 0.2), colour: 0xd8e8ff, each: 1, glow: 0x2a3a5a },
+  cyclonegear: { shape: new THREE.BoxGeometry(0.7, 1.1, 0.25), colour: 0xff7a1a, each: 1, glow: 0x3a1a00 },
   titanEgg: { shape: new THREE.SphereGeometry(1, 12, 9), colour: 0x6a2a8a, each: 1, size: 2.2, glow: 0x5a0a1a },
   supply: { shape: new THREE.BoxGeometry(1, 0.8, 0.8), colour: 0x6a7a4a, each: 1 },
   feather: { shape: new THREE.BoxGeometry(0.12, 0.02, 0.6), colour: 0xf4ecd8, each: 1 },
@@ -501,6 +589,25 @@ const FIND_LOOKS = {
   crate: { shape: new THREE.BoxGeometry(0.9, 0.7, 0.7), colour: 0x9a7040, each: 1 },
   whistle: { shape: new THREE.CylinderGeometry(0.05, 0.05, 0.3, 8), colour: 0xd8e0e8, each: 1 },
 };
+// Things to pick up on Grand Isle (added on the end of each list, with Grand Isle's own dice)
+(function () {
+  const more = { berry: 30, stick: 30, stone: 20, fossil: 6 };
+  for (const type in more) {
+    if (!finds[type]) continue;
+    let made = 0, tries = 0;
+    while (made < more[type] && tries++ < 20000) {
+      const x = GRAND_ISLE.x + (isleDice() - 0.5) * 1000, z = GRAND_ISLE.z + (isleDice() - 0.5) * 1000;
+      const y = groundAt(x, z);
+      if (y < 1.5 || y > 40 || gap({ x: x, z: z }, GI_CAVE) < 15) continue;
+      if ((type === "berry" || type === "stick") && isleForest(x, z) < 0.2) continue;
+      if (treesNear(x, z).some(function (tree) { return Math.hypot(tree.x - x, tree.z - z) < tree.r + 1.2; })) continue;
+      finds[type].push({ x: x, z: z, y: y, back: 0 });
+      made++;
+    }
+  }
+  // The cyclone gear, on a hook in the Cyclone Bunker
+  finds.cyclonegear = [{ x: BUNKER.x - BUNKER.r + 1.4, z: BUNKER.z, y: UNDER_Y + 1.3, back: 0, under: true }];
+})();
 const findMeshes = {};
 // Flame feathers glow like little fires, so you can spot them across the sand
 const featherGlows = finds.flamefeather.map(function (find) {
@@ -3647,7 +3754,7 @@ const under = (function () {
       panel.rotation.y = -a;
     }
     lampSpots.push(new THREE.Vector3(n.x, Y + H - 0.05, n.z));
-    if (n.hatch) {
+    if (n.hatch || n.bunker) {
       // A ladder going up into a dark shaft
       for (const s of [-0.3, 0.3]) post(g, dark, 0.04, 0.04, H + 4, n.x + s, Y + (H + 4) / 2, n.z + n.r - 0.6);
       for (let y = 0.3; y < H + 4; y += 0.35) box(g, dark, 0.6, 0.04, 0.04, n.x, Y + y, n.z + n.r - 0.6);

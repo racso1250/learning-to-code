@@ -151,7 +151,7 @@ function findPrey(d, far, awayFromYou, bigger) {
   const size = SPECIES[d.kind].size;
   let best = null, bestGap = far;
   for (const o of dinos) {
-    if (o.isPet || o.gone || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || BOSSES.includes(o.kind)) continue;
+    if (o.isPet || o.gone || o.herd.act === "hunter" || o.kind === "brach" || o.kind === "clubneck" || o.kind === "giga" || BOSSES.includes(o.kind)) continue;
     if (SPECIES[o.kind].size > size * (bigger || 0.95)) continue;
     if (awayFromYou && gap(o, me) < 180) continue;
     const g = gap(o, d);
