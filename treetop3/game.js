@@ -2189,6 +2189,7 @@ function climbDown(id) {
   const n = UNDER_NODES[id];
   const first = !Object.keys(state.hatches).length;
   state.hatches[id] = true;
+  me.riding = null;            // (you hop off: you can't ride down a ladder!)
   me.under = true;
   me.up = false; me.grand = false; me.high = false; me.tower = false;
   me.x = n.x;

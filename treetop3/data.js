@@ -1356,7 +1356,8 @@ function nearZipLine(x, z) {
 // being eaten. They stretch right across the island: under the forest, the Desert, the Tundra,
 // the Volcano Lands and Lost Park. There are only four ways in, each hidden under a rusty hatch...
 const UNDER_Y = -40;          // how deep the tunnels are
-const TUNNEL_W = 3.2;         // how wide they are
+const TUNNEL_W = 4.6;         // how wide they are (wide enough for your raptors to follow you in!)
+const TUNNEL_H = 4.4;         // and how tall
 const UNDER_NODES = {
   // The four secret hatches (each has a little room at the bottom of its ladder)
   grove:   { x: GROVE.x + 4, z: GROVE.z + 5, r: 3, hatch: true, where: "under the giant mushrooms of Glowcap Grove" },

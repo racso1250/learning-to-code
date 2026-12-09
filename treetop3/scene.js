@@ -3961,7 +3961,7 @@ const reefFish = (function () {
 // Concrete tunnels with pipes along the walls and lamps in the ceiling, round rooms where they
 // meet, ladders up to the four secret hatches, and some special rooms.
 const under = (function () {
-  const Y = UNDER_Y, W = TUNNEL_W, H = 3.4;
+  const Y = UNDER_Y, W = TUNNEL_W, H = TUNNEL_H;
   const g = new THREE.Group();
   const concrete = paint(0x8a8880), floorPaint = paint(0x5a5a58), dark = paint(0x4a4a4c), stripe = paint(0xffc81a);
   const pipe = paint(0x6a8a6a), pipe2 = paint(0xa8603a);

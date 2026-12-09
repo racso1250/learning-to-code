@@ -506,6 +506,7 @@ function petNear(kind, thing, far) {
 
 function updateDinos(dt) {
   updateCarcasses();
+  trackUnder();
   for (const d of dinos) {
     d.moving = d.fight ? d.fightMove || 0 : 0;
     if (d.gone) {
@@ -869,9 +870,65 @@ const FETCH_WORDS = { stick: "a stick", stone: "a stone", vine: "a vine", berry:
 
 // Each raptor follows you about, a little to one side so they don't bump into each other.
 // When you are up in the treehouse, they wait at the bottom. When told to stay, they stay.
+// ----- Your raptors follow you down into the maintenance tunnels -----
+// The tunnels are just big enough for raptors. Your other pets don't fit, so they wait up top.
+// Down there, your raptors follow the path you walked (so they stay inside the tunnels).
+const underTrail = [];
+let wasUnder = false;
+function raptorPet(p) {
+  return RAPTOR_KINDS.some(function (k) { return petIs(p, k); });
+}
+function trackUnder() {
+  if (me.under && !wasUnder) {
+    underTrail.length = 0;
+    const raptors = dinos.filter(function (d) { return d.isPet && !state.locked && !state.stay && state.pets[d.pet] && raptorPet(state.pets[d.pet]) && gap(d, me) < 60; });
+    const others = dinos.filter(function (d) { return d.isPet && !state.locked && state.pets[d.pet] && !raptorPet(state.pets[d.pet]) && gap(d, me) < 40; });
+    for (const d of raptors) { d.followUnder = true; d.x = me.x; d.z = me.z; }
+    if (raptors.length) say(raptors.map(function (d) { return state.pets[d.pet].name; }).join(" and ") + (raptors.length > 1 ? " scramble" : " scrambles") + " down the ladder after you!" + (others.length ? " (Your bigger pets are too big for the tunnels, so they wait up top.)" : ""), 4);
+  }
+  if (!me.under && wasUnder) {
+    // Back up: your raptors pop out of the hatch beside you
+    for (const d of dinos) {
+      if (!d.followUnder) continue;
+      d.followUnder = false;
+      d.under = false;
+      d.x = me.x + (Math.random() - 0.5) * 3;
+      d.z = me.z + 1.5 + Math.random() * 2;
+      d.y = groundAt(d.x, d.z);
+    }
+  }
+  wasUnder = me.under;
+  if (!me.under) return;
+  const last = underTrail[underTrail.length - 1];
+  if (!last || Math.hypot(me.x - last.x, me.z - last.z) > 0.6) {
+    underTrail.push({ x: me.x, z: me.z });
+    if (underTrail.length > 80) underTrail.shift();
+  }
+}
+function followUnder(d, dt) {
+  d.under = true;
+  d.y = UNDER_Y;
+  // Each raptor keeps its own place in the line behind you
+  const place = dinos.filter(function (o) { return o.followUnder; }).indexOf(d);
+  const back = 4 + place * 4;
+  const spot = underTrail[Math.max(0, underTrail.length - 1 - back)] || { x: me.x, z: me.z };
+  const far = Math.hypot(spot.x - d.x, spot.z - d.z);
+  if (far > 15) { d.x = spot.x; d.z = spot.z; d.moving = 0; return; }      // (you took a ladder: it catches up)
+  if (far < 0.3) { d.moving = 0; return; }
+  const step = Math.min(far, (far > 4 ? 10 : 5) * dt);
+  d.x += (spot.x - d.x) / far * step;
+  d.z += (spot.z - d.z) / far * step;
+  d.yaw = Math.atan2(-(spot.x - d.x), -(spot.z - d.z));
+  d.moving = step / dt;
+}
 function updatePet(d, dt) {
   const p = state.pets[d.pet];
   d.hop = 0;
+  if (me.under) {
+    if (d.followUnder && !state.locked) return followUnder(d, dt);
+    d.moving = 0;              // (waiting up top for you to come back)
+    return;
+  }
   // (Your Titan Rex, darted asleep by the hunters, or carried off in their cage)
   if (p.kind === "titan" && p.away) { d.x = 99999; d.z = 99999; return; }
   if (p.kind === "titan" && state.raid && state.raid.asleep) { d.moving = 0; return; }
@@ -1255,9 +1312,10 @@ function poseDinos(t) {
     d.sign.visible = false;
     if (!m.group.visible) continue;
     const big = d.isPet ? 0.3 + 0.7 * state.pets[d.pet].grow : 1;
-    d.y += (groundAt(d.x, d.z) - d.y) * 0.3;
+    if (d.under) d.y = UNDER_Y;
+    else d.y += (groundAt(d.x, d.z) - d.y) * 0.3;
     m.group.scale.setScalar(big);
-    m.group.position.set(d.x, Math.max(d.y, -0.6) + (d.hop || 0), d.z);
+    m.group.position.set(d.x, (d.under ? d.y : Math.max(d.y, -0.6)) + (d.hop || 0), d.z);
     m.group.rotation.set(0, d.yaw, d.mood === "sleep" ? 1.2 : d.stun > 0 ? 0.25 : 0);       // (asleep: lying on its side)
     if (m.wings) {
       // A pet pterosaur flutters along over your head
