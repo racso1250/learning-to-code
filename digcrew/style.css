@@ -1,0 +1,163 @@
+:root {
+  --sand: #f6e7c8;
+  --sand2: #ecd6a8;
+  --brown: #5a3a22;
+  --dark: #2b1d14;
+  --accent: #e8743a;
+  --green: #4f9a4a;
+  --blue: #3f7fd0;
+  --card: #fffaf0;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: "Nunito", system-ui, sans-serif;
+  background: radial-gradient(circle at 20% 0%, #fbe2b4, #e9c68e 60%, #d9a866);
+  color: var(--dark);
+  min-height: 100vh;
+}
+
+button { font-family: inherit; cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: 0.45; }
+
+#top {
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 10px 18px;
+  background: var(--brown); color: var(--sand);
+  box-shadow: 0 3px 0 #3a2414;
+}
+#top h1 { font-family: "Lilita One", sans-serif; font-weight: 400; margin: 0; font-size: 28px; letter-spacing: 1px; flex: 1; }
+.home { color: var(--sand2); text-decoration: none; font-weight: 800; }
+#stats { display: flex; gap: 10px; }
+.pill { background: #3a2414; padding: 6px 14px; border-radius: 99px; font-weight: 800; }
+.pill.money { background: #2f6a2a; color: #e9ffd8; font-size: 18px; }
+
+#tabs { display: flex; gap: 6px; padding: 10px 18px 0; flex-wrap: wrap; }
+#tabs button {
+  border: none; padding: 10px 16px; border-radius: 12px 12px 0 0;
+  background: #c99a62; color: var(--dark); font-weight: 800; font-size: 15px;
+}
+#tabs button.active { background: var(--card); }
+#tabs button .dot { background: var(--accent); color: white; border-radius: 99px; padding: 0 7px; margin-left: 4px; font-size: 12px; }
+
+main { background: var(--card); margin: 0 18px 18px; padding: 16px; border-radius: 0 14px 14px 14px; min-height: 70vh; box-shadow: 0 6px 20px #0002; }
+
+/* ---------- Dig screen ---------- */
+.dig-top { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+#site-name { font-family: "Lilita One"; font-size: 24px; color: var(--brown); }
+#fossil-info { font-weight: 800; color: #7a5a3a; }
+.bars { display: flex; flex-direction: column; gap: 6px; min-width: 260px; }
+.bar-row { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 14px; }
+.bar-row span { width: 90px; }
+.bar { flex: 1; height: 14px; background: #0002; border-radius: 99px; overflow: hidden; }
+.bar > div { height: 100%; background: linear-gradient(90deg, #3fb0e0, #6fe0a0); width: 100%; transition: width 0.1s; }
+.bar.sun > div { background: linear-gradient(90deg, #f05a28, #ffd23a); }
+
+.dig-layout { display: flex; gap: 14px; align-items: flex-start; }
+.canvas-wrap { position: relative; flex: 1; min-width: 0; }
+#dig { width: 100%; height: auto; display: block; border-radius: 12px; border: 4px solid var(--brown); cursor: crosshair; touch-action: none; background: #222; }
+#toast {
+  position: absolute; left: 50%; top: 14px; transform: translateX(-50%);
+  background: #000c; color: white; padding: 8px 16px; border-radius: 99px; font-weight: 800;
+  pointer-events: none; opacity: 0; transition: opacity 0.3s; white-space: nowrap; max-width: 95%; overflow: hidden; text-overflow: ellipsis;
+}
+#toast.show { opacity: 1; }
+
+#tools { width: 230px; display: flex; flex-direction: column; gap: 6px; }
+#tools h3 { margin: 6px 0 2px; font-family: "Lilita One"; font-weight: 400; color: var(--brown); }
+.tool, .action {
+  text-align: left; border: 3px solid #d8b98a; background: #fff3dc; border-radius: 10px; padding: 7px 10px; font-weight: 800; font-size: 15px;
+}
+.tool small, .action small { display: block; font-weight: 600; font-size: 12px; color: #8a6a4a; }
+.tool b, .action b { background: var(--brown); color: white; border-radius: 6px; padding: 0 6px; margin-right: 4px; font-size: 12px; }
+.tool.active { border-color: var(--accent); background: #ffe1c4; }
+.action { background: #e2f0ff; border-color: #9cc0e8; }
+#crew-list { display: flex; flex-direction: column; gap: 3px; font-size: 14px; }
+.crew-row { display: flex; align-items: center; gap: 6px; }
+.crew-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; border: 2px solid #0003; }
+.small-buttons { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.small-buttons button { border: none; border-radius: 8px; padding: 7px; background: #e9d6b6; font-weight: 800; }
+
+/* ---------- Lab, shop, map, book ---------- */
+h2.section { font-family: "Lilita One"; font-weight: 400; color: var(--brown); margin: 6px 0 10px; font-size: 26px; }
+h3.section { font-family: "Lilita One"; font-weight: 400; color: var(--brown); margin: 16px 0 8px; font-size: 20px; }
+.muted { color: #8a6a4a; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+.fcard { background: white; border: 3px solid #e2c89a; border-radius: 14px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+.fcard.alive { border-color: #6fc06a; background: #f4fff0; }
+.fcard canvas { width: 100%; height: auto; background: #3b2418; border-radius: 10px; }
+.fcard.alive canvas { background: linear-gradient(#bfe6ff, #e8f7d0); }
+.fcard h4 { margin: 0; font-family: "Lilita One"; font-weight: 400; font-size: 19px; }
+.cond { height: 8px; background: #0001; border-radius: 9px; overflow: hidden; }
+.cond > div { height: 100%; }
+.fcard button, .buy {
+  border: none; border-radius: 9px; padding: 8px; font-weight: 800; font-size: 14px; color: white; background: var(--blue);
+}
+.fcard button.museum { background: #8a5a2a; }
+.fcard button.park { background: #2f9a4a; }
+.fcard button.revive { background: #8a3ad0; }
+.fcard button.keep { background: #d0603a; }
+.fcard button.fix { background: #3a8ac0; }
+.new-tag { background: #ffd23a; color: #5a3a00; border-radius: 6px; padding: 0 6px; font-size: 12px; margin-left: 4px; }
+
+.panel { background: #fff3dc; border: 3px solid #e2c89a; border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+.panel.machine { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.panel canvas { background: #2b2440; border-radius: 10px; }
+.print-row { display: flex; align-items: center; gap: 10px; margin: 6px 0; flex-wrap: wrap; }
+.print-row .info { flex: 1; min-width: 200px; }
+.progress { height: 12px; background: #0002; border-radius: 9px; overflow: hidden; margin-top: 6px; }
+.progress > div { height: 100%; background: linear-gradient(90deg, #8a3ad0, #3fb0e0); width: 0; }
+
+.shop-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
+.item { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 2px dashed #e2c89a; }
+.item .info { flex: 1; }
+.item .info b { display: block; }
+.item .info small { color: #8a6a4a; font-weight: 600; }
+.item .buy { white-space: nowrap; min-width: 92px; }
+.item .buy.owned { background: #6fa06a; }
+.stars { color: #e8a020; letter-spacing: 1px; }
+
+.site { display: flex; gap: 12px; align-items: stretch; background: white; border: 3px solid #e2c89a; border-radius: 14px; overflow: hidden; margin-bottom: 10px; }
+.site .swatch { width: 90px; flex: none; }
+.site .info { flex: 1; padding: 10px 0; }
+.site .info h4 { margin: 0; font-family: "Lilita One"; font-weight: 400; font-size: 21px; }
+.site .go { display: flex; align-items: center; padding-right: 12px; }
+.site.here { border-color: var(--accent); }
+
+.book-card { background: white; border: 3px solid #e2c89a; border-radius: 14px; padding: 8px; text-align: center; }
+.book-card canvas { width: 100%; height: auto; border-radius: 8px; background: #efe2c8; }
+.book-card h4 { margin: 4px 0 0; font-family: "Lilita One"; font-weight: 400; }
+.book-card p { margin: 2px 0; font-size: 13px; }
+
+/* ---------- Pop-ups ---------- */
+#modal, #title { position: fixed; inset: 0; background: #1a100acc; display: flex; align-items: center; justify-content: center; z-index: 10; padding: 16px; }
+#modal[hidden], #title[hidden] { display: none; }
+.modal-box, .title-box { background: var(--card); border-radius: 18px; padding: 18px; max-width: 540px; width: 100%; text-align: center; box-shadow: 0 10px 40px #0008; border: 5px solid var(--brown); }
+.modal-box canvas, .title-box canvas { width: 100%; height: auto; border-radius: 12px; background: #3b2418; }
+.modal-box h2, .title-box h2 { font-family: "Lilita One"; font-weight: 400; margin: 10px 0 4px; font-size: 28px; color: var(--brown); }
+#modal-buttons, .title-buttons { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+#modal-buttons button, .big { border: none; border-radius: 12px; padding: 12px 18px; font-weight: 800; font-size: 16px; background: var(--accent); color: white; }
+#modal-buttons button.second { background: #a08060; }
+.hint { font-size: 13px; color: #8a6a4a; }
+
+@media (max-width: 800px) {
+  .dig-layout { flex-direction: column; }
+  #tools { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  #tools h3, #crew-list, .small-buttons { grid-column: 1 / -1; }
+  main { margin: 0 8px 8px; padding: 10px; }
+  #top h1 { font-size: 20px; }
+  #tabs { padding: 8px 8px 0; }
+}
+
+.controls { font-size: 12px; color: #6a4a2a; background: #f3e3c0; border-radius: 8px; padding: 6px 8px; margin: 4px 0; line-height: 1.6; }
+.controls b { background: #fff8e8; border-radius: 4px; padding: 0 4px; }
+#book-fade { position: fixed; inset: 0; background: #fbf1da; z-index: 9; pointer-events: none; }
+#book-fade[hidden] { display: none; }
+/* The Fossil Book looks like an open book */
+#screen-book { background: linear-gradient(90deg, #f3e3c0 0, #fbf1da 6%, #fbf1da 48.5%, #e2cfa6 50%, #fbf1da 51.5%, #fbf1da 94%, #f3e3c0 100%);
+  border: 10px solid #7a4a22; border-radius: 14px; padding: 18px; margin: -16px; box-shadow: inset 0 0 30px #c8a8704d; }
+#screen-book .book-card { background: #fffaf0; }
+#close-book { float: right; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 800; background: #7a4a22; color: #fff3d0; }
+@media (max-width: 800px) { #screen-book { background: #fbf1da; } }

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dino Dig Crew</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
+    <link rel="stylesheet" href="style.css?v=2">
+  </head>
+  <body>
+    <header id="top">
+      <a class="home" href="../index.html">← Arcade</a>
+      <h1>🦴 Dino Dig Crew</h1>
+      <div id="stats">
+        <span id="money" class="pill money"></span>
+        <span id="day" class="pill"></span>
+      </div>
+    </header>
+
+    <nav id="tabs">
+      <button data-screen="dig" class="active">⛏️ Dig Site</button>
+      <button data-screen="lab">🧪 Lab</button>
+      <button data-screen="shop">🛒 Shop</button>
+      <button data-screen="map">🗺️ Map</button>
+      <button data-screen="book">📖 Fossil Book</button>
+    </nav>
+
+    <main>
+      <!-- ===== Digging ===== -->
+      <section id="screen-dig" class="screen">
+        <div class="dig-top">
+          <div>
+            <div id="site-name"></div>
+            <div id="fossil-info"></div>
+          </div>
+          <div class="bars">
+            <div class="bar-row"><span>⚡ Energy</span><div class="bar"><div id="energy-fill"></div></div></div>
+            <div class="bar-row"><span>☀️ Daylight</span><div class="bar sun"><div id="sun-fill"></div></div></div>
+          </div>
+        </div>
+        <div class="dig-layout">
+          <div class="canvas-wrap">
+            <canvas id="dig" width="920" height="560"></canvas>
+            <div id="toast"></div>
+          </div>
+          <aside id="tools">
+            <h3>Tools</h3>
+            <button class="tool active" data-tool="pick"><b>1</b> <span id="pick-name">Pickaxe</span><small>Fast, but can crack bones</small></button>
+            <button class="tool" data-tool="brush"><b>2</b> <span id="brush-name">Brush</span><small>Slow and safe</small></button>
+            <button class="tool" data-tool="dynamite"><b>3</b> Dynamite <span id="dyn-count"></span><small>Boom! Keep it away from bones</small></button>
+            <button class="action" id="radar-btn"><b>R</b> Ground Radar <span id="radar-count"></span></button>
+            <button class="action" id="chamber-btn" hidden><b>C</b> 📯 Call your raptors</button>
+            <p class="controls"><b>W A S D</b> walk · <b>Click &amp; hold</b> the ground to dig · <b>Right-drag</b> or <b>Q / E</b> turn the camera · <b>Scroll</b> zoom · <b>B</b> Fossil Book</p>
+            <h3>Crew</h3>
+            <div id="crew-list"></div>
+            <div class="small-buttons">
+              <button id="end-day">🌙 End the day</button>
+              <button id="give-up">🔄 Dig somewhere else here</button>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ===== The lab ===== -->
+      <section id="screen-lab" class="screen" hidden><div id="lab"></div></section>
+      <!-- ===== Shop ===== -->
+      <section id="screen-shop" class="screen" hidden><div id="shop"></div></section>
+      <!-- ===== Map ===== -->
+      <section id="screen-map" class="screen" hidden><div id="map"></div></section>
+      <!-- ===== Fossil book ===== -->
+      <section id="screen-book" class="screen" hidden><div id="book"></div></section>
+    </main>
+
+    <!-- Pop-up box for finds, sunsets and reviving -->
+    <div id="modal" hidden>
+      <div class="modal-box">
+        <canvas id="modal-canvas" width="480" height="260"></canvas>
+        <h2 id="modal-title"></h2>
+        <p id="modal-text"></p>
+        <div id="modal-buttons"></div>
+      </div>
+    </div>
+
+    <!-- Title screen -->
+    <div id="title">
+      <div class="title-box">
+        <canvas id="title-canvas" width="520" height="240"></canvas>
+        <h2>Dino Dig Crew</h2>
+        <p>Dig up dinosaurs with your team! Sell fossils to the museum, upgrade your crew and tools, then buy the Reviver and bring dinosaurs back to life for Dino Kingdom park.</p>
+        <div class="title-buttons">
+          <button id="continue-btn" class="big" hidden>▶ Keep digging</button>
+          <button id="new-btn" class="big">⛏️ New game</button>
+        </div>
+        <p class="hint">Walk with W A S D, and click and hold on the ground to dig. Use the brush near bones so they don't crack!</p>
+      </div>
+    </div>
+
+    <div id="book-fade" hidden></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="data.js?v=2"></script>
+    <script src="game.js?v=2"></script>
+    <script src="world3d.js?v=1"></script>
+  </body>
+</html>
