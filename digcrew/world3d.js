@@ -187,8 +187,8 @@ function buildBones(d) {
   const y = d.cy;
   const ghosted = new Set();
   const stampMin = (x, z, r, h) => forVerts(x, z, r, i => { HMIN[i] = Math.max(HMIN[i], h); });
-  const addPoint = (x, z, r, meshes) => {
-    points.push({ x, z, y, r, meshes, exposed: false, cracked: false });
+  const addPoint = (x, z, r, meshes, seg) => {
+    points.push({ x, z, y, r, meshes, seg, exposed: false, cracked: false });
     meshes.forEach(m => {
       if (ghosted.has(m)) return;
       ghosted.add(m);
@@ -209,7 +209,7 @@ function buildBones(d) {
         const B = V(ax + (bx - ax) * (j + 1) / n, az + (bz - az) * (j + 1) / n);
         const meshes = [tube(A, B, r, boneMat, boneGroup), part(G.sph, boneMat, r * 1.3, r * 1.3, r * 1.3, A.x, y, A.z, boneGroup)];
         if (i === pts.length - 1 && j === n - 1) meshes.push(part(G.sph, boneMat, r * 1.4, r * 1.4, r * 1.4, B.x, y, B.z, boneGroup));
-        addPoint((A.x + B.x) / 2, (A.z + B.z) / 2, r, meshes);
+        addPoint((A.x + B.x) / 2, (A.z + B.z) / 2, r, meshes, [A.x, A.z, B.x, B.z]);
       }
     }
   };
@@ -298,6 +298,65 @@ function worldSync() {
   const out = new Array(H.length);
   for (let i = 0; i < H.length; i++) out[i] = Math.round(H[i] * 100);
   d.h = out;
+}
+
+// ================= The Bone Map =================
+// A map of the pit seen from above: the whole skeleton, so you know where to dig.
+// Bones you've uncovered are solid, bones still buried are dotted.
+function drawBoneMap(cv) {
+  const c = cv.getContext("2d"), W = cv.width, Hh = cv.height;
+  // Zoom in on the skeleton
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  points.forEach(pt => {
+    x0 = Math.min(x0, pt.x); x1 = Math.max(x1, pt.x); z0 = Math.min(z0, pt.z); z1 = Math.max(z1, pt.z);
+  });
+  const pad = 1.5;
+  const k = Math.min(W / (x1 - x0 + pad * 2), Hh / (z1 - z0 + pad * 2));
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  const X = x => W / 2 + (x - cx) * k, Z = z => Hh / 2 + (z - cz) * k;
+  const edge = (x, z) => [Math.max(6, Math.min(W - 6, X(x))), Math.max(6, Math.min(Hh - 6, Z(z)))];
+  const st = site();
+  c.fillStyle = st.layers[2]; c.fillRect(0, 0, W, Hh);
+  // Holes you've dug, blurred together so they look like smooth patches
+  const hc = drawBoneMap.holes || (drawBoneMap.holes = document.createElement("canvas"));
+  hc.width = W; hc.height = Hh;
+  const hx = hc.getContext("2d");
+  hx.fillStyle = "#1a0e06";
+  for (let iz = 0; iz < NZ; iz += 2) for (let ix = 0; ix < NX; ix += 2) {
+    if (H[iz * NX + ix] < -0.1) { hx.beginPath(); hx.arc(X(-PIT_W / 2 + ix * RES), Z(-PIT_D / 2 + iz * RES), k * RES * 1.6, 0, 7); hx.fill(); }
+  }
+  c.save(); c.filter = "blur(4px)"; c.globalAlpha = 0.45; c.drawImage(hc, 0, 0); c.restore();
+  c.strokeStyle = "#ff8a3a"; c.lineWidth = 1.5;
+  c.strokeRect(X(-PIT_W / 2), Z(-PIT_D / 2), PIT_W * k, PIT_D * k);
+  c.lineCap = "round";
+  [false, true].forEach(found => {
+    points.forEach(pt => {
+      if (pt.exposed !== found) return;
+      c.strokeStyle = c.fillStyle = found ? (pt.cracked ? "#c8b080" : "#fff4d8") : "rgba(255,244,216,0.55)";
+      c.setLineDash(found ? [] : [3, 3]);
+      if (pt.seg) {
+        c.lineWidth = Math.max(2, pt.r * 2.2 * k);
+        c.beginPath(); c.moveTo(X(pt.seg[0]), Z(pt.seg[1])); c.lineTo(X(pt.seg[2]), Z(pt.seg[3])); c.stroke();
+      } else {
+        c.lineWidth = 1.5;
+        c.beginPath(); c.arc(X(pt.x), Z(pt.z), Math.max(2.5, 0.32 * k), 0, 7);
+        found ? c.fill() : c.stroke();
+      }
+    });
+  });
+  c.setLineDash([]);
+  // Your crew and you
+  crew.forEach(w => {
+    const [px, pz] = edge(w.x, w.z);
+    c.fillStyle = w.kind === "raptor" ? "#ff9a7a" : "#8ad0ff";
+    c.beginPath(); c.arc(px, pz, 3.5, 0, 7); c.fill();
+  });
+  const [mx, mz] = edge(me.x, me.z);
+  c.fillStyle = "#ffd23a"; c.strokeStyle = "#2b1d14"; c.lineWidth = 2;
+  c.beginPath(); c.arc(mx, mz, 5, 0, 7); c.fill(); c.stroke();
+  // Which way you're looking
+  c.strokeStyle = "#ffd23a";
+  c.beginPath(); c.moveTo(mx, mz); c.lineTo(mx - Math.sin(camYaw) * 12, mz - Math.cos(camYaw) * 12); c.stroke();
 }
 
 // ================= Scenery =================

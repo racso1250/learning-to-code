@@ -161,3 +161,17 @@ h3.section { font-family: "Lilita One"; font-weight: 400; color: var(--brown); m
 #screen-book .book-card { background: #fffaf0; }
 #close-book { float: right; border: none; border-radius: 10px; padding: 9px 14px; font-weight: 800; background: #7a4a22; color: #fff3d0; }
 @media (max-width: 800px) { #screen-book { background: #fbf1da; } }
+
+/* The Bone Map in the corner of the dig site */
+#bone-map { position: absolute; top: 10px; right: 10px; width: 250px; background: #2b1d14e6; color: #fff3d8; border-radius: 12px; padding: 8px; cursor: pointer; box-shadow: 0 4px 14px #0006; }
+#bone-map[hidden] { display: none; }
+#bone-map .bm-head { display: flex; align-items: center; gap: 8px; }
+#bone-map .bm-head canvas { width: 72px; height: auto; background: linear-gradient(#bfe6ff, #e8f7d0); border-radius: 6px; }
+#bone-map .bm-head small { display: block; color: #e8c890; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; }
+#bone-map .bm-head b { font-family: "Lilita One"; font-weight: 400; font-size: 17px; }
+#bm { width: 100%; height: auto; border-radius: 6px; margin-top: 6px; display: block; }
+#bone-map p { margin: 4px 0 0; font-size: 11px; color: #e8d8b8; }
+#bone-map .me-dot { color: #ffd23a; }
+#bone-map.small { width: auto; }
+#bone-map.small #bm, #bone-map.small p { display: none; }
+@media (max-width: 800px) { #bone-map { width: 170px; } }

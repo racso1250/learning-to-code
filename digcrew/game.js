@@ -331,7 +331,22 @@ function updateHud() {
   $("site-name").textContent = site().name;
   const sp = SPECIES[d.sp];
   const info = digInfo();
-  const guess = info.found / info.total >= 0.5 ? "Looks like a " + sp.name + "!" : "Mystery fossil";
+  const known = info.found / info.total >= 0.5;
+  const guess = known ? "Looks like a " + sp.name + "!" : "Mystery fossil";
+  // Once you know what it is, the Bone Map shows you the whole skeleton
+  const bm = $("bone-map");
+  if (known && !d.done) {
+    if (bm.hidden || bm.dataset.sp !== d.sp + d.ox) {
+      bm.hidden = false;
+      bm.dataset.sp = d.sp + d.ox;
+      $("bm-name").textContent = sp.name;
+      const pc = $("bm-pic").getContext("2d");
+      pc.clearRect(0, 0, 120, 64);
+      drawCreature(pc, sp, 2, 2, 116, 60, "alive");
+      if (!d.mapShown) { d.mapShown = true; toast("It's a " + sp.name + "! Check the Bone Map to see where the rest of it is."); }
+    }
+    if (!bm.classList.contains("small")) drawBoneMap($("bm"));
+  } else bm.hidden = true;
   $("fossil-info").textContent = guess + " · Bones uncovered: " + info.found + "/" + info.total + " · Condition " + info.cond + "%";
   $("energy-fill").style.width = (100 * state.energy / energyMax()) + "%";
   $("sun-fill").style.width = (100 * state.daylight / dayLen()) + "%";
@@ -897,3 +912,4 @@ $("new-btn").onclick = () => { getAudio(); start(freshState()); };
 drawTitle();
 requestAnimationFrame(frame);
 
+$("bone-map").addEventListener("click", () => $("bone-map").classList.toggle("small"));
