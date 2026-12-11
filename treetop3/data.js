@@ -96,6 +96,9 @@ function mainlandPlace(x, z) {
 const TRUCK_DEPOT = { x: 118, z: 156, r: 13, name: "Truck Depot" };
 // The kinds of dinosaur the trucks take to the mainland (the friendly ones)
 const TAKEABLE = ["brach", "tri", "steg", "anky", "para", "edmonto", "galli", "pachy", "compy", "proto", "ovi"];
+// The crashed jet at the edge of Sunny Meadow. Fix it, and you can fly it! (It has a dart launcher too.)
+const JET_WRECK = { x: -175, z: 40, r: 12, name: "Jet Crash Site" };
+const JET_NEEDS = { scrap: 10, wire: 5, rope: 2 };
 // How far a spot is from the middle of Grand Isle
 function isleGap(x, z) {
   return Math.hypot(x - GRAND_ISLE.x, z - GRAND_ISLE.z);
@@ -655,7 +658,7 @@ function grandIslePlace(x, z) {
 }
 // Trees are cleared away round Owen's Camp and the bunker
 function campCleared(tree) {
-  return gap(tree, OWEN_CAMP) < OWEN_CAMP.r + 3 || gap(tree, BUNKER) < BUNKER.r + 5 || gap(tree, TRUCK_DEPOT) < TRUCK_DEPOT.r + 3 || onMainStreet(tree.x, tree.z) || RAPTOR_PENS.some(function (pen) { return Math.abs(Math.hypot(tree.x - pen.x, tree.z - pen.z) - pen.r) < tree.r + 2; });
+  return gap(tree, OWEN_CAMP) < OWEN_CAMP.r + 3 || gap(tree, BUNKER) < BUNKER.r + 5 || gap(tree, TRUCK_DEPOT) < TRUCK_DEPOT.r + 3 || gap(tree, JET_WRECK) < JET_WRECK.r + 3 || onMainStreet(tree.x, tree.z) || RAPTOR_PENS.some(function (pen) { return Math.abs(Math.hypot(tree.x - pen.x, tree.z - pen.z) - pen.r) < tree.r + 2; });
 }
 
 // The name of the place you are standing in
@@ -666,6 +669,7 @@ function placeAt(x, z) {
   if (Math.hypot(x, z) > 330 && Math.abs(turnGap(Math.atan2(z, x), REDWOOD_ARM.a)) < 0.3) return REDWOOD_ARM.name;
   if (gap({ x: x, z: z }, TRUCK_DEPOT) < TRUCK_DEPOT.r) return TRUCK_DEPOT.name;
   if (onMainStreet(x, z)) return MAIN_ST.name;
+  if (gap({ x: x, z: z }, JET_WRECK) < JET_WRECK.r) return JET_WRECK.name;
   for (const pen of RAPTOR_PENS) if (Math.hypot(x - pen.x, z - pen.z) < pen.r + 3) return SPECIES[pen.kind].name + " Paddock";
   const here = { x: x, z: z };
   if (gap(here, OWEN_CAMP) < OWEN_CAMP.r + 2) return OWEN_CAMP.name;

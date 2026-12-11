@@ -374,6 +374,7 @@ function moveMe(dt) {
   me.yaw += ((keys.ArrowLeft ? 1 : 0) - (keys.ArrowRight ? 1 : 0)) * 2 * dt;
   me.pitch = clamp(me.pitch + ((keys.ArrowUp ? 1 : 0) - (keys.ArrowDown ? 1 : 0)) * 1.2 * dt, -1.3, 1.3);
   if (!me.fly && state.wings) state.jetFuel = Math.min(wingsSecs(), (state.jetFuel || 0) + dt * 0.5);     // (Jet wings refuel on the ground)
+  if (me.jet && window.flyJet) return flyJet(dt);
   if (me.fly) return flyMe(dt);
   if (me.driving) return driveJeep(dt);
   if (me.boat) return driveBoat(dt);
@@ -3101,6 +3102,10 @@ function findNear() {
     offer(0, 1, "Call your spear back", recallSpear);
     return best;
   }
+  if (me.jet) {
+    offer(0, 1, "Land and climb out of the jet", leaveJet);
+    return best;
+  }
   if (me.driving) {
     offer(0, 1, "Get out of the jeep", getOutOfJeep);
     return best;
@@ -3348,6 +3353,7 @@ function findNear() {
   if (window.owenOffers) owenOffers(offer);
   if (window.trucksOffers) trucksOffers(offer);
   if (window.mainStreetOffers) mainStreetOffers(offer);   // (Lost Park Main Street, and the Metal Dome: see mainstreet.js)
+  if (window.jetOffers) jetOffers(offer);                 // (the crashed jet: see jet.js)
   // The secret hatches into the tunnels (you have to be standing right on one to notice it!)
   if (!me.up) {
     for (const id in UNDER_NODES) {
@@ -4539,6 +4545,7 @@ function tick(dt) {
   if (window.updateHybrid) updateHybrid(dt);
   if (window.updateQuetz) { updateQuetz(dt); drawQuetz(); }
   if (window.updatePens) updatePens();
+  if (window.updateJet) updateJet(dt);
 
   // Finding the new places
   if (wall - (tick.placeAt || 0) > 0.5) {
@@ -4850,6 +4857,7 @@ function drawMap() {
   // Your monkey friends: little brown dots
   for (const m of monkeys) if (monkeyFriend(m)) dot(m, "#c8843a", 3);
   if (window.owenMapDots) owenMapDots(dot);
+  if (state.jet) { dot(state.jet.fixed ? state.jet : JET_WRECK, "#000", 5); dot(state.jet.fixed ? state.jet : JET_WRECK, "#4a9aff", 3); }      // (the jet)
   // You: a white dot, with a line showing which way you are facing
   dot(me, "#000", 5);
   dot(me, "#fff", 3);
@@ -5134,12 +5142,13 @@ function load() {
 function begin(saved) {
   me.zip = null;
   resetLocusts();
-  setTimeout(function () { if (window.resetOwen) resetOwen(); if (window.trucksBegin) trucksBegin(); if (window.hybridBegin) hybridBegin(); }, 0);          // (once the saved game has loaded)
+  setTimeout(function () { if (window.resetOwen) resetOwen(); if (window.trucksBegin) trucksBegin(); if (window.hybridBegin) hybridBegin(); if (window.jetBegin) jetBegin(); }, 0);          // (once the saved game has loaded)
   for (const r of raiders) scene.remove(r.model.group);
   raiders.length = 0;
   if (raidHeli) { scene.remove(raidHeli); raidHeli = null; }
   if (raidCage) { scene.remove(raidCage); raidCage = null; }
   me.under = false;
+  me.jet = false;
   me.boat = false;
   me.gyro = false;
   me.gondola = null;
@@ -5297,6 +5306,8 @@ window.addEventListener("keydown", function (e) {
   }
   if (mode !== "play") return;
   if (e.code === "KeyE" && near) near.act();
+  else if (me.jet && e.code === "KeyZ" && window.jetFire) jetFire();          // (the jet's dart launcher)
+  else if (me.jet && e.code !== "KeyP" && e.code !== "KeyN") return;          // (in the jet, the other keys fly it)
   else if (e.code === "Space" && (me.fly || me.swimming)) return;          // (Space makes you go up when you're flying or swimming)
   else if (e.code === "Space" || e.code === "KeyJ") jab();
   else if (e.code === "KeyV") toggleJets();

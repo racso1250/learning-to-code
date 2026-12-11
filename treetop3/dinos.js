@@ -565,7 +565,7 @@ function updateDinos(dt) {
     }
     const high = me.fly ? me.flyH - groundAt(me.x, me.z) : 0;
     // (Skyclaws can glide up and catch you in the air, unless you fly REALLY high)
-    const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && (high < 3 || (d.kind === "skyclaw" && high < 16));
+    const reach = !me.up && !me.out && !me.under && !me.boat && !me.gyro && !me.gondola && !me.jet && (high < 3 || (d.kind === "skyclaw" && high < 16));
     if (d.kind === "skyclaw") glide(d, dt, reach && d.mood === "chase" ? high : 0);
     if (d.kind === "thorn" && (d.mood !== "chase" || !reach) && (d.leap || d.hop)) { d.leap = null; d.hop = 0; }     // (gave up the chase: down from the tree)      // can it get at you at all? (not up a tree, or high in the air)
     // Sleepy time: at night most dinosaurs lie down and go to sleep (raptors, Troodons and Nanuqsaurus
