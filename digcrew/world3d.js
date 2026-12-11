@@ -273,10 +273,23 @@ function digInfo() {
   return { found, total: points.length, cond: Math.max(0, Math.round(100 * (1 - cracked / points.length))) };
 }
 
+// The lowest you can dig at a spot (bones rest on it)
+function minAt(x, z) {
+  const fx = (x + PIT_W / 2) / RES, fz = (z + PIT_D / 2) / RES;
+  const ix = Math.max(0, Math.min(NX - 2, Math.floor(fx))), iz = Math.max(0, Math.min(NZ - 2, Math.floor(fz)));
+  const i = iz * NX + ix;
+  return Math.max(HMIN[i], HMIN[i + 1], HMIN[i + NX], HMIN[i + NX + 1]);
+}
+// A bone counts as found once you can clearly see it, or once the dirt round it can't go any lower
+function uncovered(pt) {
+  const h = heightAt(pt.x, pt.z);
+  return h <= pt.y + pt.r * 0.6 || h <= minAt(pt.x, pt.z) + 0.05;
+}
+
 function checkExposure() {
   let changed = false;
   points.forEach(pt => {
-    if (!pt.exposed && heightAt(pt.x, pt.z) <= pt.y + pt.r * 0.25) { pt.exposed = true; changed = true; }
+    if (!pt.exposed && uncovered(pt)) { pt.exposed = true; changed = true; }
   });
   if (changed) checkDone();
 }
@@ -1011,7 +1024,7 @@ function worldEnter() {
   for (let i = 0; i < H.length; i++) refreshVertex(i);
   terrainDirty = true;
   flushTerrain();
-  points.forEach(pt => { pt.exposed = heightAt(pt.x, pt.z) <= pt.y + pt.r * 0.25; });
+  points.forEach(pt => { pt.exposed = uncovered(pt); });
   crew.forEach(w => { w.target = null; });
   worldReady = true;
 }
