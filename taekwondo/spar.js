@@ -16,14 +16,15 @@ function sparIsFull(how) {
   return how === "grading" ? grading.g.to >= 11 : save.belt >= 11;
 }
 
-function startSpar(how, onDone) {
+function startSpar(how, onDone, opts) {
+  opts = opts || {};
   mode = "spar";
   panel(null);
   $("prompt").hidden = true;
   const full = sparIsFull(how);
   const o = getOpp();
   o.root.visible = true;
-  setBelt(o, Math.min(BELTS.length - 1, save.belt + (Math.random() < 0.5 ? 0 : 1)));
+  setBelt(o, opts.belt != null ? opts.belt : Math.min(BELTS.length - 1, save.belt + (Math.random() < 0.5 ? 0 : 1)));
   setGear(me, full ? "full" : "light", 0x2f62c8);
   setGear(o, full ? "full" : "light", 0xd02a2a);
   placePerson(me, -1.3, SPAR_Z, Math.PI / 2); setPoseNow(me, POSES.attention);
@@ -33,11 +34,11 @@ function startSpar(how, onDone) {
   camTo(0, 1.55, 5.4, 0, 0.95, 0.6);
   const lv = save.belt;
   spar = {
-    how, full, onDone, t: 0, len: 45, phase: "intro",
+    how, full, onDone, t: 0, len: opts.len || 45, phase: "intro", oppName: opts.name || "Opponent",
     me: { f: me, x: -1.3, pts: 0, sta: 100, busy: 0, block: 0, dodge: 0, side: "R", dir: 1 },
     op: { f: o, x: 1.3, pts: 0, sta: 100, busy: 0, block: 0, dodge: 0, side: "R", dir: -1, think: 1.5, pending: null },
     hits: [],
-    skill: Math.min(1, lv / 27),
+    skill: opts.skill != null ? opts.skill : Math.min(1, lv / 27),
   };
   drawSparBoard();
   $("spar").hidden = false;
@@ -58,7 +59,7 @@ function drawSparBoard() {
   const s = spar;
   let h = '<div class="side blue"><b>You</b><span>' + s.me.pts + "</span></div>";
   h += '<div class="clock">' + Math.max(0, Math.ceil(s.len - s.t)) + "<small>" + (s.full ? "Full contact" : "Non-contact") + "</small></div>";
-  h += '<div class="side red"><span>' + s.op.pts + "</span><b>Opponent</b></div>";
+  h += '<div class="side red"><span>' + s.op.pts + "</span><b>" + s.oppName + "</b></div>";
   if (s.full) {
     h += '<div class="stam blue"><div style="width:' + Math.max(0, s.me.sta) + '%"></div></div><div class="stam red"><div style="width:' + Math.max(0, s.op.sta) + '%"></div></div>';
   }
@@ -124,7 +125,7 @@ function resolveHit(ev) {
   const pts = ev.kind === "kick" ? 2 : 1;
   att.pts += pts;
   def.alert = 1.8;
-  const who = mine ? save.name : "Opponent";
+  const who = mine ? save.name : spar.oppName;
   if (spar.full) {
     def.sta -= ev.kind === "kick" ? 22 : 12;
     def.x -= 0.3 * def.dir;
@@ -221,7 +222,7 @@ function endSpar() {
   wait = { t: 1.3, fn: () => {
     goToPose(me, POSES.bow, 0.3); goToPose(s.op.f, POSES.bow, 0.3);
     setPoseNow(teacher, mkPose(res.win ? "side" : "punchHigh", res.win ? "punchHigh" : "side", "stand", "stand"));
-    say(res.win ? "Winner: " + save.name + "! 🔵" : res.mine === res.theirs ? "It's a draw!" : "Winner: Opponent 🔴", "Referee");
+    say(res.win ? "Winner: " + save.name + "! 🔵" : res.mine === res.theirs ? "It's a draw!" : "Winner: " + s.oppName + " 🔴", "Referee");
     wait = { t: 1.6, fn: () => finishSpar(res) };
   } };
 }
@@ -233,7 +234,7 @@ function finishSpar(res) {
   setGear(me, null); setGear(opp, null);
   opp.root.visible = false;
   setPoseNow(teacher, POSES.ready);
-  if (s.how === "grading") { s.onDone(res); return; }
+  if (s.how !== "practice") { s.onDone(res); return; }
   goHub();
   sfx[res.win ? "clap" : "bad"]();
   panel("<h2>Sparring: " + res.mine + " – " + res.theirs + "</h2><p>" + (res.win ? "You won! Great timing." : res.mine === res.theirs ? "A draw! Close match." : "Your opponent won this time.") +

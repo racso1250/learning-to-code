@@ -164,7 +164,9 @@ const UA = 0.29, FA = 0.27, TH = 0.44, SH = 0.44;
 
 function makePerson(o) {
   const f = { root: new THREE.Group() };
-  const white = mat(0xf6f6f2, { roughness: 0.9 }), skin = mat(o.skin || 0xe8b890), hair = mat(o.hair || 0x2b1d14), dark = mat(0x1a1008);
+  const white = mat(0xf6f6f2, { roughness: 0.9 });
+  f.whiteMat = white;
+  const skin = mat(o.skin || 0xe8b890), hair = mat(o.hair || 0x2b1d14), dark = mat(0x1a1008);
   f.body = new THREE.Group(); f.root.add(f.body);
   f.hips = new THREE.Group(); f.body.add(f.hips);
   part(G.sph, white, 0.18, 0.12, 0.13, 0, 0, 0, f.hips);
@@ -226,8 +228,13 @@ function setBelt(f, i) {
   while (g.children.length) g.remove(g.children[0]);
   const b = BELTS[i];
   const m = mat(b.color, { roughness: 0.8 });
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.026, 12, 40), m);
-  ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.72, 1); ring.castShadow = true; g.add(ring);
+  const ringOf = (mm, tube, y) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, tube, 12, 40), mm);
+    ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.72, 1); ring.position.y = y; ring.castShadow = true; g.add(ring);
+  };
+  const halfM = b.half ? mat(b.half, { roughness: 0.8 }) : null;
+  if (halfM) { ringOf(halfM, 0.017, 0.012); ringOf(m, 0.017, -0.012); }
+  else ringOf(m, 0.026, 0);
   if (b.stripe) {
     const s = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), mat(0xf4f4ee));
     s.rotation.x = Math.PI / 2; s.scale.set(1.08, 0.78, 1); g.add(s);
@@ -235,13 +242,14 @@ function setBelt(f, i) {
   part(G.sph, m, 0.045, 0.035, 0.03, 0, 0, 0.15, g);
   [[0.045, -0.15], [-0.045, 0.15]].forEach(([x, rz], k) => {
     const tail = new THREE.Group(); tail.position.set(x, -0.01, 0.155); tail.rotation.z = rz; g.add(tail);
-    part(G.box, m, 0.045, 0.24, 0.014, 0, -0.12, 0, tail);
+    if (halfM) { part(G.box, halfM, 0.0225, 0.24, 0.014, -0.0112, -0.12, 0, tail); part(G.box, m, 0.0225, 0.24, 0.014, 0.0112, -0.12, 0, tail); }
+    else part(G.box, m, 0.045, 0.24, 0.014, 0, -0.12, 0, tail);
     if (b.tip) part(G.box, mat(b.tip), 0.047, b.tips === 2 ? 0.03 : 0.06, 0.016, 0, -0.21, 0, tail);
     if (b.tips === 2) part(G.box, mat(b.tip), 0.047, 0.03, 0.016, 0, -0.165, 0, tail);
     if (b.stripe) part(G.box, mat(0xf4f4ee), 0.014, 0.24, 0.016, 0, -0.12, 0, tail);
     if (b.bars && k === 0) for (let n = 0; n < b.bars; n++) part(G.box, mat(0xe0b040, { metalness: 0.6, roughness: 0.3 }), 0.049, 0.008, 0.018, 0, -0.225 + n * 0.017, 0, tail);
   });
-  f.trim.visible = !!b.dan;
+  f.trim.visible = !!b.dan && f.uniform !== "master";
   f.belt = i;
 }
 
@@ -655,3 +663,76 @@ function makeAlert() {
   return s;
 }
 const alertSprite = makeAlert();
+
+// ================= Special uniforms =================
+const UNIFORMS = [
+  { id: "standard", name: "Standard Dobok", minBelt: 0, desc: "The classic white dobok." },
+  { id: "team", name: "Team Dobok", minBelt: 7, desc: "White with a red collar and blue racing stripes. Red belts and higher!" },
+  { id: "master", name: "Black Belt Dobok", minBelt: 10, desc: "All black with gold trim. Black belts only!" },
+];
+function setUniform(f, id) {
+  (f.uniParts || []).forEach(m => m.parent && m.parent.remove(m));
+  f.uniParts = [];
+  const add = m => { f.uniParts.push(m); return m; };
+  f.uniform = id;
+  f.whiteMat.color.set(id === "master" ? 0x1c1c22 : 0xf6f6f2);
+  f.trim.visible = id !== "master" && !!BELTS[f.belt].dan;
+  const collar = (m, w) => [1, -1].forEach(s => { const c = add(part(G.box, m, w, 0.22, 0.02, 0.05 * s, 0.4, 0.14, f.torso)); c.rotation.z = 0.42 * s; });
+  if (id === "team") {
+    const red = mat(0xd02a2a), blue = mat(0x2f62c8);
+    add(part(G.cyl, red, 0.216, 0.05, 0.152, 0, 0.5, 0, f.torso));
+    collar(red, 0.04);
+    [["upR", -1], ["upL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, UA, 0.03, 0.056 * s, -UA / 2, 0, f[k])));
+    [["foreR", -1], ["foreL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, 0.17, 0.03, 0.053 * s, -0.085, 0, f[k])));
+    [["thR", -1], ["thL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, TH, 0.04, 0.079 * s, -TH / 2, 0, f[k])));
+    [["shR", -1], ["shL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, SH - 0.06, 0.04, 0.073 * s, -(SH - 0.06) / 2, 0, f[k])));
+  }
+  if (id === "master") {
+    const gold = mat(0xe0b040, { metalness: 0.6, roughness: 0.35 });
+    add(part(G.cyl, gold, 0.21, 0.03, 0.15, 0, -0.09, 0, f.torso));
+    collar(gold, 0.03);
+    ["foreR", "foreL"].forEach(k => add(part(G.cyl, gold, 0.057, 0.025, 0.057, 0, -0.165, 0, f[k])));
+    ["shR", "shL"].forEach(k => add(part(G.cyl, gold, 0.077, 0.025, 0.077, 0, -(SH - 0.06), 0, f[k])));
+  }
+}
+
+// ================= Badges on the dobok =================
+// back: a big round badge on the back. heart: "red" or "black" (black belts only), over your heart.
+const badgeTex = {};
+function makeBadgeTex(kind) {
+  if (badgeTex[kind]) return badgeTex[kind];
+  badgeTex[kind] = canvasTex(256, 256, (x, w, h) => {
+    const c = w / 2;
+    const bg = kind === "back" ? "#1e2a44" : kind === "red" ? "#c0282a" : "#111114";
+    const ring = kind === "red" ? "#ffffff" : "#e0b040";
+    x.fillStyle = ring; x.beginPath(); x.arc(c, c, 126, 0, 7); x.fill();
+    x.fillStyle = bg; x.beginPath(); x.arc(c, c, 114, 0, 7); x.fill();
+    if (kind === "back") {
+      // A kicking figure
+      x.strokeStyle = "#ffffff"; x.lineCap = "round"; x.lineWidth = 14;
+      x.beginPath(); x.moveTo(108, 150); x.lineTo(96, 196); x.moveTo(108, 150); x.lineTo(186, 118);
+      x.moveTo(108, 150); x.lineTo(120, 100); x.moveTo(116, 112); x.lineTo(84, 136); x.moveTo(116, 112); x.lineTo(150, 100); x.stroke();
+      x.fillStyle = "#ffffff"; x.beginPath(); x.arc(124, 80, 15, 0, 7); x.fill();
+      x.fillStyle = "#e0b040"; x.font = "bold 26px Montserrat, sans-serif"; x.textAlign = "center";
+      x.fillText("TAEKWONDO", c, 232 - 8);
+      x.fillText("★", c, 48);
+    } else {
+      x.fillStyle = kind === "red" ? "#ffffff" : "#e0b040";
+      x.font = "bold 58px 'Noto Sans KR', sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
+      x.fillText("태권도", c, c - 8);
+      x.font = "bold 20px Montserrat, sans-serif"; x.fillText(kind === "red" ? "SPIRIT" : "BLACK BELT", c, c + 48);
+    }
+  });
+  return badgeTex[kind];
+}
+function setBadges(f, back, heart) {
+  (f.badgeParts || []).forEach(m => m.parent && m.parent.remove(m));
+  f.badgeParts = [];
+  const add = (kind, size, x, y, z, ry) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(size, 32), new THREE.MeshStandardMaterial({ map: makeBadgeTex(kind), roughness: 0.8 }));
+    m.position.set(x, y, z); m.rotation.y = ry;
+    f.torso.add(m); f.badgeParts.push(m);
+  };
+  if (back) add("back", 0.13, 0, 0.28, -0.143, Math.PI);
+  if (heart === "red" || heart === "black") add(heart, 0.05, 0.1, 0.36, 0.124, 0.45);
+}

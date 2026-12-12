@@ -18,7 +18,10 @@ const BELTS = [
   { name: "Double Black Tip", grade: "1st Kup", color: "#d02a2a", tip: "#151515", tips: 2 },
 ];
 for (let d = 1; d <= 9; d++) {
-  BELTS.push({ name: KOREAN_NUM[d] + " Dan Bo", grade: "Provisional " + ORD[d] + " Dan", color: "#151515", stripe: true, bars: d - 1, dan: d, prov: true });
+  // Cho Dan Bo is half red and half black. The other provisional dans are black with a red stripe at the end.
+  BELTS.push(d === 1
+    ? { name: "Cho Dan Bo", grade: "Provisional 1st Dan", color: "#151515", half: "#d02a2a", bars: 0, dan: 1, prov: true }
+    : { name: KOREAN_NUM[d] + " Dan Bo", grade: "Provisional " + ORD[d] + " Dan", color: "#151515", tip: "#d02a2a", bars: d - 1, dan: d, prov: true });
   BELTS.push({ name: ORD[d] + " Degree Black Belt", grade: ORD[d] + " Dan", color: "#151515", bars: d, dan: d });
 }
 function danTitle(d) {

@@ -52,7 +52,8 @@ function beltChip(i) {
   const tip = b.tip ? '<i style="background:' + b.tip + '"></i>' + (b.tips === 2 ? '<i class="second" style="background:' + b.tip + '"></i>' : "") : "";
   const stripe = b.stripe ? '<u></u>' : "";
   const bars = b.bars ? '<em>' + "|".repeat(b.bars) + "</em>" : "";
-  return '<span class="chip" style="background:' + b.color + '">' + stripe + tip + bars + "</span>";
+  const bg = b.half ? "linear-gradient(" + b.half + " 50%, " + b.color + " 50%)" : b.color;
+  return '<span class="chip" style="background:' + bg + '">' + stripe + tip + bars + "</span>";
 }
 function updateBeltCard() {
   const b = BELTS[save.belt];
@@ -82,6 +83,7 @@ function goHub() {
   mode = "hub";
   run = null; grading = null; learnT = null; breakT = null; wait = null;
   stepS = null; sd = null; quiz = null;
+  if (typeof endTourney === "function") endTourney();
   setWeapon(me, null); setWeapon(teacher, null);
   if (typeof spar !== "undefined") { spar = null; $("spar").hidden = true; if (opp) { opp.root.visible = false; setGear(opp, null); } setGear(me, null); alertSprite.visible = false; }
   showExaminers(false); clearBits();
@@ -95,7 +97,7 @@ function goHub() {
   let h = '<h2>' + BELTS[save.belt].name + ' <small>' + BELTS[save.belt].grade + "</small></h2>";
   if (!g) {
     h += '<p class="big">🏆 You are a <b>9th Dan Grand Master</b>! There are no more belts. Keep practising your patterns!</p>';
-    h += '<button data-go="old">🔁 Practise patterns</button><button data-go="more">🎯 More training</button><button data-go="journey">🌈 My belt journey</button>';
+    h += '<button data-go="old">🔁 Practise patterns</button><button data-go="more">🎯 More training</button><button data-go="tourneys">🏆 Tournaments</button><button data-go="uniforms">👕 Uniforms</button><button data-go="journey">🌈 My belt journey</button>';
     panel(h);
     say("Congratulations, Grand Master. You have walked the whole path of Taekwondo.", "Sabum-nim");
     return;
@@ -120,6 +122,7 @@ function goHub() {
   h += '<button class="grade" data-go="grading"' + (ready ? "" : " disabled") + ">🏅 Take your grading</button>";
   if (!ready) h += '<p class="muted">' + (needWeapon ? "Gradings after 2nd Dan need a weapon form: learn one in More training → Weapons. " : "") + (learnedAll(g) ? "" : "Learn all the new moves. ") + (patternsReady(g) ? "" : g.review ? "Practise any 3 patterns (60% or more)." : "Practise your pattern until you score 60% or more.") + "</p>";
   h += '<button data-go="more">🎯 More training <small>sparring · self-defence · weapons · theory</small></button>';
+  h += '<div class="row"><button data-go="tourneys">🏆 Tournaments</button><button data-go="uniforms">👕 Uniforms</button></div>';
   h += '<div class="row"><button data-go="old">🔁 Old patterns</button><button data-go="journey">🌈 Belt journey</button></div>';
   h += '<p class="muted small">Free training: press J K L U I to do any move you know.</p>';
   panel(h);
@@ -142,6 +145,9 @@ $("panel").addEventListener("click", e => {
   if (go === "grading") startGrading();
   if (go === "spar") startSpar("practice");
   if (go === "more") showMore();
+  if (go === "tourneys") showTourneys();
+  if (go === "uniforms") showUniforms();
+  if (go === "breaking") showBreakPractice();
   if (go === "stepspar") startStepSpar("practice", null, b.dataset.n != null ? +b.dataset.n : null);
   if (go === "selfdef") startSelfDef("practice");
   if (go === "weapons") showWeapons();
@@ -292,19 +298,19 @@ function startPattern(name, how, onDone) {
   mode = "pattern";
   panel(null);
   const p = PATTERNS.find(p => p.name === name);
-  const who = how === "watch" ? teacher : me;
+  const who = how === "watch" ? teacher : how === "rival" ? getOpp() : me;
   const other = who === me ? teacher : me;
-  run = { p, moves: movesOf(p), how, who, i: -1, timer: 0, win: windowFor(), turnDone: false, results: [], phase: "intro", onDone };
+  run = { p, moves: how === "rival" ? movesOf(p).slice(0, 8) : movesOf(p), how, auto: how === "watch" || how === "rival", who, i: -1, timer: 0, win: windowFor(), turnDone: false, results: [], phase: "intro", onDone };
   placePerson(who, 0, 2, Math.PI); setPoseNow(who, POSES.attention);
   setWeapon(me, null); setWeapon(teacher, null);
   if (p.weapon) setWeapon(who, p.weapon);
-  if (how !== "grading") { placePerson(other, -5.2, -3.5, Math.PI / 4); setPoseNow(other, POSES.ready); }
+  if (how === "practice" || how === "watch") { placePerson(other, -5.2, -3.5, Math.PI / 4); setPoseNow(other, POSES.ready); }
   followCam(true);
-  say((how === "watch" ? "Watch me do <b>" : "<b>") + p.name + "</b>. " + (how === "watch" ? "" : "Charyot! (Attention)"), how === "grading" ? examinerName() : "Sabum-nim");
+  say((how === "watch" ? "Watch me do <b>" : "<b>") + p.name + "</b>. " + (how === "watch" ? "" : "Charyot! (Attention)"), speakerFor(how));
   $("prompt").hidden = true;
   wait = { t: 1.2, fn: () => {
     goToPose(who, POSES.ready, 0.4);
-    say("Junbi! (Ready) … Sijak! (Begin)", how === "grading" ? examinerName() : "Sabum-nim");
+    say("Junbi! (Ready) … Sijak! (Begin)", speakerFor(how));
     sfx.gong();
     wait = { t: 1.0, fn: () => nextMove() };
   } };
@@ -317,6 +323,8 @@ function followCam(snap) {
   camTo(p.x + 3.0, 2.7, p.z + 4.2, p.x * 0.8, 0.55, p.z * 0.8 - 0.4, snap);
 }
 
+function speakerFor(how) { return how === "grading" ? examinerName() : how === "tourney" || how === "rival" ? "Referee" : "Sabum-nim"; }
+
 function windowFor() { return Math.max(1.7, 3.2 - save.belt * 0.06); }
 
 function nextMove() {
@@ -326,12 +334,12 @@ function nextMove() {
   if (run.i >= run.moves.length) {
     run.phase = "kihap";
     showMovePrompt();
-    if (run.how === "watch") wait = { t: 0.6, fn: () => kihap() };
+    if (run.auto) wait = { t: 0.6, fn: () => kihap() };
     return;
   }
   run.phase = "move";
   showMovePrompt();
-  if (run.how === "watch") wait = { t: 0.5, fn: () => { run.turnDone = true; performMove(true, 1); } };
+  if (run.auto) wait = { t: run.how === "rival" ? 0.25 : 0.5, fn: () => { run.turnDone = true; performMove(true, 1); } };
 }
 
 const TURN_TXT = { 1: "⬅ Turn left", "-1": "➡ Turn right", 2: "⬇ Turn round" };
@@ -347,7 +355,7 @@ function showMovePrompt() {
     return;
   }
   const m = run.moves[run.i], t = TECHS[m.tech], kd = KINDS[t.kind];
-  const hints = run.how !== "grading";
+  const hints = run.how !== "grading" && run.how !== "tourney";
   let h = '<div class="count">' + run.p.name + " · Move " + n + " of " + run.moves.length + " · <b>" + count + "</b></div>";
   if (m.turn) h += '<div class="turn' + (run.turnDone ? " done" : "") + '">' + TURN_TXT[m.turn] + (hints ? ' <kbd>' + ({ 1: "←", "-1": "→", 2: "↓" })[m.turn] + "</kbd>" : "") + "</div>";
   else if (m.step === -1) h += '<div class="turn info">Step back</div>';
@@ -358,7 +366,7 @@ function showMovePrompt() {
 }
 
 function patternInput(kind, turnKey) {
-  if (!run || run.how === "watch" || run.phase === "intro" || run.phase === "done") return;
+  if (!run || run.auto || run.phase === "intro" || run.phase === "done") return;
   if (run.phase === "kihap") { if (turnKey === "SPACE") kihap(); return; }
   if (run.phase !== "move" || run.busy) return;
   const m = run.moves[run.i];
@@ -382,7 +390,7 @@ function performMove(auto, quality) {
   const m = run.moves[run.i];
   const f = run.who;
   run.busy = true;
-  if (!auto || run.how === "watch") run.results.push(quality);
+  if (!auto || run.auto) run.results.push(quality);
   const yaw = f.yaw + (m.turn === 1 ? Math.PI / 2 : m.turn === -1 ? -Math.PI / 2 : m.turn === 2 ? Math.PI : 0);
   const dist = m.step === 1 ? 0.75 : m.step === -1 ? -0.75 : m.turn ? 0.3 : 0;
   let x = f.root.position.x + Math.sin(yaw) * dist, z = f.root.position.z + Math.cos(yaw) * dist;
@@ -390,11 +398,11 @@ function performMove(auto, quality) {
   playFrames(f, techFrames(m.tech, m.side), { x, z, yaw });
   if (TECHS[m.tech].spin) f.weaponSpin = 0.7;
   if (TECHS[m.tech].kind === "I") sfx.kick(); else sfx.whoosh();
-  if (run.how !== "watch") {
+  if (!run.auto) {
     const label = quality === 1 ? "Perfect!" : quality >= 0.75 ? "Good" : quality > 0 ? "OK" : auto ? "Too slow" : "Oops";
     flashResult(label, quality);
   }
-  wait = { t: run.how === "watch" ? 1.0 : 0.75, fn: () => { run.busy = false; nextMove(); } };
+  wait = { t: run.how === "rival" ? 0.55 : run.auto ? 1.0 : 0.75, fn: () => { run.busy = false; nextMove(); } };
 }
 
 function flashResult(label, q) {
@@ -408,9 +416,9 @@ function kihap() {
   if (run.phase !== "kihap") return;
   run.phase = "done";
   sfx.kihap();
-  if (run.how !== "watch") run.results.push(run.timer < 2 ? 1 : 0.5);
+  if (!run.auto) run.results.push(run.timer < 2 ? 1 : 0.5);
   sparks(run.who.root.position.x, 1.6, run.who.root.position.z, 0xffffff, 12);
-  say("KIHAP! … Baro! (Return)", run.how === "grading" ? examinerName() : "Sabum-nim");
+  say("KIHAP! … Baro! (Return)", speakerFor(run.how));
   $("prompt").hidden = true;
   wait = { t: 0.8, fn: () => {
     goToPose(run.who, POSES.ready, 0.5);
@@ -421,7 +429,7 @@ function kihap() {
 function finishPattern() {
   const score = run.results.length ? Math.round(100 * run.results.reduce((a, b) => a + b, 0) / run.results.length) : 0;
   const r = run;
-  if (r.how === "grading") { r.onDone(score); return; }
+  if (r.how === "grading" || r.how === "tourney" || r.how === "rival") { r.onDone(score); return; }
   setWeapon(me, null); setWeapon(teacher, null);
   if (r.how === "watch") { goHub(); showPatternMenu(r.p.name); say("Now you try!", "Sabum-nim"); return; }
   const old = save.practiced[r.p.name] || 0;
@@ -713,6 +721,66 @@ function showCertificate() {
   } };
 }
 
+// ================= Badges =================
+// Back badge: after your first grading. Red heart badge: win a tournament medal. Black heart badge: black belts.
+const BADGES = [
+  { id: "back", name: "Back badge", where: "on the back of your dobok", has: () => save.belt >= 1, how: "Pass your first grading" },
+  { id: "red", name: "Red heart badge", where: "over your heart", has: () => !!(save.medals && (save.medals.gold + save.medals.silver + save.medals.bronze) > 0), how: "Win a medal at a tournament" },
+  { id: "black", name: "Black heart badge", where: "over your heart", has: () => save.belt >= 10, how: "Black belts only (Cho Dan Bo and higher)" },
+];
+function wearBadges() {
+  const w = save.badges || {};
+  const back = w.back && BADGES[0].has();
+  let heart = w.heart;
+  if (heart === "black" && !BADGES[2].has()) heart = null;
+  if (heart === "red" && !BADGES[1].has()) heart = null;
+  setBadges(me, back, heart);
+}
+
+// ================= Uniforms =================
+
+function showUniforms() {
+  let h = "<h2>👕 Uniforms</h2><p>Choose what to wear in the dojang, at gradings and at tournaments.</p>";
+  UNIFORMS.forEach(u => {
+    const open = save.belt >= u.minBelt;
+    const on = (me.uniform || "standard") === u.id;
+    h += '<button data-uni="' + u.id + '"' + (open ? "" : " disabled") + ">" + (on ? "✅ " : "") + u.name + "<small>" + (open ? u.desc : "🔒 From " + BELTS[u.minBelt].name) + "</small></button>";
+  });
+  h += "<h3>Badges</h3>";
+  const w = save.badges || {};
+  BADGES.forEach(b => {
+    const got = b.has();
+    const on = b.id === "back" ? !!w.back : w.heart === b.id;
+    h += '<button data-badge="' + b.id + '"' + (got ? "" : " disabled") + ">" + (on ? "✅ " : "") + b.name + "<small>" + (got ? "Goes " + b.where : "🔒 " + b.how) + "</small></button>";
+  });
+  h += '<button class="back" data-go="hub">← Back</button>';
+  panel(h);
+  camTo(1.6, 1.5, 3.4, 0, 1.0, 1.2);
+}
+$("panel").addEventListener("click", e => {
+  const bd = e.target.closest("[data-badge]");
+  if (bd && !bd.disabled) {
+    save.badges = save.badges || {};
+    const id = bd.dataset.badge;
+    if (id === "back") save.badges.back = !save.badges.back;
+    else save.badges.heart = save.badges.heart === id ? null : id;
+    store(); wearBadges(); sfx.good();
+    // Turn round so you can see the back badge
+    if (id === "back" && save.badges.back) { goToPose(me, mkPose("ready", "ready", "stand", "stand", { yaw: Math.PI }), 0.5); wait = { t: 1.6, fn: () => goToPose(me, POSES.ready, 0.5) }; }
+    showUniforms();
+    return;
+  }
+  const b = e.target.closest("[data-uni]");
+  if (!b || b.disabled) return;
+  save.uniform = b.dataset.uni; store();
+  setUniform(me, save.uniform);
+  sparks(me.root.position.x, 1.2, me.root.position.z, 0xffd23a, 20);
+  sfx.good();
+  goToPose(me, POSES.cheer, 0.3);
+  wait = { t: 0.9, fn: () => goToPose(me, POSES.ready, 0.3) };
+  showUniforms();
+});
+
 // ================= Controls =================
 
 const KEYMAP = { KeyJ: "J", KeyK: "K", KeyL: "L", KeyU: "U", KeyI: "I" };
@@ -733,6 +801,8 @@ function input(kind, turnKey) {
   if (mode === "grading") gradingInput(kind, turnKey);
   if (mode === "spar") sparInput(kind, turnKey);
   if (mode === "step" && kind) stepInput(kind);
+  if (mode === "tbreak" && turnKey === "SPACE") powerHit();
+  if (mode === "pbreak" && turnKey === "SPACE") practiceHit();
 }
 
 document.addEventListener("keydown", e => {
@@ -764,7 +834,7 @@ function tick(dt) {
     if (wait.t <= 0) { const fn = wait.fn; wait = null; fn(); }
   }
   // Timers for moves
-  if (run && (run.phase === "move" || run.phase === "kihap") && !run.busy && run.how !== "watch") {
+  if (run && (run.phase === "move" || run.phase === "kihap") && !run.busy && !run.auto) {
     run.timer += dt;
     const lim = run.phase === "kihap" ? 3 : run.win;
     const fill = $("timer-fill");
@@ -793,10 +863,12 @@ function tick(dt) {
   }
   if (mode === "pattern" && run) followCam(false);
   if (spar) updateSpar(dt);
+  else if (!$("spar").hidden) $("spar").hidden = true;
   if (stepS) updateStep(dt);
   updateWeapons(dt);
   if (opp) updatePerson(opp, dt);
   updatePerson(grandMaster, dt);
+  updateCrowd(dt);
   // Idle breathing so people look alive
   const tt = performance.now() / 1000;
   if (!teacher.anim && mode !== "pattern") teacher.torso.position.y = Math.sin(tt * 2) * 0.004;
@@ -810,6 +882,9 @@ function start(s) {
   $("title").hidden = true;
   $("hud").hidden = false;
   setBelt(me, save.belt);
+  const u = UNIFORMS.find(u => u.id === save.uniform);
+  setUniform(me, u && save.belt >= u.minBelt ? u.id : "standard");
+  wearBadges();
   resize();
   goHub();
 }

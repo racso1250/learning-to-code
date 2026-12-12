@@ -150,3 +150,17 @@ table.score td { padding: 6px 4px; border-bottom: 1px solid #dde3ee; }
 #panel .gm b { color: #e0b860; }
 #cert .sign { margin: 10px auto 4px; width: 60%; border-top: 2px solid #1e2a44; padding-top: 4px; font-size: 12px; color: #5a6680; }
 #cert .sign span { display: block; font-family: Georgia, serif; font-style: italic; font-size: 18px; color: #1e2a44; }
+
+/* Tournaments */
+#panel .cabinet { background: #1e2a44; color: #fff; border-radius: 10px; padding: 8px; text-align: center; font-weight: 900; font-size: 16px; margin-bottom: 6px; }
+#panel .bracket { display: flex; flex-direction: column; gap: 5px; margin: 8px 0; }
+#panel .match { display: flex; align-items: center; gap: 6px; background: #e6ebf5; border-radius: 10px; padding: 6px 8px; font-size: 13px; }
+#panel .match span { flex: 1; font-weight: 700; }
+#panel .match span:last-child { text-align: right; }
+#panel .match small { display: block; font-weight: 500; font-size: 10px; color: #6a7590; }
+#panel .match b { color: #c0383a; font-size: 11px; }
+#panel .match.mine { background: #ffd23a; }
+#panel tr.mine td { font-weight: 900; color: #c0383a; }
+#panel input { width: 100%; padding: 9px 12px; border-radius: 10px; border: 2px solid #c8d0e0; font-size: 15px; font-family: inherit; margin: 6px 0; }
+
+#panel button.sel { background: #1e2a44; color: #fff; }

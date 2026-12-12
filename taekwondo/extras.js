@@ -404,6 +404,7 @@ function showMore() {
   });
   h += '<button data-go="selfdef"' + (save.belt >= 1 ? "" : " disabled") + '>🛡️ Self-defence (Hosinsul)' + (save.belt >= 1 ? "" : " <small>from Yellow Tip</small>") + "</button>";
   h += '<button data-go="weapons"' + (save.belt >= 13 ? "" : " disabled") + '>⚔️ Weapons' + (save.belt >= 13 ? "" : " <small>from 2nd Dan</small>") + "</button>";
+  h += '<button data-go="breaking">🪵 Board breaking</button>';
   h += '<button data-go="theory">📚 Theory Book</button><button data-go="quiz">❓ Theory quiz</button>';
   h += '<button class="back" data-go="hub">← Back</button>';
   panel(h);
