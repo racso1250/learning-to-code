@@ -162,20 +162,50 @@ const rackBelts = [];
 const DOWN = new THREE.Vector3(0, -1, 0);
 const UA = 0.29, FA = 0.27, TH = 0.44, SH = 0.44;
 
+// Soft woven fabric for the dobok
+const fabricTex = canvasTex(128, 128, (x, w, h) => {
+  x.fillStyle = "#ffffff"; x.fillRect(0, 0, w, h);
+  for (let i = 0; i < 900; i++) { x.fillStyle = "rgba(120,120,110," + (Math.random() * 0.06) + ")"; x.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+  for (let i = 0; i < 6; i++) {
+    const gx = Math.random() * w, g = x.createLinearGradient(gx - 8, 0, gx + 8, 0);
+    g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.5, "rgba(90,90,80,0.08)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = g; x.fillRect(gx - 8, 0, 16, h);
+  }
+});
+fabricTex.wrapS = fabricTex.wrapT = THREE.RepeatWrapping;
+// Shapes for the dobok: sleeves and trousers get wider at the ends, the jacket flares at the bottom
+const CLOTH = {
+  jacket: new THREE.CylinderGeometry(0.2, 0.208, 0.44, 28),
+  skirt: new THREE.CylinderGeometry(0.209, 0.232, 0.17, 28),
+  trim: new THREE.CylinderGeometry(0.233, 0.234, 0.03, 28),
+  sleeveUp: new THREE.CylinderGeometry(0.058, 0.064, UA, 18),
+  sleeveLow: new THREE.CylinderGeometry(0.062, 0.074, 0.2, 18),
+  pantUp: new THREE.CylinderGeometry(0.086, 0.08, TH, 18),
+  pantLow: new THREE.CylinderGeometry(0.078, 0.094, SH - 0.04, 18),
+};
+
 function makePerson(o) {
   const f = { root: new THREE.Group() };
-  const white = mat(0xf6f6f2, { roughness: 0.9 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xf6f6f2, roughness: 0.92, map: fabricTex });
   f.whiteMat = white;
   const skin = mat(o.skin || 0xe8b890), hair = mat(o.hair || 0x2b1d14), dark = mat(0x1a1008);
   f.body = new THREE.Group(); f.root.add(f.body);
   f.hips = new THREE.Group(); f.body.add(f.hips);
   part(G.sph, white, 0.18, 0.12, 0.13, 0, 0, 0, f.hips);
   f.torso = new THREE.Group(); f.hips.add(f.torso);
-  part(G.cyl, white, 0.2, 0.46, 0.14, 0, 0.26, 0, f.torso);
+  part(CLOTH.jacket, white, 1, 1, 0.7, 0, 0.27, 0, f.torso);
   part(G.sph, white, 0.23, 0.1, 0.15, 0, 0.47, 0, f.torso);
-  part(G.cyl, white, 0.205, 0.16, 0.145, 0, -0.02, 0, f.torso);
   part(G.sph, skin, 0.05, 0.09, 0.03, 0, 0.47, 0.12, f.torso);   // the V-neck of the jacket
-  f.trim = part(G.cyl, dark, 0.208, 0.03, 0.148, 0, -0.09, 0, f.torso);
+  // Crossed-over lapels make the V
+  f.lapelMat = new THREE.MeshStandardMaterial({ color: 0xe4e4dc, roughness: 0.9, map: fabricTex });
+  [[1, -0.34], [-1, 0.34]].forEach(([sx, rz]) => {
+    const l = part(G.box, f.lapelMat, 0.04, 0.3, 0.012, 0.045 * sx, 0.37, 0.137, f.torso);
+    l.rotation.z = rz; l.rotation.x = -0.12;
+  });
+  // The bottom of the jacket swings and flares (it hangs from just under the belt)
+  f.skirt = new THREE.Group(); f.skirt.position.y = 0.025; f.torso.add(f.skirt);
+  f.skirtMesh = part(CLOTH.skirt, white, 1, 1, 0.72, 0, -0.085, 0, f.skirt);
+  f.trim = part(CLOTH.trim, dark, 1, 1, 0.72, 0, -0.16, 0, f.skirt);
   f.trim.visible = !!o.trim;
   part(G.cyl, skin, 0.055, 0.1, 0.055, 0, 0.56, 0, f.torso);
   f.head = new THREE.Group(); f.head.position.y = 0.68; f.torso.add(f.head);
@@ -193,25 +223,28 @@ function makePerson(o) {
   [["L", 1], ["R", -1]].forEach(([s, sx]) => {
     const up = new THREE.Group(); up.position.set(0.22 * sx, 0.45, 0); f.torso.add(up);
     part(G.sph, white, 0.065, 0.065, 0.065, 0, 0, 0, up);
-    part(G.cyl, white, 0.058, UA, 0.058, 0, -UA / 2, 0, up);
+    const sUp = part(CLOTH.sleeveUp, white, 1, 1, 1, 0, -UA / 2, 0, up);
     const fore = new THREE.Group(); fore.position.y = -UA; up.add(fore);
     part(G.sph, white, 0.056, 0.056, 0.056, 0, 0, 0, fore);
-    part(G.cyl, white, 0.054, 0.17, 0.054, 0, -0.085, 0, fore);
+    const sLow = part(CLOTH.sleeveLow, white, 1, 1, 1, 0, -0.1, 0, fore);
     part(G.cyl, skin, 0.036, 0.11, 0.036, 0, -0.2, 0, fore);
     part(G.sph, skin, 0.048, 0.052, 0.045, 0, -FA, 0, fore);
+    part(G.cyl, skin, 0.034, 0.06, 0.034, 0, -0.21, 0, fore);
     f["up" + s] = up; f["fore" + s] = fore;
+    f["sleeves" + s] = [sUp, sLow];
   });
   // Legs
   [["L", 1], ["R", -1]].forEach(([s, sx]) => {
     const th = new THREE.Group(); th.position.set(0.095 * sx, 0, 0); f.hips.add(th);
     part(G.sph, white, 0.085, 0.085, 0.085, 0, 0, 0, th);
-    part(G.cyl, white, 0.08, TH, 0.08, 0, -TH / 2, 0, th);
+    const pUp = part(CLOTH.pantUp, white, 1, 1, 1, 0, -TH / 2, 0, th);
     const sh = new THREE.Group(); sh.position.y = -TH; th.add(sh);
     part(G.sph, white, 0.075, 0.075, 0.075, 0, 0, 0, sh);
-    part(G.cyl, white, 0.074, SH - 0.06, 0.074, 0, -(SH - 0.06) / 2, 0, sh);
+    const pLow = part(CLOTH.pantLow, white, 1, 1, 1, 0, -(SH - 0.04) / 2, 0, sh);
     part(G.cyl, skin, 0.042, 0.08, 0.042, 0, -SH + 0.04, 0, sh);
     part(G.sph, skin, 0.045, 0.035, 0.11, 0, -SH - 0.01, 0.05, sh);
     f["th" + s] = th; f["sh" + s] = sh;
+    f["pants" + s] = [pUp, pLow];
   });
   f.pose = clonePose(POSES.attention);
   f.anim = null;
@@ -227,27 +260,35 @@ function setBelt(f, i) {
   const g = f.beltGroup;
   while (g.children.length) g.remove(g.children[0]);
   const b = BELTS[i];
-  const m = mat(b.color, { roughness: 0.8 });
-  const ringOf = (mm, tube, y) => {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.2, tube, 12, 40), mm);
-    ring.rotation.x = Math.PI / 2; ring.scale.set(1, 0.72, 1); ring.position.y = y; ring.castShadow = true; g.add(ring);
+  const cloth = c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, side: THREE.DoubleSide });
+  const m = cloth(b.color);
+  const halfM = b.half ? cloth(b.half) : null;
+  // A flat band, wrapped round twice
+  const band = (mm, h, y, r) => {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 44, 1, true), mm);
+    ring.scale.set(1, 1, 0.72); ring.position.y = y; ring.castShadow = true; g.add(ring);
   };
-  const halfM = b.half ? mat(b.half, { roughness: 0.8 }) : null;
-  if (halfM) { ringOf(halfM, 0.017, 0.012); ringOf(m, 0.017, -0.012); }
-  else ringOf(m, 0.026, 0);
-  if (b.stripe) {
-    const s = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.012, 8, 40), mat(0xf4f4ee));
-    s.rotation.x = Math.PI / 2; s.scale.set(1.08, 0.78, 1); g.add(s);
-  }
-  part(G.sph, m, 0.045, 0.035, 0.03, 0, 0, 0.15, g);
-  [[0.045, -0.15], [-0.045, 0.15]].forEach(([x, rz], k) => {
-    const tail = new THREE.Group(); tail.position.set(x, -0.01, 0.155); tail.rotation.z = rz; g.add(tail);
-    if (halfM) { part(G.box, halfM, 0.0225, 0.24, 0.014, -0.0112, -0.12, 0, tail); part(G.box, m, 0.0225, 0.24, 0.014, 0.0112, -0.12, 0, tail); }
-    else part(G.box, m, 0.045, 0.24, 0.014, 0, -0.12, 0, tail);
-    if (b.tip) part(G.box, mat(b.tip), 0.047, b.tips === 2 ? 0.03 : 0.06, 0.016, 0, -0.21, 0, tail);
-    if (b.tips === 2) part(G.box, mat(b.tip), 0.047, 0.03, 0.016, 0, -0.165, 0, tail);
-    if (b.stripe) part(G.box, mat(0xf4f4ee), 0.014, 0.24, 0.016, 0, -0.12, 0, tail);
-    if (b.bars && k === 0) for (let n = 0; n < b.bars; n++) part(G.box, mat(0xe0b040, { metalness: 0.6, roughness: 0.3 }), 0.049, 0.008, 0.018, 0, -0.225 + n * 0.017, 0, tail);
+  [0.223, 0.228].forEach((r, k) => {
+    if (halfM) { band(halfM, 0.023, 0.0115 - k * 0.003, r); band(m, 0.023, -0.0115 - k * 0.003, r); }
+    else band(m, 0.046, -k * 0.003, r);
+  });
+  // The knot
+  part(G.sph, m, 0.052, 0.034, 0.026, 0, 0.004, 0.17, g);
+  part(G.box, m, 0.075, 0.024, 0.02, 0, -0.012, 0.172, g);
+  // Two tails, each in two parts so they bend and flow
+  f.tails = [];
+  [[0.024, -0.2], [-0.024, 0.2]].forEach(([x, rz], k) => {
+    const t1 = new THREE.Group(); t1.position.set(x, -0.02, 0.177); t1.rotation.z = rz; g.add(t1);
+    const t2 = new THREE.Group(); t2.position.y = -0.12; t1.add(t2);
+    const strip = (parent, len) => {
+      if (halfM) { part(G.box, halfM, 0.022, len, 0.012, -0.011, -len / 2, 0, parent); part(G.box, m, 0.022, len, 0.012, 0.011, -len / 2, 0, parent); }
+      else part(G.box, m, 0.044, len, 0.012, 0, -len / 2, 0, parent);
+    };
+    strip(t1, 0.125); strip(t2, 0.12);
+    if (b.tip) part(G.box, cloth(b.tip), 0.046, b.tips === 2 ? 0.026 : 0.05, 0.014, 0, -0.092, 0, t2);
+    if (b.tips === 2) part(G.box, cloth(b.tip), 0.046, 0.026, 0.014, 0, -0.052, 0, t2);
+    if (b.bars && k === 0) for (let n = 0; n < b.bars; n++) part(G.box, mat(0xe0b040, { metalness: 0.5, roughness: 0.35, emissive: 0x3a2a00 }), 0.047, 0.007, 0.016, 0, -0.112 + n * 0.0115, 0, t2);
+    f.tails.push({ t1, t2, rz, a1: { x: 0, z: 0, vx: 0, vz: 0 }, a2: { x: 0, z: 0, vx: 0, vz: 0 } });
   });
   f.trim.visible = !!b.dan && f.uniform !== "master";
   f.belt = i;
@@ -441,6 +482,70 @@ function applyPose(f, p) {
   f.body.rotation.y = p.yaw;
 }
 
+// ================= Moving cloth =================
+// The belt tails and jacket swing when you move, and sleeves and trousers "snap" at the end of a fast move.
+const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler();
+function spring(a, tx, tz, k, c, dt) {
+  a.vx += (k * (tx - a.x) - c * a.vx) * dt; a.vz += (k * (tz - a.z) - c * a.vz) * dt;
+  a.x += a.vx * dt; a.z += a.vz * dt;
+  a.x = Math.max(-1.6, Math.min(1.6, a.x)); a.z = Math.max(-1.6, Math.min(1.6, a.z));
+}
+function clothPhys(f, dt) {
+  if (!f.tails || !f.root.visible || dt <= 0) return;
+  dt = Math.min(dt, 0.04);
+  const P = f.phys || (f.phys = { prev: null, vel: new THREE.Vector3(), acc: new THREE.Vector3(), yaw: 0, spin: 0, skirt: { x: 0, z: 0, vx: 0, vz: 0 }, fl: 0, ends: {}, snap: {} });
+  const pos = f.beltGroup.getWorldPosition(new THREE.Vector3());
+  f.beltGroup.getWorldQuaternion(_q);
+  _e.setFromQuaternion(_q, "YXZ");
+  if (!P.prev || pos.distanceTo(P.prev) > 0.5) { P.prev = pos.clone(); P.vel.set(0, 0, 0); P.acc.set(0, 0, 0); P.yaw = _e.y; return; }
+  const vel = pos.clone().sub(P.prev).divideScalar(dt);
+  P.acc.lerp(vel.clone().sub(P.vel).divideScalar(dt), 0.35);
+  P.vel.lerp(vel, 0.5);
+  P.prev.copy(pos);
+  let dy = _e.y - P.yaw; if (dy > Math.PI) dy -= Math.PI * 2; if (dy < -Math.PI) dy += Math.PI * 2;
+  P.spin += (dy / dt - P.spin) * 0.3; P.yaw = _e.y;
+  // Everything in the belt's own direction
+  const qi = _q.clone().invert();
+  const aL = P.acc.clone().applyQuaternion(qi), vL = P.vel.clone().applyQuaternion(qi);
+  const down = _v.set(0, -1, 0).applyQuaternion(qi);
+  const gx = Math.atan2(-down.z, -down.y), gz = Math.atan2(down.x, -down.y);
+  const cl = (v, m) => Math.max(-m, Math.min(m, v));
+  const ix = cl(aL.z * 0.05 + vL.z * 0.25 + Math.abs(P.spin) * 0.12, 1.3), iz = cl(-aL.x * 0.05 - vL.x * 0.25 - P.spin * 0.3, 1.3);
+  f.tails.forEach(t => {
+    spring(t.a1, gx + ix, gz + iz - t.rz * 0.6, 70, 6, dt);
+    spring(t.a2, cl(ix * 0.7 + (gx - t.a1.x) * 0.8, 1.2), cl(iz * 0.7 + (gz - t.a1.z) * 0.8, 1.2), 55, 4.5, dt);
+    t.t1.rotation.x = t.a1.x; t.t1.rotation.z = t.rz + t.a1.z;
+    t.t2.rotation.x = t.a2.x; t.t2.rotation.z = t.a2.z;
+  });
+  // Jacket hem: tilts and flares out when spinning or moving fast
+  const sk = P.skirt;
+  spring(sk, cl(aL.z * 0.004 + vL.z * 0.03, 0.3), cl(-aL.x * 0.004 - vL.x * 0.03, 0.3), 140, 12, dt);
+  f.skirt.rotation.x = sk.x; f.skirt.rotation.z = sk.z;
+  const flare = Math.min(0.16, Math.abs(P.spin) * 0.03 + vel.length() * 0.04);
+  P.fl += (flare - P.fl) * Math.min(1, dt * 10);
+  f.skirtMesh.scale.set(1 + P.fl, 1 - P.fl * 0.3, 0.72 * (1 + P.fl));
+  // Sleeve and trouser snaps
+  const now = performance.now() / 1000;
+  [["R", f.foreR, -FA, "sleevesR"], ["L", f.foreL, -FA, "sleevesL"], ["FR", f.shR, -SH, "pantsR"], ["FL", f.shL, -SH, "pantsL"]].forEach(([k, grp, y, parts]) => {
+    grp.updateWorldMatrix(true, false);
+    const p = grp.localToWorld(new THREE.Vector3(0, y, 0));
+    const e = P.ends[k];
+    if (e) {
+      const sp = p.distanceTo(e.p) / dt;
+      if (e.peak > 1.3 && sp < e.peak * 0.35 && !(P.snap[k] > 0.1)) {
+        e.peak = 0;
+        P.snap[k] = 0.3;
+        if (f === me && typeof playNoise === "function") playNoise(0, 0.035, 6500, 3500, 0.06);
+      }
+      e.sp = sp; e.peak = Math.max((e.peak || 0) * Math.pow(0.02, dt), sp); e.p.copy(p);
+    } else P.ends[k] = { p, sp: 0, peak: 0 };
+    const amt = Math.max(0, P.snap[k] || 0);
+    P.snap[k] = amt - dt;
+    const w = amt > 0 ? Math.sin(now * 55) * amt * 0.45 : 0;
+    (f[parts] || []).forEach((m, n) => m.scale.set(1 + w * (n ? 1 : 0.5), 1 - Math.abs(w) * 0.15, 1 - w * (n ? 1 : 0.5)));
+  });
+}
+
 // Play a list of keyframes, and optionally slide and turn the whole person
 function playFrames(f, frames, move) {
   f.anim = { frames, i: 0, t: 0, from: clonePose(f.pose), move: move || null, total: frames.reduce((a, b) => a + b.d, 0), elapsed: 0 };
@@ -449,6 +554,7 @@ function playFrames(f, frames, move) {
   }
 }
 function updatePerson(f, dt) {
+  clothPhys(f, dt);
   const A = f.anim;
   if (!A) return;
   A.t += dt; A.elapsed += dt;
@@ -676,23 +782,24 @@ function setUniform(f, id) {
   const add = m => { f.uniParts.push(m); return m; };
   f.uniform = id;
   f.whiteMat.color.set(id === "master" ? 0x1c1c22 : 0xf6f6f2);
+  f.lapelMat.color.set(id === "master" ? 0x2a2a32 : 0xe4e4dc);
   f.trim.visible = id !== "master" && !!BELTS[f.belt].dan;
-  const collar = (m, w) => [1, -1].forEach(s => { const c = add(part(G.box, m, w, 0.22, 0.02, 0.05 * s, 0.4, 0.14, f.torso)); c.rotation.z = 0.42 * s; });
+  const collar = (m, w) => [1, -1].forEach(s => { const c = add(part(G.box, m, w, 0.22, 0.02, 0.05 * s, 0.4, 0.14, f.torso)); c.rotation.z = -0.42 * s; });
   if (id === "team") {
     const red = mat(0xd02a2a), blue = mat(0x2f62c8);
     add(part(G.cyl, red, 0.216, 0.05, 0.152, 0, 0.5, 0, f.torso));
     collar(red, 0.04);
-    [["upR", -1], ["upL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, UA, 0.03, 0.056 * s, -UA / 2, 0, f[k])));
-    [["foreR", -1], ["foreL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, 0.17, 0.03, 0.053 * s, -0.085, 0, f[k])));
-    [["thR", -1], ["thL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, TH, 0.04, 0.079 * s, -TH / 2, 0, f[k])));
-    [["shR", -1], ["shL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, SH - 0.06, 0.04, 0.073 * s, -(SH - 0.06) / 2, 0, f[k])));
+    [["upR", -1], ["upL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, UA, 0.03, 0.061 * s, -UA / 2, 0, f[k])));
+    [["foreR", -1], ["foreL", 1]].forEach(([k, s]) => { const st = add(part(G.box, blue, 0.022, 0.2, 0.03, 0.068 * s, -0.1, 0, f[k])); st.rotation.z = -0.06 * s; });
+    [["thR", -1], ["thL", 1]].forEach(([k, s]) => add(part(G.box, blue, 0.022, TH, 0.04, 0.084 * s, -TH / 2, 0, f[k])));
+    [["shR", -1], ["shL", 1]].forEach(([k, s]) => { const st = add(part(G.box, blue, 0.022, SH - 0.04, 0.04, 0.087 * s, -(SH - 0.04) / 2, 0, f[k])); st.rotation.z = 0.035 * s; });
   }
   if (id === "master") {
     const gold = mat(0xe0b040, { metalness: 0.6, roughness: 0.35 });
-    add(part(G.cyl, gold, 0.21, 0.03, 0.15, 0, -0.09, 0, f.torso));
+    add(part(CLOTH.trim, gold, 1.005, 1, 0.725, 0, -0.16, 0, f.skirt));
     collar(gold, 0.03);
-    ["foreR", "foreL"].forEach(k => add(part(G.cyl, gold, 0.057, 0.025, 0.057, 0, -0.165, 0, f[k])));
-    ["shR", "shL"].forEach(k => add(part(G.cyl, gold, 0.077, 0.025, 0.077, 0, -(SH - 0.06), 0, f[k])));
+    ["foreR", "foreL"].forEach(k => add(part(G.cyl, gold, 0.075, 0.022, 0.075, 0, -0.19, 0, f[k])));
+    ["shR", "shL"].forEach(k => add(part(G.cyl, gold, 0.095, 0.022, 0.095, 0, -(SH - 0.04) + 0.012, 0, f[k])));
   }
 }
 
