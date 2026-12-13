@@ -305,7 +305,7 @@ const CREW = [
   { id: "lena",  name: "Lena",  cost: 3000, shirt: "#a070d0", hat: "#d07040", job: "Super speedy" },
 ];
 const MAX_LEVEL = 5;
-const MAX_PACK = 3;      // raptors that can join your crew
+const MAX_PACK = 3;      // raptors of EACH kind that can join your crew
 
 // ---- Things the 3D printer can make ----
 const PRINTS = {

@@ -175,3 +175,5 @@ h3.section { font-family: "Lilita One"; font-weight: 400; color: var(--brown); m
 #bone-map.small { width: auto; }
 #bone-map.small #bm, #bone-map.small p { display: none; }
 @media (max-width: 800px) { #bone-map { width: 170px; } }
+
+ul.pack { margin: 4px 0 10px; padding-left: 18px; font-size: 14px; line-height: 1.6; }

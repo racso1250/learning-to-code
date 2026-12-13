@@ -465,7 +465,8 @@ function renderLab() {
       h += '<div class="muted">🟢 Alive and healthy!</div>';
       const trained = sp.raptor && state.chamber;
       h += '<button class="park" data-act="park" data-id="' + item.id + '">🎢 Sell ' + (trained ? "trained raptor " : "") + "to Dino Kingdom: " + money(parkPrice(item)) + "</button>";
-      if (trained) h += '<button class="keep" data-act="keep" data-id="' + item.id + '"' + (state.pack.length >= MAX_PACK ? " disabled" : "") + '>🦖 Keep it in your crew' + (state.pack.length >= MAX_PACK ? " (crew full)" : "") + "</button>";
+      const full = packOf(item.sp) >= MAX_PACK;
+      if (trained) h += '<button class="keep" data-act="keep" data-id="' + item.id + '"' + (full ? " disabled" : "") + '>🦖 Keep it in your crew (' + packOf(item.sp) + "/" + MAX_PACK + " " + sp.name + "s)" + (full ? " · full" : "") + "</button>";
       else if (sp.raptor) h += '<small class="muted">Print the Raptor Resonating Chamber to train raptors: they\'re worth more, and can join your crew!</small>';
     } else {
       h += '<div class="muted">🦴 Fossil · Condition ' + item.cond + '%</div><div class="cond"><div style="width:' + item.cond + "%;background:" + col + '"></div></div>';
@@ -509,7 +510,12 @@ function renderLab() {
   if (state.chamber) {
     h += '<h3 class="section">📯 Raptor Resonating Chamber</h3><div class="panel machine"><canvas id="chamber-pic" width="200" height="140"></canvas><div>';
     h += "<p>Blow into it and it makes a deep hoot that raptors listen to. Raptors you revive now come out trained!</p>";
-    h += "<p><b>Your raptor crew (" + state.pack.length + "/" + MAX_PACK + "):</b> " + (state.pack.length ? state.pack.map(r => r.name + " the " + SPECIES[r.sp].name).join(", ") : "none yet") + "</p>";
+    h += "<p><b>Your raptor crew</b> (up to " + MAX_PACK + " of each kind):</p><ul class=\"pack\">";
+    Object.keys(SPECIES).filter(k => SPECIES[k].raptor).forEach(k => {
+      const mine = state.pack.filter(r => r.sp === k);
+      h += "<li><b>" + SPECIES[k].name + " " + mine.length + "/" + MAX_PACK + ":</b> " + (mine.length ? mine.map(r => r.name).join(", ") : '<span class="muted">none yet</span>') + "</li>";
+    });
+    h += "</ul>";
     h += '<button class="buy" data-act="blow">📯 Blow the chamber</button></div></div>';
   }
   $("lab").innerHTML = h;
@@ -524,7 +530,9 @@ function renderLab() {
   if (cp) drawChamber(cp.getContext("2d"), 100, 75, 140);
 }
 
-const RAPTOR_NAMES = ["Blaze", "Echo", "Dart", "Flicker", "Rusty", "Shadow", "Pip", "Zara", "Comet", "Nova"];
+const RAPTOR_NAMES = ["Blaze", "Echo", "Dart", "Flicker", "Rusty", "Shadow", "Pip", "Zara", "Comet", "Nova", "Ziggy", "Ember", "Scout", "Bolt", "Juno", "Talon", "Pepper", "Storm", "Kiwi", "Rex"];
+// How many raptors of one kind are in your crew
+const packOf = sp => state.pack.filter(r => r.sp === sp).length;
 
 function labAction(act, el) {
   const id = +el.dataset.id;
@@ -547,8 +555,9 @@ function labAction(act, el) {
     sfx.cash(); toast("Dino Kingdom paid " + money(price) + "! Your " + sp.name + " has a new home at the park.");
   }
   if (act === "keep") {
-    if (state.pack.length >= MAX_PACK) return;
-    const name = RAPTOR_NAMES[(state.nextId + state.pack.length) % RAPTOR_NAMES.length];
+    if (packOf(item.sp) >= MAX_PACK) return;
+    const used = state.pack.map(r => r.name);
+    const name = RAPTOR_NAMES.find(n => !used.includes(n)) || RAPTOR_NAMES[state.pack.length % RAPTOR_NAMES.length] + " " + (state.pack.length + 1);
     state.pack.push({ id: item.id, sp: item.sp, name });
     state.lab = state.lab.filter(i => i !== item);
     rebuildWorkers(); renderCrewList();
