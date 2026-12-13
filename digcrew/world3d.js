@@ -6,7 +6,10 @@ const PIT_W = 32, PIT_D = 20, RES = 0.25;
 const NX = Math.round(PIT_W / RES) + 1, NZ = Math.round(PIT_D / RES) + 1;
 const FLOOR = -2.4;
 const REACH = 1.9;
-const SKY = { badlands: 0x9fd0f0, dunes: 0xc4e4f6, frost: 0xd4e6f2, jungle: 0xa8dcc4, ash: 0x9a8a8c, amber: 0xf2cf98 };
+const SKY = { badlands: 0x9fd0f0, dunes: 0xc4e4f6, frost: 0xd4e6f2, jungle: 0xa8dcc4, ash: 0x9a8a8c, amber: 0xf2cf98,
+  fern: 0xb8e0c0, swamp: 0xa0b0a0, canyon: 0xf0c8a0, crystal: 0xd8e8ff, graveyard: 0x9e9aac };
+// All the places sit side by side. The dig pit is always in the place you're standing in: OX is its middle.
+let OX = 0;
 
 const view = document.getElementById("dig");
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true });
@@ -123,6 +126,7 @@ function flushTerrain() {
 }
 
 function heightAt(x, z) {
+  x -= OX;
   const fx = (x + PIT_W / 2) / RES, fz = (z + PIT_D / 2) / RES;
   if (fx < 0 || fz < 0 || fx > NX - 1 || fz > NZ - 1) return 0;
   const ix = Math.min(NX - 2, Math.floor(fx)), iz = Math.min(NZ - 2, Math.floor(fz));
@@ -131,6 +135,7 @@ function heightAt(x, z) {
 }
 
 function forVerts(x, z, r, fn) {
+  x -= OX;
   const ix0 = Math.max(1, Math.floor((x - r + PIT_W / 2) / RES)), ix1 = Math.min(NX - 2, Math.ceil((x + r + PIT_W / 2) / RES));
   const iz0 = Math.max(1, Math.floor((z - r + PIT_D / 2) / RES)), iz1 = Math.min(NZ - 2, Math.ceil((z + r + PIT_D / 2) / RES));
   for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
@@ -152,7 +157,8 @@ function digAt(x, z, r, amount) {
 // The flat ground all round the pit (four pieces, leaving a hole for the pit)
 const groundMat = mat(0xc4743f, { roughness: 1 });
 const groundGroup = new THREE.Group();
-[[0, -PIT_D / 2 - 100, 400, 200], [0, PIT_D / 2 + 100, 400, 200], [-PIT_W / 2 - 100, 0, 200, PIT_D], [PIT_W / 2 + 100, 0, 200, PIT_D]].forEach(([x, z, w, d]) => {
+const SIDE = (ZONE_W - PIT_W) / 2;
+[[0, -PIT_D / 2 - 100, ZONE_W, 200], [0, PIT_D / 2 + 100, ZONE_W, 200], [-PIT_W / 2 - SIDE / 2, 0, SIDE, PIT_D], [PIT_W / 2 + SIDE / 2, 0, SIDE, PIT_D]].forEach(([x, z, w, d]) => {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), groundMat);
   m.rotation.x = -Math.PI / 2; m.position.set(x, 0, z); m.receiveShadow = true;
   groundGroup.add(m);
@@ -182,10 +188,15 @@ function buildBones(d) {
   const ca = Math.cos(d.ang), sa = Math.sin(d.ang);
   const W = (px, py) => {
     const lx = (px - cxp) * s, lz = (py - czp) * s;
-    return [d.ox + lx * ca - lz * sa, d.oz + lx * sa + lz * ca];
+    return [OX + d.ox + lx * ca - lz * sa, d.oz + lx * sa + lz * ca];
   };
   const y = d.cy;
   const ghosted = new Set();
+  // Legendary fossils have special bones: gold, opal, ice, jade, crystal...
+  const sb = sp.bone;
+  const special = sb && !sb.opal ? mat(sb.color, { metalness: sb.metal || 0, roughness: sb.see ? 0.15 : 0.35, emissive: sb.glow, emissiveIntensity: 0.6, transparent: !!sb.see, opacity: sb.see ? 0.8 : 1 }) : null;
+  const OPALS = [0xffd0e8, 0xc8f0ff, 0xd8ffd0, 0xfff0c0, 0xe0d0ff].map(c => mat(c, { roughness: 0.2, metalness: 0.3, emissive: c, emissiveIntensity: 0.35 }));
+  const BM = () => sb && sb.opal ? OPALS[Math.floor(Math.random() * OPALS.length)] : special || boneMat;
   const stampMin = (x, z, r, h) => forVerts(x, z, r, i => { HMIN[i] = Math.max(HMIN[i], h); });
   const addPoint = (x, z, r, meshes, seg) => {
     points.push({ x, z, y, r, meshes, seg, exposed: false, cracked: false });
@@ -207,8 +218,8 @@ function buildBones(d) {
       for (let j = 0; j < n; j++) {
         const A = V(ax + (bx - ax) * j / n, az + (bz - az) * j / n);
         const B = V(ax + (bx - ax) * (j + 1) / n, az + (bz - az) * (j + 1) / n);
-        const meshes = [tube(A, B, r, boneMat, boneGroup), part(G.sph, boneMat, r * 1.3, r * 1.3, r * 1.3, A.x, y, A.z, boneGroup)];
-        if (i === pts.length - 1 && j === n - 1) meshes.push(part(G.sph, boneMat, r * 1.4, r * 1.4, r * 1.4, B.x, y, B.z, boneGroup));
+        const meshes = [tube(A, B, r, BM(), boneGroup), part(G.sph, BM(), r * 1.3, r * 1.3, r * 1.3, A.x, y, A.z, boneGroup)];
+        if (i === pts.length - 1 && j === n - 1) meshes.push(part(G.sph, BM(), r * 1.4, r * 1.4, r * 1.4, B.x, y, B.z, boneGroup));
         addPoint((A.x + B.x) / 2, (A.z + B.z) / 2, r, meshes, [A.x, A.z, B.x, B.z]);
       }
     }
@@ -227,19 +238,19 @@ function buildBones(d) {
     }
     if (e.t === "plate") {
       const [x, z] = W(e.x, e.y - e.s * 0.3);
-      const m = part(G.sph, boneMat, e.s * s * 0.3, r0 * 0.6, e.s * s * 0.5, x, y, z, boneGroup);
+      const m = part(G.sph, BM(), e.s * s * 0.3, r0 * 0.6, e.s * s * 0.5, x, y, z, boneGroup);
       m.rotation.y = -d.ang;
       addPoint(x, z, r0 * 0.6, [m]);
     }
     if (e.t === "club") {
       const [x, z] = W(e.x, e.y);
-      addPoint(x, z, e.r * s, [part(G.sph, boneMat, e.r * s, e.r * s * 0.8, e.r * s, x, y, z, boneGroup)]);
+      addPoint(x, z, e.r * s, [part(G.sph, BM(), e.r * s, e.r * s * 0.8, e.r * s, x, y, z, boneGroup)]);
     }
   });
   // The skull
   const sk = p.skull;
   const [kx, kz] = W(sk.x, sk.y);
-  const skull = part(G.sph, boneMat, sk.rx * s, sk.ry * s * 0.7, sk.ry * s, kx, y, kz, boneGroup);
+  const skull = part(G.sph, BM(), sk.rx * s, sk.ry * s * 0.7, sk.ry * s, kx, y, kz, boneGroup);
   skull.rotation.y = -d.ang;
   const [ex, ez] = W(sk.x - sk.rx * 0.3, sk.y - sk.ry * 0.1);
   const eye = part(G.sph, socketMat, sk.ry * s * 0.25, sk.ry * s * 0.2, sk.ry * s * 0.25, ex, y + sk.ry * s * 0.55, ez, boneGroup);
@@ -275,6 +286,7 @@ function digInfo() {
 
 // The lowest you can dig at a spot (bones rest on it)
 function minAt(x, z) {
+  x -= OX;
   const fx = (x + PIT_W / 2) / RES, fz = (z + PIT_D / 2) / RES;
   const ix = Math.max(0, Math.min(NX - 2, Math.floor(fx))), iz = Math.max(0, Math.min(NZ - 2, Math.floor(fz)));
   const i = iz * NX + ix;
@@ -336,11 +348,11 @@ function drawBoneMap(cv) {
   const hx = hc.getContext("2d");
   hx.fillStyle = "#1a0e06";
   for (let iz = 0; iz < NZ; iz += 2) for (let ix = 0; ix < NX; ix += 2) {
-    if (H[iz * NX + ix] < -0.1) { hx.beginPath(); hx.arc(X(-PIT_W / 2 + ix * RES), Z(-PIT_D / 2 + iz * RES), k * RES * 1.6, 0, 7); hx.fill(); }
+    if (H[iz * NX + ix] < -0.1) { hx.beginPath(); hx.arc(X(OX - PIT_W / 2 + ix * RES), Z(-PIT_D / 2 + iz * RES), k * RES * 1.6, 0, 7); hx.fill(); }
   }
   c.save(); c.filter = "blur(4px)"; c.globalAlpha = 0.45; c.drawImage(hc, 0, 0); c.restore();
   c.strokeStyle = "#ff8a3a"; c.lineWidth = 1.5;
-  c.strokeRect(X(-PIT_W / 2), Z(-PIT_D / 2), PIT_W * k, PIT_D * k);
+  c.strokeRect(X(OX - PIT_W / 2), Z(-PIT_D / 2), PIT_W * k, PIT_D * k);
   c.lineCap = "round";
   [false, true].forEach(found => {
     points.forEach(pt => {
@@ -376,21 +388,83 @@ function drawBoneMap(cv) {
 
 const sceneryGroup = new THREE.Group();
 scene.add(sceneryGroup);
-let builtSite = null;
+const zoneGroups = {}, zoneGrounds = {};
+const fires = [];
+const gateGroup = new THREE.Group();
+scene.add(gateGroup);
+let worldBuilt = false;
 
-function buildScenery(id) {
-  clearGroup(sceneryGroup);
+// Build every place once, side by side
+function buildWorld() {
+  SITE_ORDER.forEach((id, i) => {
+    const g = new THREE.Group();
+    g.position.x = zoneX(id);
+    sceneryGroup.add(g);
+    zoneGroups[id] = g;
+    buildZone(id, g);
+    // Plain ground for this place (hidden while its pit is the one you're in). The ends stretch further.
+    const w = ZONE_W + (i === 0 || i === SITE_ORDER.length - 1 ? 300 : 0);
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, 400), mat(SITES[id].top, { roughness: 1 }));
+    plane.rotation.x = -Math.PI / 2;
+    plane.position.set(zoneX(id) + (i === 0 ? -150 : i === SITE_ORDER.length - 1 ? 150 : 0), 0, 0);
+    plane.receiveShadow = true;
+    scene.add(plane);
+    zoneGrounds[id] = plane;
+  });
+  worldBuilt = true;
+}
+
+// Fences in front of places you haven't paid for, and a welcome arch for ones you have
+function buildGates() {
+  clearGroup(gateGroup);
+  SITE_ORDER.forEach((id, i) => {
+    if (i === 0) return;
+    const st = SITES[id], x = zoneX(id) - ZONE_W / 2;
+    const wood = mat(0x6a4a2a);
+    if (state.owned[id]) {
+      [-6, 6].forEach(z => part(G.cyl, wood, 0.18, 4.5, 0.18, x, 2.25, z, gateGroup));
+      part(G.box, wood, 0.3, 0.3, 12.6, x, 4.4, 0, gateGroup);
+      [1, -1].forEach(side => {
+        const b = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.1), new THREE.MeshStandardMaterial({ map: signTexture(side > 0 ? st.name : SITES[SITE_ORDER[i - 1]].name) }));
+        b.position.set(x - side * 0.17, 3.7, 0); b.rotation.y = -side * Math.PI / 2; gateGroup.add(b);
+      });
+    } else {
+      const red = mat(0xc8282a), white = mat(0xf4f4ee);
+      for (let z = -34; z <= 34; z += 3) part(G.cyl, wood, 0.1, 1.6, 0.1, x, 0.8, z, gateGroup);
+      [0.6, 1.2].forEach((y, k) => tube(new THREE.Vector3(x, y, -34), new THREE.Vector3(x, y, 34), 0.05, k ? red : white, gateGroup));
+      // A barrier across the path with a big sign
+      for (let z = -5; z < 5; z += 1) part(G.box, z % 2 ? red : white, 0.2, 0.3, 1, x - 0.3, 1.0, z + 0.5, gateGroup);
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 1.8), new THREE.MeshStandardMaterial({ map: lockTexture(st) }));
+      sign.position.set(x - 0.35, 2.4, 0); sign.rotation.y = -Math.PI / 2; gateGroup.add(sign);
+      [-1.6, 1.6].forEach(z => part(G.cyl, wood, 0.08, 3.4, 0.08, x - 0.3, 1.7, z, gateGroup));
+    }
+  });
+}
+function lockTexture(st) {
+  const c = document.createElement("canvas");
+  c.width = 512; c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#fff3d0"; x.fillRect(0, 0, 512, 256);
+  x.strokeStyle = "#c8282a"; x.lineWidth = 14; x.strokeRect(7, 7, 498, 242);
+  x.fillStyle = "#2b1d14"; x.textAlign = "center"; x.textBaseline = "middle";
+  x.font = "bold 40px Nunito, sans-serif"; x.fillText("🔒 " + st.name, 256, 70);
+  x.font = "bold 34px Nunito, sans-serif"; x.fillStyle = "#2f6a2a"; x.fillText("Truck permit: $" + st.cost.toLocaleString(), 256, 140);
+  x.font = "26px Nunito, sans-serif"; x.fillStyle = "#5a3a22"; x.fillText("Walk up and press P to buy", 256, 200);
+  return new THREE.CanvasTexture(c);
+}
+
+// Build one place's scenery into group S (in the place's own coordinates: its pit is at x = 0)
+function buildZone(id, S) {
   const st = SITES[id];
-  scene.background = new THREE.Color(SKY[id]);
-  scene.fog = new THREE.Fog(SKY[id], 60, 190);
-  groundMat.color.set(st.top);
-  const S = sceneryGroup;
   const rnd = (a, b) => a + Math.random() * (b - a);
+  // Somewhere inside this place, away from the pit, the camp and the path between places
   const spot = (minR, maxR) => {
     for (;;) {
-      const a = Math.random() * Math.PI * 2, r = rnd(minR, maxR);
-      const x = Math.cos(a) * r, z = Math.sin(a) * r * 0.8;
-      if (Math.abs(x) > PIT_W / 2 + 3 || Math.abs(z) > PIT_D / 2 + 3) if (!(z > 12 && z < 34 && Math.abs(x) < 16)) return [x, z];
+      const x = rnd(-ZONE_W / 2 + 3, ZONE_W / 2 - 3);
+      const z = (Math.random() < 0.5 ? -1 : 1) * rnd(Math.max(14, minR * 0.5), Math.max(20, maxR));
+      if (z > 10 && z < 36) continue;
+      if (Math.abs(z) < PIT_D / 2 + 3 && Math.abs(x) < PIT_W / 2 + 3) continue;
+      return [x, z];
     }
   };
   const rock = (x, z, s, color) => {
@@ -431,7 +505,7 @@ function buildScenery(id) {
       const leaf = mat(i % 2 ? 0x3f8a3a : 0x2f7a40);
       for (let k = 0; k < 4; k++) part(G.sph, leaf, rnd(1.8, 3), rnd(1.2, 2), rnd(1.8, 3), x + rnd(-1.5, 1.5), h + rnd(-0.5, 1), z + rnd(-1.5, 1.5), S);
     }
-    const river = new THREE.Mesh(new THREE.PlaneGeometry(400, 14), mat(0x4a9ac0, { roughness: 0.2, metalness: 0.1 }));
+    const river = new THREE.Mesh(new THREE.PlaneGeometry(ZONE_W, 14), mat(0x4a9ac0, { roughness: 0.2, metalness: 0.1 }));
     river.rotation.x = -Math.PI / 2; river.position.set(0, 0.02, -42); S.add(river);
   }
   if (id === "ash") {
@@ -452,6 +526,67 @@ function buildScenery(id) {
     for (let i = 0; i < 8; i++) { const [x, z] = spot(40, 90); part(G.rock, mat(0x6a4a2a, { roughness: 1 }), rnd(8, 14), rnd(10, 22), rnd(8, 14), x, 4, z, S); }
   }
 
+  if (id === "fern") {
+    for (let i = 0; i < 26; i++) {
+      const [x, z] = spot(18, 60), h = rnd(2, 5);
+      part(G.cyl, mat(0x5a4a2a), 0.18, h, 0.18, x, h / 2, z, S);
+      for (let k = 0; k < 7; k++) {
+        const f = part(G.sph, mat(k % 2 ? 0x4a9a3a : 0x3a8a40), 1.6, 0.08, 0.35, x, h, z, S);
+        f.rotation.y = k * 0.9; f.rotation.z = -0.35; f.position.x += Math.cos(k * 0.9) * 1.2; f.position.z -= Math.sin(k * 0.9) * 1.2;
+      }
+    }
+    for (let i = 0; i < 40; i++) { const [x, z] = spot(14, 50); part(G.cone, mat(0x4aa040), rnd(0.4, 0.9), rnd(0.6, 1.3), rnd(0.4, 0.9), x, 0.4, z, S); }
+  }
+  if (id === "swamp") {
+    for (let i = 0; i < 12; i++) {
+      const [x, z] = spot(16, 55);
+      const pool = new THREE.Mesh(new THREE.CircleGeometry(rnd(2, 5), 24), mat(0x3a5a4a, { roughness: 0.15, metalness: 0.2 }));
+      pool.rotation.x = -Math.PI / 2; pool.position.set(x, 0.03, z); S.add(pool);
+      for (let k = 0; k < 3; k++) { const p = new THREE.Mesh(new THREE.CircleGeometry(0.35, 12), mat(0x5a9a3a)); p.rotation.x = -Math.PI / 2; p.position.set(x + rnd(-1.5, 1.5), 0.05, z + rnd(-1.5, 1.5)); S.add(p); }
+    }
+    for (let i = 0; i < 18; i++) {
+      const [x, z] = spot(16, 60), h = rnd(4, 8), wood = mat(0x4a3a2a);
+      part(G.cyl, wood, 0.25, h, 0.25, x, h / 2, z, S);
+      for (let k = 0; k < 3; k++) {
+        const y0 = h * (0.5 + k * 0.15), a = rnd(0, 6);
+        tube(new THREE.Vector3(x, y0, z), new THREE.Vector3(x + Math.cos(a) * 1.8, y0 + 1.2, z + Math.sin(a) * 1.8), 0.08, wood, S);
+      }
+    }
+  }
+  if (id === "canyon") {
+    [-1, 1].forEach(side => {
+      for (let i = 0; i < 6; i++) {
+        const h = rnd(18, 30), x = -ZONE_W / 2 + 5 + i * 10;
+        part(G.cyl, mat(i % 2 ? st.layers[0] : st.layers[1], { roughness: 1 }), rnd(6, 9), h, rnd(5, 8), x, h / 2, side * rnd(48, 60), S);
+        part(G.cyl, mat(st.layers[2], { roughness: 1 }), 7, h * 0.15, 6, x, h * 0.3, side * rnd(48, 60), S);
+      }
+    });
+  }
+  if (id === "crystal") {
+    for (let i = 0; i < 30; i++) {
+      const [x, z] = spot(15, 60), h = rnd(0.8, 3.5);
+      const col = [0x80c0ff, 0xb090ff, 0xa0f0ff][i % 3];
+      const m = part(new THREE.OctahedronGeometry(1, 0), mat(col, { emissive: col, emissiveIntensity: 0.35, roughness: 0.15, transparent: true, opacity: 0.85 }), h * 0.3, h, h * 0.3, x, h * 0.55, z, S);
+      m.rotation.z = rnd(-0.5, 0.5);
+    }
+    for (let i = 0; i < 5; i++) {
+      const x = -ZONE_W / 2 + 6 + i * 12, h = rnd(25, 40);
+      part(G.cone, mat(0x8a9ab8, { roughness: 1 }), rnd(10, 15), h, rnd(10, 15), x, h / 2, -rnd(70, 90), S);
+      part(G.cone, mat(0xffffff, { roughness: 0.8 }), 5, h * 0.3, 5, x, h * 0.86, -rnd(70, 90), S);
+    }
+  }
+  if (id === "graveyard") {
+    const bone = mat(0xe8dcc0, { roughness: 0.6 });
+    for (let i = 0; i < 10; i++) {
+      const [x, z] = spot(18, 55), r = rnd(2, 4);
+      for (let k = 0; k < 4; k++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(r, 0.18, 8, 20, Math.PI), bone);
+        rib.position.set(x + k * 0.9, 0, z); rib.rotation.y = Math.PI / 2; rib.castShadow = true; S.add(rib);
+      }
+    }
+    for (let i = 0; i < 6; i++) { const [x, z] = spot(20, 50); part(G.sph, bone, rnd(1.5, 2.5), rnd(1, 1.5), rnd(1, 1.6), x, 0.6, z, S); }
+  }
+
   // Your camp, just south of the pit
   [[-8, 27, 0xd0603a], [8, 28, 0x3a8ac0]].forEach(([x, z, col]) => {
     part(G.sph, mat(col, { roughness: 0.7 }), 1.8, 1.5, 1.6, x, 0, z, S);
@@ -459,7 +594,7 @@ function buildScenery(id) {
   });
   part(G.cyl, mat(0x5a3a22), 0.6, 0.2, 0.6, 0, 0.1, 29, S);
   const fire = part(G.cone, mat(0xffa030, { emissive: 0xff6010, emissiveIntensity: 1 }), 0.35, 0.8, 0.35, 0, 0.55, 29, S);
-  fire.name = "fire";
+  fires.push(fire);
   part(G.cyl, mat(0x8a5a2a), 0.45, 0.8, 0.45, 3.2, 0.4, 25, S);
   part(G.cyl, mat(0x8a5a2a), 0.45, 0.8, 0.45, 4.1, 0.4, 25.4, S);
   const sign = new THREE.Group(); sign.position.set(-4, 0, 11.2); S.add(sign);
@@ -632,14 +767,14 @@ function rebuildWorkers() {
     const model = makePerson({ shirt: c.shirt, hat: c.hat });
     setTool3d(model, "brush");
     const lab = labelSprite(c.name); lab.position.y = 2.3; model.add(lab);
-    crew.push({ id: t.id, kind: "person", model, x: o ? o.x : lerp(-6, 6, Math.random()), z: o ? o.z : 12, phase: Math.random() * 6, target: null, speed: c.id === "lena" ? 4 : 2.6 });
+    crew.push({ id: t.id, kind: "person", model, x: o ? o.x : OX + lerp(-6, 6, Math.random()), z: o ? o.z : 12, phase: Math.random() * 6, target: null, speed: c.id === "lena" ? 4 : 2.6 });
   });
   state.pack.forEach(r => {
     const id = "raptor" + r.id;
     const o = old.find(w => w.id === id);
     const model = makeAlive(SPECIES[r.sp], 2.2);
     const lab = labelSprite(r.name, "#ffb0a0"); lab.position.y = 1.6; model.add(lab);
-    crew.push({ id, kind: "raptor", model, x: o ? o.x : lerp(-6, 6, Math.random()), z: o ? o.z : 12, phase: 0, target: null, speed: 6 });
+    crew.push({ id, kind: "raptor", model, x: o ? o.x : OX + lerp(-6, 6, Math.random()), z: o ? o.z : 12, phase: 0, target: null, speed: 6 });
   });
   crew.forEach(w => scene.add(w.model));
 }
@@ -868,8 +1003,11 @@ function updateMe(dt, active) {
     me.yaw = Math.atan2(dx, dz);
     me.moving = true;
   }
-  me.x = Math.max(-45, Math.min(45, me.x));
+  me.x = Math.max(-ZONE_W / 2 + 1, Math.min(zoneX(SITE_ORDER[SITE_ORDER.length - 1]) + ZONE_W / 2 - 1, me.x));
   me.z = Math.max(-32, Math.min(32, me.z));
+  const zid = zoneAt(me.x);
+  if (!state.owned[zid]) me.x = zoneX(zid) - ZONE_W / 2 - 0.6;
+  else if (zid !== state.site && active) switchZone(zid);
   me.y = heightAt(me.x, me.z);
   if (me.moving) me.phase += dt * 10;
 
@@ -885,6 +1023,52 @@ function updateMe(dt, active) {
   setTool3d(me.model, tool);
   posePerson(me.model, { moving: me.moving, phase: me.phase, swing: me.swing, brush: me.brushT > 0, t: performance.now() / 1000 });
 }
+
+// ================= Walking between places =================
+const zoneAt = x => SITE_ORDER[Math.max(0, Math.min(SITE_ORDER.length - 1, Math.floor((x + ZONE_W / 2) / ZONE_W)))];
+
+function switchZone(id) {
+  worldSync();
+  state.site = id;
+  if (!state.digs[id]) state.digs[id] = newDigData(id);
+  worldEnter();
+  crew.forEach(w => { w.x = me.x + lerp(-2, 2, Math.random()); w.z = me.z + 1.5 + Math.random(); w.target = null; });
+  toast("Welcome to " + SITES[id].name + "!");
+  updateTabs();
+  save();
+}
+
+// The locked place just ahead of you (if you're standing by its fence)
+let gateNear = null;
+function updateGatePrompt() {
+  const el = document.getElementById("gate");
+  gateNear = null;
+  const i = SITE_ORDER.indexOf(state.site);
+  const next = SITE_ORDER[i + 1];
+  if (next && !state.owned[next] && me.x > zoneX(next) - ZONE_W / 2 - 4) gateNear = next;
+  if (!gateNear) { el.hidden = true; return; }
+  const st = SITES[gateNear];
+  if (el.hidden || el.dataset.id !== gateNear) {
+    el.dataset.id = gateNear;
+    el.innerHTML = "🔒 <b>" + st.name + "</b><br>Truck permit: " + money(st.cost) + '<br><button id="gate-buy">Buy permit (P)</button>';
+    document.getElementById("gate-buy").onclick = buyGate;
+    el.hidden = false;
+  }
+  document.getElementById("gate-buy").disabled = state.money < st.cost;
+}
+function buyGate() {
+  if (!gateNear) return;
+  const st = SITES[gateNear];
+  if (state.money < st.cost) { toast("You need " + money(st.cost) + " for this permit. Dig up more fossils!"); return; }
+  state.money -= st.cost;
+  state.owned[gateNear] = true;
+  sfx.cash();
+  buildGates();
+  toast("🔓 " + st.name + " is open! Walk on in.");
+  document.getElementById("gate").hidden = true;
+  save();
+}
+document.addEventListener("keydown", e => { if (e.code === "KeyP" && gateNear && !paused) buyGate(); });
 
 // ================= The Fossil Book animation =================
 
@@ -1017,7 +1201,15 @@ let fireT = 0;
 function worldEnter() {
   const d = dig();
   const st = site();
-  if (builtSite !== state.site) { buildScenery(state.site); builtSite = state.site; }
+  if (!worldBuilt) buildWorld();
+  buildGates();
+  OX = zoneX(state.site);
+  terrain.position.x = OX;
+  groundGroup.position.x = OX;
+  groundMat.color.set(st.top);
+  SITE_ORDER.forEach(id => zoneGrounds[id].visible = id !== state.site);
+  scene.background = new THREE.Color(SKY[state.site]);
+  scene.fog = new THREE.Fog(SKY[state.site], 55, 140);
   setStops(st);
   for (let i = 0; i < H.length; i++) H[i] = d.h ? d.h[i] / 100 : 0;
   buildBones(d);
@@ -1032,7 +1224,7 @@ function worldEnter() {
 function worldNewDig() {
   state.digs[state.site] = newDigData(state.site);
   worldEnter();
-  crew.forEach(w => { w.x = lerp(-6, 6, Math.random()); w.z = 12; });
+  crew.forEach(w => { w.x = OX + lerp(-6, 6, Math.random()); w.z = 12; });
 }
 
 function worldResize() {
@@ -1096,8 +1288,11 @@ function worldUpdate(dt, active) {
   sun.intensity = 0.95 - dusk * 0.4;
   hemi.intensity = 0.65 - dusk * 0.25;
   fireT += dt;
-  const fire = sceneryGroup.getObjectByName("fire");
-  if (fire) fire.scale.y = 0.8 + Math.sin(fireT * 12) * 0.1 + Math.random() * 0.08;
+  fires.forEach(f => f.scale.y = 0.8 + Math.sin(fireT * 12) * 0.1 + Math.random() * 0.08);
+  // Only show places near you, so the game stays fast
+  const zi = SITE_ORDER.indexOf(state.site);
+  SITE_ORDER.forEach((id, i) => zoneGroups[id].visible = Math.abs(i - zi) <= 2);
+  updateGatePrompt();
 
   flushTerrain();
   placeCamera();

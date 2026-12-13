@@ -147,7 +147,7 @@ function drawCreature(c, sp, X, Y, W, H, mode) {
   };
 
   if (mode === "bones") {
-    const bone = "#f3e6c4";
+    const bone = sp.bone ? sp.bone.color : "#f3e6c4";
     c.strokeStyle = bone; c.fillStyle = bone;
     const bw = 0.34;
     line(p.spine, bw * 1.3);
@@ -272,7 +272,7 @@ function drawChamber(c, x, y, s) {
 
 function pickSpecies(siteId) {
   const list = SITES[siteId].species;
-  const weights = list.map(id => SPECIES[id].rare ? 1 : 3);
+  const weights = list.map(id => RARITY[rarityOf(SPECIES[id])].weight);
   let r = Math.random() * weights.reduce((a, b) => a + b, 0);
   for (let i = 0; i < list.length; i++) { r -= weights[i]; if (r <= 0) return list[i]; }
   return list[0];
@@ -297,9 +297,11 @@ function checkDone() {
   const sp = SPECIES[d.sp];
   const cond = info.cond;
   const cracks = d.crack.length;
+  const rar = rarityOf(sp);
   sfx.found();
+  if (rar === "legendary" || rar === "super") { setTimeout(() => sfx.found(), 250); setTimeout(() => sfx.found(), 500); }
   showModal({
-    title: "You found a " + sp.name + "!",
+    title: (rar === "legendary" ? "🌟 LEGENDARY! " : rar === "super" ? "✨ SUPER RARE! " : rar === "rare" ? "⭐ Rare! " : "") + "You found a " + sp.name + "!",
     text: "Condition: " + cond + "%" + (cracks ? " (some bones are cracked)" : " (perfect, not a single crack!)") + ". " + sp.fact,
     draw: c => { c.fillStyle = SITES[state.site].layers[3]; c.fillRect(0, 0, 480, 260); drawCreature(c, sp, 20, 20, 440, 220, "bones"); },
     buttons: [{ label: "🧱 Wrap it in plaster and send it to the lab", fn: () => {
@@ -732,7 +734,7 @@ function travel(id) {
   if (!state.digs[id]) state.digs[id] = newDigData(id);
   show("dig");
   worldEnter();
-  me.x = 0; me.z = 13;
+  me.x = zoneX(id); me.z = 13;
   save();
   toast("Welcome to " + st.name + "!");
 }
@@ -749,9 +751,9 @@ function renderBook() {
       const b = bookOf(s), sp = SPECIES[s];
       h += '<div class="book-card"><canvas width="300" height="160" data-book="' + s + '"></canvas>';
       if (b.found) {
-        h += "<h4>" + sp.name + (sp.rare ? " ⭐" : "") + "</h4><p>" + sp.fact + "</p><p class=\"muted\">Found " + b.found + " · Museum " + b.museum + " · Revived " + b.revived + "</p>";
+        h += "<h4>" + sp.name + " " + RARITY[rarityOf(sp)].badge + "</h4><p>" + sp.fact + "</p><p class=\"muted\">Found " + b.found + " · Museum " + b.museum + " · Revived " + b.revived + "</p>";
       } else {
-        h += "<h4>???</h4><p class=\"muted\">" + (sp.rare ? "A rare one! " : "") + "Not found yet.</p>";
+        h += "<h4>??? " + RARITY[rarityOf(sp)].badge + "</h4><p class=\"muted\">" + (RARITY[rarityOf(sp)].label ? RARITY[rarityOf(sp)].label + "! " : "") + "Not found yet.</p>";
       }
       h += "</div>";
     });
@@ -900,6 +902,8 @@ function start(s) {
   updateTabs();
   show("dig");
   worldEnter();
+  me.x = zoneX(state.site); me.z = 13;
+  crew.forEach(w => { w.x = me.x + lerp(-6, 6, Math.random()); w.z = 12; });
   save();
 }
 

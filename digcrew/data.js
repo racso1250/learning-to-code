@@ -321,3 +321,99 @@ const REVIVE_COST = 150;
 const REVIVE_MIN = 50;   // a fossil needs at least this condition to be revived
 const PARK_TIMES = 3;    // Dino Kingdom pays this many times the museum price
 const TRAINED_TIMES = 5; // ...and this many for a raptor trained with the chamber
+
+// ================= More places and more dinosaurs =================
+Object.assign(SPECIES, {
+  iguanodon:      { name: "Iguanodon", plan: "hadro", size: 1.6, value: 280, color: "#7a8a5a", color2: "#4a5a35", fact: "It had a spiky thumb, like a built-in dagger!" },
+  maiasaura:      { name: "Maiasaura", plan: "hadro", opts: { bump: true }, size: 1.5, value: 260, color: "#9a8a6a", color2: "#6a5a40", fact: "Its name means 'good mother lizard': it looked after its babies." },
+  compsognathus:  { name: "Compsognathus", plan: "ornitho", size: 0.9, value: 150, color: "#7a9a5a", color2: "#4a6a35", fact: "One of the smallest dinosaurs, about the size of a chicken." },
+  microraptor:    { name: "Microraptor", plan: "raptor", size: 1.0, value: 320, color: "#2a2a3a", color2: "#4a6aa0", raptor: true, fact: "A tiny raptor with feathers on its arms AND legs, like four wings!" },
+  suchomimus:     { name: "Suchomimus", plan: "theropod", opts: { snout: true, longArms: true }, size: 1.45, value: 480, color: "#6a7a5a", color2: "#3a4a30", fact: "'Crocodile mimic': it had a long snout for catching fish." },
+  kentrosaurus:   { name: "Kentrosaurus", plan: "stego", size: 1.4, value: 380, color: "#8a7a4a", color2: "#c08a3a", fact: "A smaller cousin of Stegosaurus with sharp spikes down its back." },
+  pachycephalosaurus: { name: "Pachycephalosaurus", plan: "hadro", opts: { bump: true }, size: 1.4, value: 420, color: "#8a6a5a", color2: "#5a3a2a", fact: "It had a super-thick dome of bone on top of its head." },
+  allosaurus:     { name: "Allosaurus", plan: "theropod", size: 1.6, value: 650, color: "#8a6a4a", color2: "#5a3a2a", fact: "The top hunter of the Jurassic, long before T. rex." },
+  ceratosaurus:   { name: "Ceratosaurus", plan: "theropod", opts: { horns: true }, size: 1.45, value: 560, color: "#7a5a4a", color2: "#c05a3a", fact: "A hunter with a horn on its nose and bumps over its eyes." },
+  styracosaurus:  { name: "Styracosaurus", plan: "ceratops", opts: { noseHorn: true }, size: 1.6, value: 540, color: "#8a7a5a", color2: "#5a4a30", fact: "It had a long nose horn and big spikes all round its frill." },
+  diplodocus:     { name: "Diplodocus", plan: "sauropod", size: 1.7, value: 1100, color: "#7a8a8a", color2: "#4a5a5a", fact: "Super long, with a tail it could crack like a whip!" },
+  mamenchisaurus: { name: "Mamenchisaurus", plan: "sauropod", size: 1.75, value: 1300, color: "#8a8a7a", color2: "#5a5a4a", fact: "It had one of the longest necks of any animal ever." },
+  edmontosaurus:  { name: "Edmontosaurus", plan: "hadro", size: 1.7, value: 600, color: "#6a7a8a", color2: "#3a4a5a", fact: "A big duck-billed dinosaur that lived in huge herds." },
+  nodosaurus:     { name: "Nodosaurus", plan: "ankylo", size: 1.6, value: 640, color: "#7a6a5a", color2: "#4a3a2a", fact: "An armoured dinosaur covered in bony bumps." },
+  tarbosaurus:    { name: "Tarbosaurus", plan: "theropod", size: 1.75, value: 1100, color: "#6a5a5a", color2: "#3a2a2a", rare: true, fact: "T. rex's close cousin from Asia." },
+  titanosaurus:   { name: "Titanosaurus", plan: "sauropod", size: 1.8, value: 2200, color: "#8a7a6a", color2: "#5a4a3a", rare: true, fact: "A true titan: one of the heaviest animals that ever lived." },
+  tyrannotitan:   { name: "Tyrannotitan", plan: "theropod", size: 1.8, value: 1700, color: "#5a4a4a", color2: "#8a2a2a", rare: true, fact: "Its name means 'tyrant titan'. A giant hunter!" },
+  dakotaraptor:   { name: "Dakotaraptor", plan: "raptor", size: 1.8, value: 700, color: "#5a4a3a", color2: "#c08a3a", raptor: true, fact: "A giant feathered raptor that lived alongside T. rex." },
+  sinoceratops:   { name: "Sinoceratops", plan: "ceratops", opts: { noseHorn: true, smallFrill: true }, size: 1.6, value: 800, color: "#7a6a5a", color2: "#a04a3a", fact: "A horned dinosaur from China with curly hooks on its frill." },
+});
+Object.assign(SITES, {
+  fern:      { name: "Fern Gully", cost: 7000, hard: 1.25, layers: ["#6a8a4a", "#5a4a30", "#4a3a26", "#3a2c1c"], boulder: "#5a6050", dug: "#1c140c", top: "#5a9a3a",
+               species: ["iguanodon", "maiasaura", "compsognathus", "microraptor"], blurb: "A misty valley full of giant ferns." },
+  swamp:     { name: "Sunken Swamp", cost: 20000, hard: 1.55, layers: ["#5a6a3a", "#4a4a2a", "#3a3a22", "#2a2a18"], boulder: "#4a5040", dug: "#14140a", top: "#4a6a30",
+               species: ["suchomimus", "kentrosaurus", "pachycephalosaurus"], blurb: "Squelchy mud and spooky dead trees." },
+  canyon:    { name: "Thunder Canyon", cost: 28000, hard: 1.8, layers: ["#c06a3a", "#a04a2a", "#7a3420", "#5a2418"], boulder: "#6a4a3a", dug: "#2a1208", top: "#d08a5a",
+               species: ["allosaurus", "ceratosaurus", "styracosaurus", "diplodocus"], blurb: "Towering red cliffs where Jurassic giants are buried." },
+  crystal:   { name: "Crystal Peaks", cost: 40000, hard: 2.0, layers: ["#e8f0f8", "#a8b8d0", "#7888a8", "#58688a"], boulder: "#6a7a9a", dug: "#1a2030", top: "#f4f8ff",
+               species: ["mamenchisaurus", "edmontosaurus", "nodosaurus", "tarbosaurus"], blurb: "Snowy mountains sparkling with blue crystals." },
+  graveyard: { name: "Dino Graveyard", cost: 60000, hard: 2.2, layers: ["#9a9080", "#7a7060", "#5a5248", "#3a3430"], boulder: "#4a4440", dug: "#16120e", top: "#b0a890",
+               species: ["titanosaurus", "tyrannotitan", "dakotaraptor", "sinoceratops"], blurb: "Giant bones everywhere. The rarest dinosaurs of all!" },
+});
+// The places sit side by side in this order, cheapest first
+const SITE_ORDER = ["badlands", "dunes", "frost", "jungle", "fern", "ash", "amber", "swamp", "canyon", "crystal", "graveyard"];
+SITE_ORDER.forEach(k => { const v = SITES[k]; delete SITES[k]; SITES[k] = v; });
+const ZONE_W = 60;
+const zoneX = id => SITE_ORDER.indexOf(id) * ZONE_W;
+
+// ================= Super rare and legendary dinosaurs =================
+// Legendary fossils turned into something amazing underground, like real fossils that turn to opal or "fool's gold".
+// bone = what their bones look like in the ground.
+Object.assign(SPECIES, {
+  kosmoceratops:  { name: "Kosmoceratops", plan: "ceratops", opts: { browHorns: true, noseHorn: true }, size: 1.55, value: 1400, color: "#a07a4a", color2: "#c05a2a", superRare: true, fact: "It had 15 horns: the most of any dinosaur!" },
+  deinocheirus:   { name: "Deinocheirus", plan: "ornitho", opts: { bigClaws: true }, size: 1.8, value: 1500, color: "#8a6a5a", color2: "#5a3a2a", superRare: true, fact: "'Terrible hand': its arms alone were taller than a grown-up." },
+  yutyrannus:     { name: "Yutyrannus", plan: "theropod", size: 1.6, value: 1600, color: "#9a8a7a", color2: "#d0c0a0", superRare: true, fact: "A giant tyrant covered in fluffy feathers to keep warm." },
+  irritator:      { name: "Irritator", plan: "theropod", opts: { snout: true, longArms: true }, size: 1.45, value: 1500, color: "#5a7a5a", color2: "#c0a040", superRare: true, fact: "Named because its fossil was so annoying to put back together!" },
+  gigantoraptor:  { name: "Gigantoraptor", plan: "ornitho", opts: { crest: true, feathers: true }, size: 1.8, value: 1700, color: "#7a5a8a", color2: "#c05a5a", superRare: true, fact: "A feathery giant as tall as a giraffe's shoulders." },
+  carcharodontosaurus: { name: "Carcharodontosaurus", plan: "theropod", size: 1.8, value: 2000, color: "#7a6a5a", color2: "#4a3a2a", superRare: true, fact: "'Shark-toothed lizard': its teeth were shaped like a great white's." },
+  concavenator:   { name: "Concavenator", plan: "theropod", opts: { sail: true }, size: 1.3, value: 1800, color: "#8a5a3a", color2: "#d08a3a", superRare: true, fact: "It had a strange little hump on its back." },
+  nigersaurus:    { name: "Nigersaurus", plan: "sauropod", size: 1.4, value: 1900, color: "#8a8a6a", color2: "#5a5a3a", superRare: true, fact: "Its mouth was like a vacuum cleaner, with 500 teeth!" },
+  regaliceratops: { name: "Regaliceratops", plan: "ceratops", opts: { noseHorn: true }, size: 1.6, value: 2100, color: "#6a7a5a", color2: "#d0a030", superRare: true, fact: "Its frill looked like a king's crown, so it was nicknamed 'Hellboy'." },
+  zuul:           { name: "Zuul", plan: "ankylo", size: 1.7, value: 2300, color: "#5a5a4a", color2: "#3a3a2a", superRare: true, fact: "Named after a movie monster, with a spiky club tail." },
+  daspletosaurus: { name: "Daspletosaurus", plan: "theropod", size: 1.75, value: 2600, color: "#6a4a3a", color2: "#3a2a1a", superRare: true, fact: "'Frightful lizard': a fierce cousin of T. rex." },
+
+  goldenrex:      { name: "Golden Rex", plan: "theropod", size: 1.8, value: 9000, color: "#c8a040", color2: "#8a6a20", legendary: true,
+                    bone: { color: "#f0c040", metal: 0.85, glow: "#6a4a00" }, fact: "A T. rex whose bones turned into shining gold-coloured pyrite!" },
+  opalraptor:     { name: "Opal Raptor", plan: "raptor", size: 1.4, value: 8000, color: "#a0d0e0", color2: "#e0a0d0", raptor: true, legendary: true,
+                    bone: { color: "#e8f4ff", opal: true, glow: "#304050" }, fact: "Its bones turned into rainbow opal. Every bone shimmers a different colour!" },
+  icecrown:       { name: "Ice Crown", plan: "theropod", opts: { crest: true }, size: 1.5, value: 9500, color: "#a0c8e8", color2: "#ffffff", legendary: true,
+                    bone: { color: "#bfe8ff", metal: 0.2, glow: "#2a6aa0", see: true }, fact: "A crested hunter frozen in glittering ice for millions of years." },
+  jadebrachio:    { name: "Jade Brachiosaurus", plan: "sauropod", size: 1.6, value: 12000, color: "#4a9a6a", color2: "#2a6a4a", legendary: true,
+                    bone: { color: "#4ac08a", metal: 0.3, glow: "#0a4a2a" }, fact: "A giant whose bones turned to smooth green jade." },
+  moonstego:      { name: "Moonstone Stegosaurus", plan: "stego", size: 1.7, value: 11000, color: "#c8d0e8", color2: "#8090c0", legendary: true,
+                    bone: { color: "#e0e8ff", metal: 0.4, glow: "#4a5aa0" }, fact: "Its bones glow softly blue, like moonlight." },
+  obsidiangiga:   { name: "Obsidian Giganotosaurus", plan: "theropod", size: 1.8, value: 14000, color: "#2a2228", color2: "#ff5a20", legendary: true,
+                    bone: { color: "#2a2228", metal: 0.6, glow: "#c02a00" }, fact: "Black volcanic glass bones with glowing lava cracks!" },
+  amberquetz:     { name: "Amber Quetzalcoatlus", plan: "ptero", opts: { bigCrest: true }, size: 1.9, value: 13000, color: "#e0a040", color2: "#c06a20", legendary: true,
+                    bone: { color: "#ffb040", metal: 0.1, glow: "#a05000", see: true }, fact: "Trapped in golden amber, every bone glows like honey." },
+  rubyspino:      { name: "Ruby Spinosaurus", plan: "theropod", opts: { sail: true, snout: true, longArms: true }, size: 1.7, value: 16000, color: "#c02a3a", color2: "#ff6a6a", legendary: true,
+                    bone: { color: "#e0203a", metal: 0.5, glow: "#600010" }, fact: "Its bones turned into deep red ruby crystal." },
+  stormallo:      { name: "Storm Allosaurus", plan: "theropod", size: 1.7, value: 17000, color: "#3a4a6a", color2: "#80d0ff", legendary: true,
+                    bone: { color: "#a0e0ff", metal: 0.3, glow: "#2a8aff" }, fact: "Struck by lightning long ago, its bones still crackle with blue light." },
+  crystaltitan:   { name: "Crystal Titan", plan: "sauropod", size: 1.8, value: 22000, color: "#c0e0ff", color2: "#ffffff", legendary: true,
+                    bone: { color: "#d8f0ff", metal: 0.2, glow: "#5aa0e0", see: true }, fact: "A gigantic sauropod made entirely of clear crystal." },
+  spirittitan:    { name: "Spirit Titanosaurus", plan: "sauropod", size: 1.8, value: 30000, color: "#a0ffc0", color2: "#ffffff", legendary: true,
+                    bone: { color: "#c8ffd8", metal: 0.1, glow: "#30e070", see: true }, fact: "The legend of the Dino Graveyard: bones that glow a ghostly green." },
+});
+const MORE = {
+  badlands: ["kosmoceratops", "goldenrex"], dunes: ["deinocheirus", "opalraptor"], frost: ["yutyrannus", "icecrown"],
+  jungle: ["irritator", "jadebrachio"], fern: ["gigantoraptor", "moonstego"], ash: ["carcharodontosaurus", "obsidiangiga"],
+  amber: ["concavenator", "amberquetz"], swamp: ["nigersaurus", "rubyspino"], canyon: ["regaliceratops", "stormallo"],
+  crystal: ["zuul", "crystaltitan"], graveyard: ["daspletosaurus", "spirittitan"],
+};
+Object.keys(MORE).forEach(k => SITES[k].species.push(...MORE[k]));
+
+// How rare each dinosaur is
+function rarityOf(sp) { return sp.legendary ? "legendary" : sp.superRare ? "super" : sp.rare ? "rare" : "common"; }
+const RARITY = {
+  common: { weight: 3, label: "", badge: "" },
+  rare: { weight: 1, label: "Rare", badge: "⭐" },
+  super: { weight: 0.3, label: "Super rare", badge: "✨" },
+  legendary: { weight: 0.08, label: "LEGENDARY", badge: "🌟" },
+};

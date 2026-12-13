@@ -6,7 +6,7 @@
     <title>Dino Dig Crew</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap">
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
   </head>
   <body>
     <header id="top">
@@ -43,6 +43,7 @@
           <div class="canvas-wrap">
             <canvas id="dig" width="920" height="560"></canvas>
             <div id="toast"></div>
+            <div id="gate" hidden></div>
             <div id="bone-map" hidden title="Click to make it smaller or bigger">
               <div class="bm-head"><canvas id="bm-pic" width="120" height="64"></canvas><div><small>Bone Map</small><b id="bm-name"></b></div></div>
               <canvas id="bm" width="320" height="200"></canvas>
@@ -56,7 +57,7 @@
             <button class="tool" data-tool="dynamite"><b>3</b> Dynamite <span id="dyn-count"></span><small>Boom! Keep it away from bones</small></button>
             <button class="action" id="radar-btn"><b>R</b> Ground Radar <span id="radar-count"></span></button>
             <button class="action" id="chamber-btn" hidden><b>C</b> 📯 Call your raptors</button>
-            <p class="controls"><b>W A S D</b> walk · <b>Click &amp; hold</b> the ground to dig · <b>Right-drag</b> or <b>Q / E</b> turn the camera · <b>Scroll</b> zoom · <b>B</b> Fossil Book</p>
+            <p class="controls"><b>W A S D</b> walk · <b>Click &amp; hold</b> the ground to dig · <b>Right-drag</b> or <b>Q / E</b> turn the camera · <b>Scroll</b> zoom · <b>B</b> Fossil Book · <b>P</b> buy a permit at a fence</p>
             <h3>Crew</h3>
             <div id="crew-list"></div>
             <div class="small-buttons">
@@ -105,8 +106,8 @@
 
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
     <script src="../sounds.js"></script>
-    <script src="data.js?v=3"></script>
-    <script src="game.js?v=4"></script>
-    <script src="world3d.js?v=6"></script>
+    <script src="data.js?v=4"></script>
+    <script src="game.js?v=5"></script>
+    <script src="world3d.js?v=7"></script>
   </body>
 </html>
