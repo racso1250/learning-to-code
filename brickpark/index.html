@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Brick Dino Park</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;900&display=swap">
+    <link rel="stylesheet" href="style.css?v=4">
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+
+    <div id="hud" hidden>
+      <a class="home" href="../index.html">← Arcade</a>
+      <div id="rank"></div>
+      <div id="money"></div>
+      <div id="missions"></div>
+      <div id="pointer" hidden>⬆</div>
+      <div id="say" hidden></div>
+      <div id="prompt" hidden></div>
+      <div id="buildbar" hidden><div></div></div>
+      <div id="toast"></div>
+      <button id="fp-btn" hidden>🎉 Free Play (P)</button>
+      <div id="keys"><b>WASD</b> move · <b>Shift</b> run · <b>Space</b> jump · <b>E</b> smash / build / use · <b>F</b> whistle · <b>C</b> camera · <b>Drag</b> to look</div>
+    </div>
+
+    <div id="overlay" hidden></div>
+
+    <div id="title">
+      <div class="card">
+        <div class="logo">🦖🧱</div>
+        <h1>Brick Dino Park</h1>
+        <p>Everything here is built from toy bricks, even the dinosaurs! Start as a <b>Park Visitor</b>, do missions, and climb the ranks all the way to <b>Park Director</b> and <b>Brick Legend</b>.</p>
+        <div class="buttons">
+          <button id="continue" hidden>▶ Continue</button>
+          <button id="new">🧱 New game</button>
+        </div>
+        <p class="hint">WASD to move · E to smash, build (hold) and use things · F to whistle · Space to jump · drag the mouse to look around</p>
+      </div>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="../sounds.js"></script>
+    <script src="world.js?v=7"></script>
+    <script src="actors.js?v=7"></script>
+    <script src="attractions.js?v=2"></script>
+    <script src="game.js?v=7"></script>
+  </body>
+</html>
