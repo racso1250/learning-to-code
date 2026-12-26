@@ -102,7 +102,7 @@ function iconArt(ch) {
   ch = ch.replace(/\ufe0f/g, "");
   if (ICONS[ch]) return psprite("ic" + ch, 18, 18, ICONS[ch], EDGE);
   // Anything we haven't drawn gets squashed down to 16 chunky pixels
-  const s = sprite("gen" + ch, 48, 48, c => glyph(c, ch, 38, 24, 38)); return psprite("ic" + ch, 18, 18, c => c.drawImage(s, 1, 1), EDGE);
+  const s = sprite("gen" + ch, 48, 48, c => glyph(c, ch + "\ufe0f", 38, 24, 38)); return psprite("ic" + ch, 18, 18, c => c.drawImage(s, 1, 1), EDGE);
 }
 const urls = {}, urlOf = ch => urls[ch] || (urls[ch] = iconArt(ch).toDataURL());
 function ico(ch) { return '<img class="ico" alt="" src="' + urlOf(ch) + '">'; }

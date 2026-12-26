@@ -100,16 +100,18 @@ const bark = (c, x, y, w, h, col = "#8a5636") => { for (let j = 0; j < h; j++) f
 
 // ================= The land =================
 // Painted one pixel at a time. "field" is 1 deep inside a path or lake and 0 far away, so edges come out rounded.
-function paintLand(map, W, H, season, Z) {
+function paintLand(map, right, H, season, Z, left) {
+  const W = right - left;
   const w = W * 16, h = H * 16, X0 = Z.x * 16, Y0 = Z.y * 16, X1 = X0 + Z.w * 16, Y1 = Y0 + Z.h * 16, c = document.createElement("canvas"); c.width = Z.w * 16; c.height = Z.h * 16;
   const x = c.getContext("2d"), I = x.createImageData(c.width, c.height), D = I.data, P = PAL[season], R = seeded(77), town = Z.x === 68 && Z.y === 0;
-  const mask = kinds => { const m = new Float32Array((W + 2) * (H + 2)); for (let j = 0; j < H + 2; j++) for (let i = 0; i < W + 2; i++) m[j * (W + 2) + i] = kinds.includes(map[Math.max(0, Math.min(H - 1, j - 1))][Math.max(0, Math.min(W - 1, i - 1))]) ? 1 : 0; return m; };
-  const field = (m, px, py) => { const a = px / 16 + 0.5, b = py / 16 + 0.5, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, k = j * (W + 2) + i; return (m[k] * (1 - u) + m[k + 1] * u) * (1 - v) + (m[k + W + 2] * (1 - u) + m[k + W + 3] * u) * v; };
-  const MP = mask("pk"), MK = mask("k"), MW = mask("wd");
+  const mask = kinds => { const m = new Float32Array((W + 2) * (H + 2)); for (let j = 0; j < H + 2; j++) for (let i = 0; i < W + 2; i++) m[j * (W + 2) + i] = kinds.includes(map[Math.max(0, Math.min(H - 1, j - 1))][left + Math.max(0, Math.min(W - 1, i - 1))]) ? 1 : 0; return m; };
+  const field = (m, px, py) => { const a = px / 16 + 0.5 - left, b = py / 16 + 0.5, i = Math.floor(a), j = Math.floor(b), u = a - i, v = b - j, k = j * (W + 2) + i; return (m[k] * (1 - u) + m[k + 1] * u) * (1 - v) + (m[k + W + 2] * (1 - u) + m[k + W + 3] * u) * v; };
+  const MP = mask("pk"), MK = mask("k"), MW = mask("wd"), MS = mask("s"), sea = Y0 >= 76 * 16, sandy = X0 < 0 ? "#e6bc74" : "#f0d894";
   const set = (p, col) => { const q = parse(col); D[p] = q[0]; D[p + 1] = q[1]; D[p + 2] = q[2]; D[p + 3] = 255; };
   const bankTop = season === 3 ? "#f4f8ff" : shade(P.grass, 0.25), dirt = season === 3 ? "#8d86a0" : "#9a6a42";
   for (let y = Y0; y < Y1; y++) for (let i = X0; i < X1; i++) {
-    const p = ((y - Y0) * c.width + i - X0) * 4, wob = (noise(i / 5, y / 5) - 0.5) * 0.2, wet = field(MW, i, y) + wob * 0.6;
+    const p = ((y - Y0) * c.width + i - X0) * 4, W0 = field(MW, i, y), K0 = field(MK, i, y), P0 = field(MP, i, y), S0 = sea ? field(MS, i, y) : 0, wob = W0 || K0 || P0 || S0 ? (noise(i / 5, y / 5) - 0.5) * 0.2 : 0, wet = W0 + wob * 0.6;
+    if (sea && wet > 0.5) { const rip = noise(i / 10, y / 2.6); set(p, wet < 0.57 ? "#f4fbff" : shade(X0 < 0 ? "#3f9ac0" : "#2f8fd0", (wet < 0.75 ? 0.42 : wet < 0.97 ? 0.22 : 0) + (rip > 0.8 ? 0.2 : rip < 0.18 ? -0.08 : 0))); continue; }
     if (wet > 0.5) {
       // A muddy bank along the top edge, then foam, then deeper and deeper water
       const up = n => field(MW, i, Math.max(0, y - n)) + wob * 0.6 < 0.5;
@@ -117,7 +119,7 @@ function paintLand(map, W, H, season, Z) {
       else { const deep = wet > 0.94 ? -0.12 : wet < 0.62 ? 0.28 : 0.06, rip = noise(i / 9, y / 2.4); set(p, wet < 0.545 ? "#d8f0fc" : shade(P.water, deep + (rip > 0.8 ? 0.18 : rip < 0.2 ? -0.08 : 0))); }
       continue;
     }
-    const pave = field(MK, i, y) + (town ? 0 : wob * 0.3), path = field(MP, i, y) + wob;
+    const pave = K0 + (town ? 0 : wob * 0.3), path = P0 + wob;
     if (pave > 0.5) {
       const row = Math.floor(y / 7), off = row % 2 * 5 + Math.floor(hash(row, 7) * 4), col = Math.floor((i + off) / 10), fx = (i + off) % 10, fy = y % 7;
       if (fx === 0 || fy === 0 || pave < 0.54) set(p, season === 3 ? "#a9a4b8" : "#8f7d74"); else set(p, shade("#c8b49c", (hash(col, row) - 0.5) * 0.16 + (fy === 1 || fx === 1 ? 0.22 : fy === 6 ? -0.16 : 0) + (hash(i, y) < 0.015 ? -0.12 : 0)));
@@ -127,11 +129,12 @@ function paintLand(map, W, H, season, Z) {
       const n = noise(i / 7 + 40, y / 5); set(p, shade(P.path, path < 0.56 ? -0.27 : path < 0.62 ? -0.1 : n > 0.72 ? 0.2 : n < 0.27 ? -0.1 : hash(i, y) < 0.025 ? -0.25 : 0.04));
       continue;
     }
+    if (S0 + wob > 0.5 || (W0 > 0.08 && S0 > 0.08)) { const n = noise(i / 16, y / 5) * 0.7 + noise(i / 5, y / 3) * 0.3; set(p, shade(sandy, wet > 0.22 ? -0.2 : n > 0.66 ? 0.22 : n < 0.3 ? -0.09 : hash(i, y) < 0.02 ? -0.2 : 0.05)); continue; }
     // Grass: big soft patches, with a sprinkle of darker and lighter pixels where they meet
     const n = noise(i / 34, y / 26) * 0.65 + noise(i / 9 + 9, y / 7) * 0.35 + (hash(i, y) - 0.5) * 0.09;
     let col = n > 0.62 ? shade(P.grass, 0.13) : n < 0.38 ? shade(P.grass, -0.1) : P.grass; if (path > 0.4 || wet > 0.4) col = shade(P.dark, wet > 0.4 ? 0 : 0.05); if (wet > 0.46) col = bankTop;
     // Your farm has patches of bare earth
-    if (i < 35 * 16 && y > 9 * 16 && y < 34 * 16) { const e = noise(i / 40 + 3, y / 30 + 9) * 0.75 + noise(i / 8, y / 7 + 5) * 0.25 + (hash(i, y) - 0.5) * 0.06; if (e > 0.58) col = shade(P.path, e < 0.6 ? -0.25 : (noise(i / 6, y / 5) > 0.7 ? 0.14 : -0.06) + (hash(i, y) < 0.03 ? -0.25 : 0)); }
+    if (i < 35 * 16 && y > 9 * 16 && y < 54 * 16) { const e = noise(i / 40 + 3, y / 30 + 9) * 0.75 + noise(i / 8, y / 7 + 5) * 0.25 + (hash(i, y) - 0.5) * 0.06; if (e > 0.58) col = shade(P.path, e < 0.6 ? -0.25 : (noise(i / 6, y / 5) > 0.7 ? 0.14 : -0.06) + (hash(i, y) < 0.03 ? -0.25 : 0)); }
     set(p, col);
   }
   x.putImageData(I, 0, 0); x.translate(-X0, -Y0);
@@ -148,8 +151,8 @@ function paintLand(map, W, H, season, Z) {
   // Pebbles on the paths
   for (let n = 0; n < Z.w * Z.h * 0.6; n++) { const a = X0 + Math.floor(R() * (X1 - X0)), b = Y0 + Math.floor(R() * (Y1 - Y0)); if (map[b >> 4][a >> 4] !== "p") continue; dotpx(x, a, b, 2, 2, shade(P.path, -0.3)); dotpx(x, a, b, 2, 1, shade(P.path, 0.45)); }
   // Wooden bridges and the pier
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (map[j][i] === "d") {
-    const near = "dp", tall = !near.includes(map[j][i - 1]) || !near.includes(map[j][i + 1]) ? !near.includes(map[j][i - 1]) && map[j][i + 1] === "d" || !near.includes(map[j][i + 1]) && map[j][i - 1] === "d" : false, a = i * 16, b = j * 16;
+  for (let j = 0; j < H; j++) for (let i = left; i < right; i++) if (map[j][i] === "d") {
+    const near = "dpk", tall = !near.includes(map[j][i - 1]) || !near.includes(map[j][i + 1]) ? !near.includes(map[j][i - 1]) && map[j][i + 1] === "d" || !near.includes(map[j][i + 1]) && map[j][i - 1] === "d" : false, a = i * 16, b = j * 16;
     for (let k = 0; k < 4; k++) { const t = shade("#b98248", (hash(tall ? j * 4 + k : i * 4 + k, 5) - 0.5) * 0.3); if (tall) { dotpx(x, a, b + k * 4, 16, 4, t); dotpx(x, a, b + k * 4, 16, 1, shade(t, 0.25)); dotpx(x, a, b + k * 4 + 3, 16, 1, "#6a4028"); } else { dotpx(x, a + k * 4, b, 4, 16, t); dotpx(x, a + k * 4, b, 1, 16, shade(t, 0.25)); dotpx(x, a + k * 4 + 3, b, 1, 16, "#6a4028"); } }
     const rail = (rx, ry, rw, rh) => { dotpx(x, rx - 1, ry - 1, rw + 2, rh + 2, "#4a2a20"); dotpx(x, rx, ry, rw, rh, "#d6a05c"); };
     if (map[j - 1] && map[j - 1][i] === "w") rail(a, b, 16, 2); if (map[j + 1] && map[j + 1][i] === "w") { rail(a, b + 13, 16, 2); dotpx(x, a, b + 16, 16, 3, "rgba(20,20,70,.4)"); } if (map[j][i - 1] === "w") rail(a, b, 2, 16); if (map[j][i + 1] === "w") rail(a + 13, b, 2, 16);
@@ -169,10 +172,10 @@ function paintLand(map, W, H, season, Z) {
   return c;
 }
 function chunky(c) { const o = document.createElement("canvas"); o.width = c.width / PX; o.height = c.height / PX; const x = o.getContext("2d"); x.imageSmoothingEnabled = false; x.drawImage(c, 0, 0, o.width, o.height); return o; }
-function caveLand(W, H, floor) {
+function caveLand(W, H, floor, kind) {
   // Every five floors the cave changes colour
-  const w = W * 16, h = H * 16, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"), n5 = Math.floor((floor - 1) / 5) % 4;
-  const ground = ["#7a6680", "#5f7a92", "#8a5f6e", "#5f8474"][n5], wall = ["#5c4668", "#3f587a", "#743f50", "#3f6858"][n5], glow = ["#d59bff", "#8fe4ff", "#ffb08a", "#a4ffb4"][n5];
+  const w = W * 16, h = H * 16, c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"), n5 = kind === "ruins" ? 4 : kind === "fire" ? 5 : kind === "temple" ? 6 : Math.floor((floor - 1) / 5) % 4;
+  const ground = ["#7a6680", "#5f7a92", "#8a5f6e", "#5f8474", "#c89c60", "#6a4448", "#7c948c"][n5], wall = ["#5c4668", "#3f587a", "#743f50", "#3f6858", "#a87440", "#4a2830", "#466a62"][n5], glow = ["#d59bff", "#8fe4ff", "#ffb08a", "#a4ffb4", "#ffe07a", "#ff8a3a", "#8affd8"][n5];
   for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
     const wob = noise(i / 6 + floor, y / 6) * 5, edge = Math.min(i, w - 1 - i, h - 1 - y) - 9 - wob, topWall = y < 17 + wob;
     if (edge < 0 || y < 5) { dotpx(x, i, y, 1, 1, edge > -2 ? shade(wall, -0.35) : shade(wall, -0.75 + noise(i / 9, y / 9) * 0.1)); continue; }
@@ -203,11 +206,14 @@ function treeArt(kind, season) {
 }
 const bushArt = season => psprite("bush" + season, 26, 22, c => { lumps(c, [[8, 13, 6], [18, 13, 6], [13, 9, 7], [13, 14, 6]], PAL[season].tree2, 0.45); if (season < 3) for (let i = 0; i < 7; i++) dotpx(c, 5 + i * 5 % 16, 7 + i * 7 % 10, 2, 2, ["#ff8fb0", "#fff0a0", "#e84a4a"][season]); }, shade(PAL[season].tree2[0], -0.45), [13, 19, 11]);
 function objArt(k, o, season) {
+  if (k === "lava") return lavaArt();
+  const adv = advObjArt(k, o); if (adv) return adv; const odd = extraArt(k, o); if (odd) return odd;
+  if (DECOR[k]) return smallArt(k, season);
   const P = PAL[season];
   if (k === "weed") return psprite("weed" + season, 18, 18, c => { [[4, 7], [6, 4], [8, 6], [10, 2], [12, 5], [14, 8]].forEach(([i, y], n) => { for (let j = y; j < 16; j++) dotpx(c, i + (j < y + 3 ? (n % 2 ? 1 : -1) : 0), j, 2, 1, j < y + 3 ? P.light : n % 2 ? P.tree2[2] : P.tree2[1]); }); }, shade(P.tree2[0], -0.3), [9, 15, 7]);
   if (k === "rock") return psprite("rock" + (o.ore || "") + season, 20, 18, c => {
     lumps(c, [[7, 10, 6], [13, 10, 6], [10, 7, 6]], ["#4a4666", "#666286", "#8683a3", "#aaa8bf", "#d6d5e0"], 0.22, 5); dotpx(c, 9, 8, 1, 4, "#5a5678"); dotpx(c, 10, 11, 3, 1, "#5a5678"); if (season === 3 && !o.ore) { dotpx(c, 5, 3, 9, 2, "#ffffff"); dotpx(c, 4, 5, 6, 1, "#e4eefa"); }
-    const q = { copper: "#e8782a", silver: "#e6f0fa", star: "#ffd63a", ruby: "#ee3558", sapphire: "#3a8cf0", crystal: "#e07cf5" }[o.ore]; if (q) [[4, 8], [11, 5], [13, 11], [8, 12]].forEach(([i, y]) => { dotpx(c, i - 1, y - 1, 5, 5, "#38304e"); dotpx(c, i, y, 3, 3, q); dotpx(c, i, y, 2, 1, shade(q, 0.7)); dotpx(c, i + 2, y + 2, 1, 1, shade(q, -0.4)); });
+    const q = { copper: "#e8782a", silver: "#e6f0fa", star: "#ffd63a", ruby: "#ee3558", sapphire: "#3a8cf0", crystal: "#e07cf5", sunstone: "#ffb02a", emberstone: "#ff5a2a" }[o.ore]; if (q) [[4, 8], [11, 5], [13, 11], [8, 12]].forEach(([i, y]) => { dotpx(c, i - 1, y - 1, 5, 5, "#38304e"); dotpx(c, i, y, 3, 3, q); dotpx(c, i, y, 2, 1, shade(q, 0.7)); dotpx(c, i + 2, y + 2, 1, 1, shade(q, -0.4)); });
   }, "#2c2444", [10, 15, 9]);
   if (k === "log") return psprite("log" + season, 20, 16, c => { for (let i = 2; i < 15; i++) for (let y = 6; y < 13; y++) dotpx(c, i, y, 1, 1, shade("#8a5434", (8 - y) * 0.09 - (hash(i >> 2, y) < 0.3 ? 0.2 : 0))); for (let y = 0; y < 7; y++) for (let i = 0; i < 4; i++) dotpx(c, 14 + i, 6 + y, 1, 1, "#e0b478"); dotpx(c, 15, 8, 2, 3, "#a5744a"); dotpx(c, 5, 3, 2, 4, "#8a5434"); dotpx(c, 4, 2, 2, 2, P.tree2[3]); if (season === 3) dotpx(c, 3, 5, 10, 2, "#ffffff"); }, EDGE, [10, 13, 8]);
   if (k === "stump") return psprite("stump" + season, 26, 24, c => { for (let y = 8; y < 21; y++) { const h = 8 + (y > 16 ? y - 16 : 0); for (let i = -h; i < h; i++) dotpx(c, 13 + i, y, 1, 1, shade("#8a5434", -i / h * 0.25 - (hash(i + 20 >> 1, 3) < 0.35 ? 0.22 : 0))); } for (let j = -4; j <= 4; j++) for (let i = -8; i < 8; i++) { const d = Math.hypot((i + 0.5) / 8, j / 4.4); if (d <= 1) dotpx(c, 13 + i, 8 + j, 1, 1, d > 0.86 ? "#a5744a" : Math.floor(d * 7) % 2 ? "#c89458" : "#e6c088"); } lumps(c, [[5, 18, 3], [19, 19, 2.5]], P.tree2, 0.4); if (season === 3) dotpx(c, 7, 5, 11, 3, "#ffffff"); }, EDGE, [13, 21, 12]);
@@ -218,6 +224,7 @@ function objArt(k, o, season) {
   if (k === "lantern") return psprite("lan", 16, 26, c => { const q = (...r) => dotpx(c, ...r); bark(c, 7, 12, 2, 12); q(4, 3, 8, 9, "#6c4a3a"); q(5, 4, 6, 7, "#ffd35a"); q(6, 5, 3, 4, "#fff6c8"); q(3, 2, 10, 2, "#c8483c"); q(5, 1, 6, 1, "#ee8468"); }, EDGE, [8, 24, 5]);
   if (k === "fence") return psprite("fence" + season, 18, 20, c => { const q = (...r) => dotpx(c, ...r); [8, 13].forEach(y => { q(0, y, 18, 3, "#c08850"); q(0, y, 18, 1, "#e6b478"); q(0, y + 2, 18, 1, "#8a5434"); }); [3, 12].forEach(x => { q(x, 4, 3, 14, "#b07844"); q(x, 4, 1, 14, "#e6b478"); q(x + 2, 5, 1, 13, "#7a4a30"); q(x, 3, 3, 1, season === 3 ? "#ffffff" : "#e6b478"); }); }, EDGE, [9, 17, 8]);
   if (k === "gnome") return psprite("gnome", 16, 24, c => { const q = (...r) => dotpx(c, ...r); q(4, 14, 8, 7, "#3a76b8"); q(4, 14, 2, 7, "#6aa4dc"); q(4, 17, 8, 1, "#3a2028"); q(7, 17, 2, 1, "#ffc93a"); q(4, 21, 3, 1, "#5a3226"); q(9, 21, 3, 1, "#5a3226"); q(4, 9, 8, 4, "#f0c090"); q(5, 10, 1, 1, "#2a1626"); q(10, 10, 1, 1, "#2a1626"); q(7, 11, 2, 1, "#e07a60"); q(4, 12, 8, 4, "#ffffff"); q(6, 16, 4, 2, "#e4dcea"); [[3, 8, 10], [4, 6, 8], [5, 4, 6], [6, 2, 4], [8, 0, 2]].forEach(r => { q(r[0], r[1], r[2], 2, "#c8342c"); q(r[0], r[1], 2, 2, "#ee6a50"); }); }, EDGE, [8, 21, 6]);
+  if (k === "forage" && ITEMS[o.id].icon >= "\ue000" && ITEMS[o.id].icon < "\uf000") return iconArt(ITEMS[o.id].icon);
   if (k === "forage") return sprite("for" + o.id, 48, 48, x => { shadow(x, 24, 40, 12); x.font = "28px sans-serif"; x.textAlign = "center"; x.fillText(ITEMS[o.id].icon, 24, 36); });
   const rungs = (c, x, y, h) => { [x, x + 8].forEach(i => { dotpx(c, i, y, 2, h, "#c08850"); dotpx(c, i, y, 1, h, "#f0c888"); }); for (let j = y + 2; j < y + h - 1; j += 4) { dotpx(c, x + 1, j, 8, 2, "#a5683c"); dotpx(c, x + 1, j, 8, 1, "#e6b478"); } };
   if (k === "ladder") return psprite("ladder", 18, 18, c => { for (let y = 0; y < 14; y++) { const h = Math.round(8 * Math.sqrt(1 - ((y - 6.5) / 7.5) ** 2)); dotpx(c, 9 - h, 2 + y, h * 2, 1, "#0e0818"); } rungs(c, 4, 3, 13); }, "#6c6888");
@@ -284,24 +291,35 @@ function decoArt(k, season) {
 }
 
 // ================= Buildings =================
-function houseArt(id, b, season, level) {
+function houseArt(id, b, season, level, style = "") {
   const up = level || 0, W = b.w * 16 + 14, base = 98, top = base - 33, ridge = top - 36 - up * 5, mid = W / 2;
-  return psprite("b" + id + season + up, W, 102, c => {
+  return psprite("b" + id + style + season + up, W, 102, c => {
     const wood = "#8a5434", L = 7, R = W - 7;
     if (["house", "cafe", "smith"].includes(id)) { for (let y = ridge - 5; y < ridge + 16; y++) for (let i = 0; i < 9; i++) dotpx(c, W - 28 + i, y, 1, 1, y < ridge - 2 ? "#6a4a52" : shade("#b06450", (y % 4 === 0 || (i + (y >> 2) % 2 * 2) % 5 === 0 ? -0.35 : 0.05) - i * 0.02)); }
     // Wooden walls on a stone base
     for (let y = top - 3; y < base; y++) for (let i = L; i < R; i++) {
       if (y >= base - 6) { const r = (y - base + 6) >> 1 > 1 ? 1 : 0, q = (i + r * 4) % 8; dotpx(c, i, y, 1, 1, shade("#9a92a4", q === 0 || (base - y) % 3 === 0 ? -0.4 : (hash((i + r * 4) >> 3, r) - 0.5) * 0.35 + 0.05)); continue; }
+      if (b.kind && b.kind !== "boards") {
+        const kind = b.kind, dark = y < top + 6 ? 0.25 : 0, r6 = Math.floor(y / 6), q6 = (i + r6 % 2 * 5) % 10; let k = 0, col = b.wall;
+        if (kind === "logs") k = [0.28, 0.08, -0.08, -0.22, -0.5][y % 5] + (hash(i >> 2, Math.floor(y / 5)) < 0.12 ? -0.14 : 0);
+        else if (kind === "stone") k = q6 === 0 || y % 6 === 5 ? -0.4 : (hash(Math.floor((i + r6 % 2 * 5) / 10), r6) - 0.5) * 0.4 + (y % 6 === 0 ? 0.15 : 0);
+        else if (kind === "planks") k = (i - L) % 6 === 0 ? -0.28 : (i - L) % 6 === 1 ? 0.2 : (hash(Math.floor((i - L) / 6), 4) - 0.5) * 0.12;
+        else if (kind === "beams") { if ((i - L) % 19 < 3 || y === top + 9 || y === top + 10 || (y - top - 11 + 40) % 60 === (i - L) % 19 - 3 + 40) { col = "#7a4a30"; k = (i - L) % 19 === 0 ? 0.2 : 0; } else k = (hash(i, y) - 0.5) * 0.06; }
+        else k = -(i - mid) / mid * 0.14 + (hash(i >> 1, y >> 1) < 0.06 ? -0.08 : 0);
+        dotpx(c, i, y, 1, 1, shade(col, k - dark)); continue;
+      }
       const r = Math.floor(y / 5); dotpx(c, i, y, 1, 1, shade(b.wall, (y % 5 === 4 ? -0.27 : y % 5 === 0 ? 0.12 : 0) + (hash(Math.floor((i + r * 17) / 26), r) - 0.5) * 0.12 - (y < top + 6 ? 0.28 : 0)));
     }
     [L, R - 4].forEach(i => bark(c, i, top, 4, base - top, wood));
     // Shingles: every one is a slightly different shade
     for (let y = ridge; y < top + 5; y++) {
-      const t = (y - ridge) / (top + 5 - ridge), x0 = Math.round(12 - 11 * t ** 0.8);
+      const t = (y - ridge) / (top + 5 - ridge), x0 = b.top === "spots" ? Math.round(mid - Math.max(5, (mid - 1) * Math.sqrt(Math.min(1, t * (2 - t) + 0.02)))) : Math.round(12 - 11 * t ** 0.8);
       for (let i = x0; i < W - x0; i++) {
         const r = Math.floor((y - ridge) / 5), f = (y - ridge) % 5, q = (i + r % 2 * 3) % 7; let col = shade(b.roof, (hash(Math.floor((i + r % 2 * 3) / 7), r) - 0.5) * 0.26 + (f === 4 ? -0.38 : f === 0 ? 0.2 : 0) + (q === 0 ? -0.22 : 0) + 0.1 - t * 0.12 - (i > W - x0 - 4 ? 0.2 : 0));
+        if (b.top === "straw") col = shade(b.roof, (hash(i, y >> 2) - 0.5) * 0.4 - (y - ridge) % 11 / 11 * 0.16 - t * 0.1);
+        if (b.top === "spots") { col = shade(b.roof, 0.22 - t * 0.4 - (i - mid) / mid * 0.16); for (const [u, v, w] of [[-20, 12, 5], [2, 7, 6], [25, 15, 5], [-33, 28, 5], [-5, 25, 4], [14, 29, 5], [38, 30, 4]]) if (Math.hypot(i - mid - u, y - ridge - v) < w) col = "#fff6e4"; }
         if (season === 3) { const edge = 0.52 + noise(i / 5, 2) * 0.3; if (t < edge) col = t > edge - 0.09 ? "#a8bedc" : hash(i, y) < 0.06 ? "#d5e3f3" : "#f8fbff"; }
-        if (y > top + 2) col = shade(wood, y === top + 4 ? -0.4 : 0.1); if (y < ridge + 2) col = season === 3 ? "#ffffff" : shade(b.roof, y === ridge ? 0.45 : 0.25);
+        if (y > top + 2) col = shade(wood, y === top + 4 ? -0.4 : 0.1); if (y < ridge + 2) col = season === 3 ? "#ffffff" : shade(b.top === "straw" ? "#a8783a" : b.roof, y === ridge ? 0.45 : 0.25);
         dotpx(c, i, y, 1, 1, col);
       }
     }
@@ -321,30 +339,32 @@ function houseArt(id, b, season, level) {
       [L, mid - 13, mid + 10, R - 3].forEach(i => { dotpx(c, i, top + 5, 3, 24, "#d6a05c"); dotpx(c, i, top + 5, 1, 24, "#f0c888"); dotpx(c, i + 2, top + 5, 1, 24, "#8a5434"); });
       [[L + 3, mid - 13], [mid + 13, R - 3]].forEach(([p, q]) => { dotpx(c, p, base - 12, q - p, 2, "#e6b478"); for (let i = p + 2; i < q - 1; i += 4) dotpx(c, i, base - 10, 1, 5, "#c08850"); });
     }
-    // Your house starts out old: a mossy, patched roof and boards that need fixing. Felix can make it lovely
+    // Your house starts out old: a mossy, patched roof and boards that need fixing. You can build it bigger
     if (id === "house" && !up) {
       for (const [i, y, w, h] of [[16, ridge + 7, 13, 8], [W - 30, ridge + 16, 12, 8]]) { dotpx(c, i, y, w, h, "#5a2a22"); for (let k = 0; k < 3; k++) { dotpx(c, i + (k % 2), y + k * 3 - 1, w, 2, shade("#b87c48", k * 0.1 - 0.1)); dotpx(c, i + 1 + k % 2, y + k * 3 - 1, 1, 1, "#3a2028"); dotpx(c, i + w - 1, y + k * 3 - 1, 1, 1, "#3a2028"); } }
       if (season < 3) for (let i = 8; i < W - 8; i++) { const n = noise(i / 4, 7); if (n > 0.5) for (let y = 0; y < (n - 0.4) * 16; y++) dotpx(c, i, top + 2 - y, 1, 1, hash(i, y) < 0.4 ? "#8fb84c" : "#5f8a3a"); }
       dotpx(c, L + 5, top + 12, 11, 2, "#8a7a60"); dotpx(c, R - 18, top + 9, 10, 2, "#8a7a60");
     }
     if (up) [mid - 24, mid + 14].forEach(i => window(i, ridge + 12, 10, 10));
+    // The grocery has a stripy cover over the front
+    if (id === "work") [[L + 3, mid - 9], [mid + 9, R - 3]].forEach(([p, q]) => { for (let i = p; i < q; i++) for (let y = 0; y < 8; y++) if (y < 7 || Math.floor((i - p) / 4) % 2 === 0) dotpx(c, i, base - 33 + y, 1, 1, Math.floor((i - p) / 4) % 2 ? "#fff8ec" : shade("#d8483c", y < 2 ? 0.2 : 0)); });
+  houseExtra(id, style, c, L, R, mid, top, base, ridge, season);
   if (b.sign) { dotpx(c, mid - 11, top - 11, 22, 21, "#4c2a22"); dotpx(c, mid - 10, top - 10, 20, 19, "#c98d52"); dotpx(c, mid - 9, top - 9, 18, 17, "#f6e2b4"); c.drawImage(iconArt(b.sign), mid - 9, top - 10); }
   }, "#2e1a2c", [mid, base, W / 2 - 3]);
 }
-// The Great Hive Tree lights up a little more with each queen that comes home
-function hiveTree(x, cx, by, season, queens, t) {
-  const gold = queens.length === 6, L = gold ? ["#8a4a1c", "#c47a20", "#eba92c", "#ffd252", "#fff3a6"] : PAL[season].tree2;
-  put(x, psprite("great" + season + queens.length, 116, 124, c => {
+// The Great Tree lights up a little more with every five lanterns
+function hiveTree(x, cx, by, season, n, t, door) {
+  const gold = n >= 5, L = gold ? ["#8a4a1c", "#c47a20", "#eba92c", "#ffd252", "#fff3a6"] : PAL[season].tree2;
+  put(x, psprite("great" + season + n + (door ? "d" : ""), 116, 124, c => {
     for (let y = 62; y < 120; y++) { const t = (y - 62) / 58, half = Math.round(13 + Math.max(0, t - 0.55) ** 2 * 85); for (let i = -half; i <= half; i++) if (y < 117 || (i + 60) % 9 < 6) dotpx(c, 58 + i, y, 1, 1, shade("#8c5a3a", -i / half * 0.28 - (y < 78 ? 0.45 : 0) - (hash(Math.round(i / 2 - i * t * 0.3) + 40, y >> 3) < 0.3 ? 0.28 : 0) + (hash(i + 90, y >> 2) > 0.86 ? 0.18 : 0))); }
-    for (let y = -10; y <= 10; y++) for (let i = -8; i <= 8; i++) { const d = Math.hypot(i / 8, y / 10); if (d < 1) dotpx(c, 58 + i, 98 + y, 1, 1, d > 0.82 ? "#4a2a24" : queens.length ? shade("#ffc23a", 0.5 - d * 0.7) : "#2a1822"); }
+    for (let y = -10; y <= 10; y++) for (let i = -8; i <= 8; i++) { const d = Math.hypot(i / 8, y / 10); if (d < 1) dotpx(c, 58 + i, 98 + y, 1, 1, d > 0.82 ? "#4a2a24" : door ? shade("#1a1430", 0.25 - d * 0.2) : n ? shade("#ffc23a", 0.5 - d * 0.7) : "#2a1822"); }
     lumps(c, [[58, 22, 21], [32, 34, 20], [84, 34, 20], [20, 50, 15], [96, 50, 15], [58, 38, 24], [38, 58, 15], [78, 58, 15], [58, 60, 16]], L, 0.42, 5);
   }, shade(L[0], -0.45), [58, 118, 40]), cx - 174, by - 354);
-  QUEENS.forEach((q, i) => {
-    const a = cx - 100 + i * 40, y = by - 150 + Math.sin(i * 2.4) * 34, on = queens.includes(q.id), s = Math.sin(t * 1.5 + i) * 3;
-    line(x, [[a, y - 26], [a + s, y]], LINE, 2);
-    if (on) dot(x, a + s, y + 9, 21 + Math.sin(t * 3 + i) * 2, q.c + "55");
-    [[0, 9], [8, 12], [16, 9]].forEach(([o, r]) => { dot(x, a + s, y + o, r + 1.8, LINE, 6.5); dot(x, a + s, y + o, r, on ? q.c : "#8a8088", 5); });
-  });
+  if (door) for (let i = 0; i < 5; i++) { x.globalAlpha = 0.35; pdot(x, cx + Math.sin(t * 1.3 + i * 2) * 26, by - 66 - ((t * 22 + i * 22) % 90), 7, "#a8a4b8"); x.globalAlpha = 1; }
+  for (let i = 0; i < 5; i++) {
+    const a = cx - 100 + i * 50, y = by - 150 + Math.sin(i * 2.4) * 34, on = i < n, s = snap(Math.sin(t * 1.5 + i) * 3), K = ["#ff9ac8", "#ffd63a", "#ff9238", "#8fd8ff", "#c8a0ff"][i];
+    if (on) { x.globalAlpha = 0.25; pdot(x, a + s, y + 12, 24, K); x.globalAlpha = 1; } x.fillStyle = "#3a2a34"; x.fillRect(snap(a), snap(y - 27), 3, 27); x.fillRect(snap(a + s - 12), snap(y - 3), 27, 33); x.fillRect(snap(a + s - 6), snap(y - 9), 15, 6); x.fillStyle = on ? K : "#4a4654"; x.fillRect(snap(a + s - 9), snap(y), 21, 27); if (on) { x.fillStyle = "#fffbe0"; x.fillRect(snap(a + s - 3), snap(y + 6), 9, 15); }
+  }
 }
 
 // ================= People and animals =================
@@ -384,13 +404,15 @@ function personArt(c, dir, f, look, act) {
   if (look.style === "wild") [[6, 3], [7, 0], [10, -2], [14, -3], [18, -1], [20, 2], [6, 7], [20, 6]].forEach(p => { q(p[0], h + p[1], 3, 3, H); q(p[0], h + p[1], 1, 1, H3); });
   if (look.style === "curly") [[7, 2], [8, -1], [11, -2], [14, -2], [17, 0], [19, 3], [7, 6], [19, 6]].forEach(p => { q(p[0], h + p[1], 3, 3, H); q(p[0] + 1, h + p[1] + 2, 2, 1, H2); });
   if (look.style === "cap") { q(8, h - 2, 12, 5, "#f8f4ee"); q(8, h + 2, 12, 2, "#24467a"); q(8, h + 4, side ? 14 : 12, 1, "#182c50"); q(13, h, 2, 2, "#ffc93a"); }
-  if (look.hat) { q(5, h + 2, 18, 2, "#e8b850"); q(7, h + 4, 14, 1, "#b07a34"); q(5, h + 2, 18, 1, "#f8d880"); q(9, h - 3, 10, 5, "#e8b850"); q(10, h - 4, 8, 1, "#f8d880"); q(10, h - 3, 3, 2, "#fbe49a"); q(17, h - 3, 2, 5, "#c89440"); q(9, h, 10, 2, "#c8403a"); }
+  if (HAT_ART[look.hat]) HAT_ART[look.hat](q, h, side, back);
+  else if (look.hat) { q(5, h + 2, 18, 2, "#e8b850"); q(7, h + 4, 14, 1, "#b07a34"); q(5, h + 2, 18, 1, "#f8d880"); q(9, h - 3, 10, 5, "#e8b850"); q(10, h - 4, 8, 1, "#f8d880"); q(10, h - 3, 3, 2, "#fbe49a"); q(17, h - 3, 2, 5, "#c89440"); q(9, h, 10, 2, "#c8403a"); }
 }
 function animal(x, k, px, py, face, walk, t) {
-  const f = walk ? 1 + Math.floor(walk * 8) % 4 : 0, wag = ["dog", "cat"].includes(k) ? Math.floor(t * (k === "dog" ? 7 : 2)) % 2 : 0;
-  put(x, psprite("a" + k + face + f + wag, 34, 30, c => { if (face < 0) { c.translate(34, 0); c.scale(-1, 1); } animalArt((...r) => dotpx(c, ...r), c, k, [0, 1, 0, -1, 0][f], wag); }, EDGE, [17, 27, { hen: 6, cow: 13, sheep: 10, grump: 7 }[k] || 8]), px - 51, py - 81);
+  const f = walk ? 1 + Math.floor(walk * 8) % 4 : 0, wag = k.endsWith("dog") || k.endsWith("cat") ? Math.floor(t * (k.endsWith("dog") ? 7 : 2)) % 2 : 0;
+  put(x, psprite("a" + k + face + f + wag, 34, 30, c => { if (face < 0) { c.translate(34, 0); c.scale(-1, 1); } animalArt((...r) => dotpx(c, ...r), c, k, [0, 1, 0, -1, 0][f], wag); }, EDGE, [17, 27, { hen: 6, cow: 13, sheep: 10 }[k] || (ANIMALS[k] && ANIMALS[k].r) || (k.startsWith("baby_") ? 6 : 8)]), px - 51, py - 81);
 }
 function animalArt(q, c, k, s, wag) {
+  if (k.startsWith("baby_")) return babyArt(q, c, k.slice(5), s);
   const legs = (xs, y, col) => xs.forEach((x, i) => { const o = (i % 2 ? -1 : 1) * s; q(x + o, y, 2, 27 - y, i % 2 ? shade(col, -0.25) : col); });
   if (k === "hen") {
     q(14, 24, 1, 3 - Math.max(0, s), "#e08a20"); q(18, 24, 1, 3 - Math.max(0, -s), "#e08a20"); lumps(c, [[14, 19, 5], [18, 20, 5]], ["#b89a98", "#dcc4b4", "#f4e6d4", "#fff8ec", "#ffffff"], 0.25);
@@ -401,17 +423,14 @@ function animalArt(q, c, k, s, wag) {
   } else if (k === "cow") {
     legs([6, 10, 19, 23], 21, "#e8dcd4"); [6, 10, 19, 23].forEach((x, i) => q(x + (i % 2 ? -1 : 1) * s, 26, 2, 1, "#4a3a48")); for (let y = 9; y < 23; y++) for (let x = 4; x < 27; x++) if (!((y === 9 || y === 22) && (x < 6 || x > 24))) { const patch = Math.hypot((x - 10) / 4.4, (y - 13) / 3.6) < 1 || Math.hypot((x - 19) / 3.6, (y - 19) / 3.2) < 1; q(x, y, 1, 1, shade(patch ? "#8a5236" : "#fbf4ea", (14 - y) * 0.028)); }
     q(12, 22, 5, 2, "#f0a8a8"); q(3, 10, 1, 10, "#8a5236"); q(2, 19, 2, 3, "#5a3226"); q(23, 5, 9, 11, "#fbf4ea"); q(23, 5, 3, 7, "#8a5236"); q(24, 13, 9, 5, "#f0b4ac"); q(24, 13, 9, 1, "#ffd8d0"); q(26, 15, 1, 1, "#9a5a5a"); q(30, 15, 1, 1, "#9a5a5a"); q(27, 9, 1, 2, "#2a1626"); q(30, 9, 1, 2, "#2a1626"); q(24, 2, 2, 3, "#e4d4b0"); q(30, 2, 2, 3, "#e4d4b0"); q(20, 6, 3, 2, "#8a5236");
-  } else if (k === "dog") {
+  } else if (MORE_ANIMALS[k]) MORE_ANIMALS[k](q, c, s, legs);
+  else if (k === "dog") {
     // A scruffy little terrier
     const D = "#b8824c"; legs([9, 12, 19, 22], 21, D); for (let y = 14; y < 22; y++) for (let x = 8; x < 24; x++) if (!((y === 14 || y === 21) && (x < 9 || x > 22))) q(x, y, 1, 1, shade(y < 17 ? "#7a5a48" : D, (hash(x, y) - 0.5) * 0.3 + (17 - y) * 0.03));
     q(6 - wag, 8 + wag, 2, 5, D); q(7, 12, 2, 4, "#7a5a48"); q(19, 8, 9, 9, D); q(19, 8, 6, 2, shade(D, 0.3)); q(18, 7, 3, 6, "#5f4438"); q(26, 7, 2, 3, "#5f4438"); q(25, 12, 6, 5, "#d8b080"); q(25, 16, 5, 2, "#8a6448"); q(29, 12, 2, 2, "#2a1626"); q(24, 11, 1, 2, "#2a1626"); q(23, 10, 1, 1, "#e8c898"); q(19, 17, 6, 2, "#c8342c"); q(22, 19, 2, 2, "#ffc93a");
   } else if (k === "cat") {
     const D = "#e8923a"; legs([10, 12, 19, 21], 21, D); for (let y = 15; y < 22; y++) for (let x = 9; x < 23; x++) q(x, y, 1, 1, shade(D, (x % 4 === 0 && y < 19 ? -0.35 : 0.08) + (17 - y) * 0.03)); q(7, 9 - wag, 2, 9, D); q(6, 8 - wag, 2, 3, "#b8622a"); q(8, 16, 2, 3, D);
     q(18, 9, 10, 9, D); q(18, 6, 3, 3, D); q(25, 6, 3, 3, D); q(19, 7, 1, 2, "#f8b0a0"); q(26, 7, 1, 2, "#f8b0a0"); q(22, 9, 1, 3, "#b8622a"); q(24, 9, 1, 3, "#b8622a"); q(20, 12, 2, 2, "#8fe06a"); q(25, 12, 2, 2, "#8fe06a"); q(21, 12, 1, 2, "#1d1220"); q(25, 12, 1, 2, "#1d1220"); q(21, 14, 5, 3, "#fff0dc"); q(23, 14, 1, 1, "#e06a80"); q(18, 17, 9, 1, "#3a76b8");
-  } else if (k === "grump") {
-    const o = s ? -1 : 0; q(13, 18 + o, 8, 8, "#f0dcc0"); q(13, 18 + o, 2, 8, "#fff4e0"); q(19, 19 + o, 2, 7, "#cdb098"); q(13, 26, 3, 1, "#a58a80"); q(18, 26, 3, 1, "#a58a80");
-    for (let y = 0; y < 11; y++) { const half = Math.round(11 * Math.sqrt(1 - ((10 - y) / 11) ** 2)); for (let i = -half; i < half; i++) q(17 + i, 8 + y + o, 1, 1, shade("#8a4ac0", (4 - y) * 0.06 - i * 0.022)); } [[10, 13, 3], [16, 9, 4], [22, 14, 3]].forEach(p => { q(p[0], p[1] + o, p[2], 3, "#e8ccff"); q(p[0], p[1] + o, p[2], 1, "#ffffff"); });
-    q(14, 21 + o, 2, 2, "#2a1626"); q(18, 21 + o, 2, 2, "#2a1626"); q(13, 20 + o, 2, 1, "#2a1626"); q(19, 20 + o, 2, 1, "#2a1626"); q(16, 24 + o, 2, 1, "#8a4a4a");
   }
 }
 function bee(x, a, b, t, s) {
