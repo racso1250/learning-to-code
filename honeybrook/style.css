@@ -181,3 +181,5 @@ button.b.pick.dim .em { opacity: .55; }
 .slot.none { opacity: .45; cursor: default; }
 
 .code { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px 10px; font: 13px monospace; border: 3px solid #d9a441; border-radius: 0; background: #fff; color: #4a2f27; resize: none; word-break: break-all; }
+.digits { font-size: 28px; text-align: center; letter-spacing: 3px; overflow: hidden; }
+#bigcode { font-family: monospace; font-weight: 700; color: #4a2f27; font-size: 56px; line-height: 1.1; text-align: center; letter-spacing: 6px; margin: 10px 0; padding: 10px; background: #fff; border: 3px solid #d9a441; }

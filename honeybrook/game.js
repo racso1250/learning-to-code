@@ -723,7 +723,7 @@ function drawWorld() {
   drawPal(x, add); drawAdventure(x, add); drawWild(x, add); drawLanterns(x, add); if (inCave && !inHome) drawShots(x, add);
   add(me.y * T, () => {
     const h = held(), a = me.act / 0.3; if (riding) animal(x, "horse", me.x * T, me.y * T, rideFace, me.walk, t);
-    person(x, me.x * T - (riding ? rideFace * 6 : 0), me.y * T - (riding ? 33 : 0), me.dir, riding ? 0 : me.walk, { legs: "#4a5a8a", ...S.look }, a);
+    person(x, me.x * T - (riding ? rideFace * 6 : 0), me.y * T - (riding ? 33 : 0), me.dir, riding ? 0 : me.walk, { legs: "#4a5a8a", ...S.look, ...(kitOn("armour") ? { top: "#8a5c34", legs: "#5a4634" } : {}) }, a);
     if (h.item && ITEMS[h.item].weapon && me.act > 0) drawSwing(x, h.item, a); else if (h.item && !me.act) { symbol(x, ITEMS[h.item].icon, me.x * T, me.y * T - 106, 24); }
     if (h.tool && (me.act > 0 || fishing)) { const s = me.dir === 1 ? -1 : 1, down = fishing ? 0 : (1 - a) * 24, art = toolArt(h.tool), px = snap(me.x * T + s * 27), py = snap(me.y * T - 69 + down); x.save(); x.translate(px, py); x.scale(s, 1); x.drawImage(art, -24, -24, 48, 48); x.restore(); }
   });

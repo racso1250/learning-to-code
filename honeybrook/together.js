@@ -28,7 +28,7 @@ function label(x, text, px, py, back, ink) { x.font = '24px "Tiny5", monospace';
 
 // ================= Whose is it? =================
 // These belong to each player. Everything else belongs to the farm, and both players share it. The money is shared too.
-const MINE = new Set("name look pet petName x y inv tools energy max hp water sword blades bag pockets spill gear xp tips music smoothies buff luck hearts talked gifted met stories medals goals stats foes beaten mineGot deepest deep deepWon deepMet boazAlong wear tmap temple templeAt checkup film filmsSeen quiz washed trained cups biscuit posted parcel parcels stamps jobs jobDay traded cracked broke climbs chopped painted loots mapsDone mapBought raised kidsMet fishWon dug notes letters sent mate scenes track pup pupped boat showDone fest goldRibbons petted".split(" "));
+const MINE = new Set("name look pet petName x y inv tools energy max hp water sword blades bag pockets spill gear xp tips music smoothies buff luck hearts talked gifted met stories medals goals stats foes beaten mineGot deepest deep deepWon deepMet kit charmDay boazAlong wear tmap temple templeAt checkup film filmsSeen quiz washed trained cups biscuit posted parcel parcels stamps jobs jobDay traded cracked broke climbs chopped painted loots mapsDone mapBought raised kidsMet fishWon dug notes letters sent mate scenes track pup pupped boat showDone fest goldRibbons petted".split(" "));
 const NESTED = new Set(["objs", "soil", "lamps", "museum", "hall", "stock", "daily", "trust", "wildFed", "bosses", "perks"]);
 const GAME_VERSION = (document.querySelector('script[src*="game.js"]').src.match(/v=(\d+)/) || [])[1] || "0", VISITS = "honeybrook-visits";
 let role = null, pc = null, wire = null, linked = false, pal = null, farSync = null, coinsWas = 0, caveSync = null, beat = 0, byPal = false, myBed = false, palBed = false, inbox = null, joining = null;
@@ -75,35 +75,84 @@ function openCode(text, kind) {
 const FINDER = [{ urls: "stun:stun.l.google.com:19302" }];   // only used when the two players are in different houses
 function newLine(far) {
   hangUp(true); pc = new RTCPeerConnection({ iceServers: far ? FINDER : [] }); const mine = pc;
-  pc.onconnectionstatechange = () => { if (pc === mine && pc.connectionState === "failed") { if (linked) lostPal(); else { hangUp(true); if (panelOpen) noLuck(); } } }; return pc;
+  pc.onconnectionstatechange = () => { if (pc === mine && pc.connectionState === "failed") { if (linked) lostPal(); else { const quiet = role === "host" && meet; hangUp(true); if (panelOpen && !quiet) noLuck(); } } }; return pc;
 }
 const gathered = p => new Promise(r => { if (p.iceGatheringState === "complete") return r(); const go = () => p.iceGatheringState === "complete" && r(); p.addEventListener("icegatheringstatechange", go); setTimeout(r, 4000); });
-function plug(ch) { wire = ch; ch.onmessage = e => { if (wire === ch) hear(e.data); }; ch.onclose = () => { if (wire === ch && linked) lostPal(); }; const go = () => send({ hello: { v: GAME_VERSION, ...whoAmI() } }); if (ch.readyState === "open") go(); else ch.onopen = go; }
+function plug(ch) { wire = ch; ch.onmessage = e => { if (wire === ch) hear(e.data); }; ch.onclose = () => { if (wire !== ch) return; if (linked) lostPal(); else if (role === "guest" && pal) { hangUp(); noLuck(); } else if (knocking) { knocking = null; hangUp(true); onClose = null; closePanel(); toast("🚪 They went away."); } }; const go = () => send({ hello: { v: GAME_VERSION, ...whoAmI() } }); if (ch.readyState === "open") go(); else ch.onopen = go; }
 function hangUp(quiet) { clearInterval(beat); const p = pc, w = wire; pc = null; wire = null; joining = null; linked = false; pal = null; farSync = caveSync = null; myBed = palBed = false; inbox = null; if (!quiet) role = null; try { if (w) w.close(); if (p) p.close(); } catch (e) { /* already closed */ } }
 const whoAmI = () => { const s = role === "guest" ? visitor : S; return { name: s.name, look: s.look, pet: s.pet, petName: s.petName }; };
 
 // ================= Inviting and visiting =================
 let visitor = null, invite = null;
-const noLuck = () => panel("<h2>👫 It didn't connect</h2><p>The two computers couldn't find each other. Make a <b>new</b> invite and try again. Each code only works once.</p><p>If you're in the same house, check that both computers are on the same wifi. If you're in different houses, both of you need the “different houses” choice, and some home internet still won't allow it.</p>" + closeBtn("OK"), () => { if (!S) openTitle(); });
+const noLuck = () => panel("<h2>👫 It didn't connect</h2><p>The two computers couldn't find each other. Make a <b>new</b> invite and try again. Each code only works once.</p><p>If you're in the same house, check that both computers are on the same wifi. If you're in different houses, some home internet won't allow it.</p>" + closeBtn("OK"), () => { if (!S) openTitle(); });
 const codeBox = code => (setTimeout(() => { if (el("mycode")) el("mycode").value = code; }), '<textarea class="code" id="mycode" readonly rows="3"></textarea>' + btn("📋 Copy", copyCode));
 function copyCode() { const e = el("mycode"); e.focus(); e.select(); const old = () => { document.execCommand("copy"); }; if (navigator.clipboard) navigator.clipboard.writeText(e.value).catch(old); else old(); toast("📋 Copied! Now send it to your friend."); }
 function openTogether() {
-  if (linked && pal) return palPanel(); if (invite && pc) return invitePage();
-  panel("<h2>👫 Play together</h2><p>A friend can visit your farm from another computer! You farm, fish and explore the mines together, and share the same money. You each have your own backpack and your own swords.</p><p>You'll need to send each other a <b>secret code</b>. <b>Only share it with somebody you know in real life.</b></p><h3>Invite a friend here</h3>" + btn("🏠 We're in the same house", () => makeInvite(false)) + btn("🌍 We're in different houses", farWarning, "alt") + closeBtn("Not now"));
+  if (linked && pal) return palPanel(); if (meet && meet.code) return codePage(); if (invite && pc) return invitePage();
+  panel("<h2>👫 Play together</h2><p>A friend can visit your farm from another computer! You farm, fish and explore the mines together, and share the same money. You each have your own backpack and your own swords.</p><p>You'll get a secret <b>8-digit code</b>. <b>Only share it with somebody you know in real life.</b></p>" + btn("🔑 Get a code", () => askFirst(getCode, openTogether)) + btn("Use long codes", () => makeInvite(false), "alt") + closeBtn("Not now") + "<p><small>Long codes only work when you're both on the same wifi, but they don't need any help from the internet.</small></p>");
 }
-function farWarning() { panel("<h2>🌍 Ask a grown-up first</h2><p>To link two different houses, the game asks a Google helper computer for your internet address. That address goes inside your secret code, so your friend's computer can see it too.</p><p>That's how lots of online games work, but <b>check with a grown-up</b> before you do it.</p>" + btn("A grown-up said yes", () => makeInvite(true)) + btn("Go back", openTogether, "alt")); }
+// Shown once, before the first time this computer goes looking for another one
+function askFirst(yes, no) {
+  let ok = false; try { ok = !!localStorage.getItem("honeybrook-online"); } catch (e) { /* storage is switched off */ } if (ok) return yes();
+  panel("<h2>🌍 Ask a grown-up first</h2><p>To find your friend's computer, the game gets help from two free services on the internet, called PeerJS and Google STUN. They can see this computer's <b>internet address</b>, and so can your friend's computer.</p><p>They <b>don't</b> get your name or anything about your farm. That goes straight to your friend.</p><p>Lots of online games work this way, but <b>check with a grown-up</b> before you do it.</p>" + btn("A grown-up said yes", () => { try { localStorage.setItem("honeybrook-online", "1"); } catch (e) { /* storage is switched off */ } yes(); }) + btn("Go back", no, "alt"));
+}
+
+// ================= The 8-digit code =================
+// A public meeting place passes one hello each way, so the two computers can find each other. After that they talk directly
+const MEET_URL = "wss://0.peerjs.com/peerjs?key=peerjs&version=1.5.4", meetName = code => "honeybrook-farm-" + code, prettyCode = c => c.slice(0, 4) + " " + c.slice(4);
+let meet = null, knocking = null;
+const newCode = () => { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= 42e8); return String(a[0] % 1e8).padStart(8, "0"); };
+function meetAt(name, code, hear2) {
+  meetStop(); const M = meet = { code, token: newId() + newId(), tries: 0, open: false }; const dial = () => { if (meet !== M) return; let w; try { w = M.ws = new WebSocket(MEET_URL + "&id=" + name + "&token=" + M.token); } catch (e) { return hear2("LOST"); }
+    w.onmessage = e => { if (meet !== M) return; let m; try { m = JSON.parse(e.data); } catch (x) { return; } if (m.type === "OPEN") { M.open = true; M.tries = 0; } hear2(m.type, m); };
+    w.onclose = () => { if (meet !== M) return; if (M.tries++ > 4) return hear2("LOST"); setTimeout(dial, 1500); }; };
+  M.beat = setInterval(() => M.say({ type: "HEARTBEAT" }), 5000); M.say = o => { if (M.ws && M.ws.readyState === 1) M.ws.send(JSON.stringify(o)); }; dial(); return M;
+}
+function meetStop() { const M = meet; meet = null; if (!M) return; clearInterval(M.beat); try { M.ws.close(); } catch (e) { /* already closed */ } }
+const letter = (type, dst, p, id) => ({ type, dst, payload: { sdp: { type: p.localDescription.type, sdp: p.localDescription.sdp }, type: "data", connectionId: id, label: id, reliable: true, serialization: "raw", browser: "chrome" } });
+const sdpFrom = (m, type) => { const d = m.payload && m.payload.sdp; if (!d || d.type !== type || typeof d.sdp !== "string" || d.sdp.length > 20000) throw 1; return { type, sdp: d.sdp }; };
+const noHelper = () => { meetStop(); hangUp(); panel("<h2>👫 Can't reach the meeting place</h2><p>The computer that helps farms find each other isn't answering. Check your internet, then try again in a minute.</p><p>If you're both on the same wifi, you can use <b>long codes</b> instead.</p>" + closeBtn("OK"), () => { if (!S) openTitle(); }); };
+function getCode() {
+  role = "host"; invite = null; const code = newCode(); panel("<h2>🔑 Getting your code…</h2>"); let busy = null;
+  meetAt(meetName(code), code, async (type, m) => {
+    if (type === "OPEN") { if (panelOpen && /Getting your code/.test(el("panel").textContent)) codePage(); } else if (type === "ID-TAKEN") getCode(); else if (type === "LOST") { if (panelOpen && (el("bigcode") || /Getting your code/.test(el("panel").textContent))) noHelper(); else { meetStop(); hangUp(); toast("🔑 Your code has stopped working. Press T to get a new one."); } }
+    else if (type === "OFFER" && !linked && !knocking && !busy) {
+      const me2 = busy = {}, M = meet; try { const p = newLine(true); p.ondatachannel = e => plug(e.channel); await p.setRemoteDescription(sdpFrom(m, "offer")); await p.setLocalDescription(await p.createAnswer()); await gathered(p); if (meet !== M || pc !== p) return; M.say(letter("ANSWER", m.src, p, m.payload.connectionId)); setTimeout(() => { if (pc === p && !linked && !knocking) hangUp(true); }, 20000); } catch (e) { hangUp(true); } finally { if (busy === me2) busy = null; }
+    }
+  });
+}
+function codePage() {
+  panel("<h2>🔑 Your secret code</h2><p id='bigcode'></p><p>Tell your friend these 8 numbers. They open Honeybrook Farm, press <b>Visit a friend's farm</b>, and type them in.</p><p>When they knock, you choose if they can come in. <b>Only share your code with somebody you know in real life.</b></p>" + btn("Carry on playing", closePanel) + btn("Stop inviting", () => { meetStop(); hangUp(); closePanel(); }, "alt") + "<p><small>Your code works until your friend comes in, or until you stop inviting. Press <b>T</b> to see it again.</small></p>"); el("bigcode").textContent = prettyCode(meet.code);
+}
+// Somebody typed in your code. You decide!
+function knock() {
+  const k = knocking = { wire }, ask = () => { if (knocking !== k) return; if (wire !== k.wire || !wire || wire.readyState !== "open") { knocking = null; return; } if (panelOpen && !el("bigcode")) return setTimeout(ask, 400);
+    const no = () => { if (knocking !== k) return; knocking = null; send({ no: 1 }); setTimeout(() => { if (!linked) hangUp(true); }, 300); }; playTone(0, 0.09, 300, 200, 0.2); playTone(0.18, 0.09, 300, 200, 0.2);
+    panel("<h2>🚪 Knock knock!</h2><p><b>" + safe(pal.name) + "</b> wants to visit your farm. Is it your friend?</p>" + btn("Let them in!", () => { if (knocking !== k) return; knocking = null; onClose = null; meetStop(); letIn(); }) + btn("No thanks", closePanel, "alt"), no); };
+  ask();
+}
+function visitWith(code) {
+  role = "guest"; const M = meetAt("honeybrook-visitor-" + newId() + newId(), "", async (type, m) => {
+    if (type === "OPEN" && !M.asked) { M.asked = true; try { const p = newLine(true); plug(p.createDataChannel("farm")); await p.setLocalDescription(await p.createOffer()); await gathered(p); if (meet !== M || pc !== p) return; M.say(letter("OFFER", meetName(code), p, "farm_" + newId())); setTimeout(() => { if (pc === p && !pal && !linked) { meetStop(); hangUp(); noLuck(); } }, 25000); } catch (e) { meetStop(); hangUp(); noLuck(); } }
+    else if (type === "ANSWER" && pc) { try { await pc.setRemoteDescription(sdpFrom(m, "answer")); } catch (e) { meetStop(); hangUp(); noLuck(); } }
+    else if (type === "EXPIRE" && !pal) { meetStop(); hangUp(); panel("<h2>🔑 Nobody's there</h2><p>No farm is using that code right now. Check the numbers with your friend. Is their game still open?</p>" + btn("Try again", openVisit)); } else if (type === "LOST" && !pal) noHelper();
+  });
+  panel("<h2>👫 Looking for the farm…</h2><p>This can take a few seconds.</p>" + btn("Stop", () => { meetStop(); hangUp(); openTitle(); }, "alt"));
+}
+
+// ================= Long codes, for the same wifi =================
 async function makeInvite(far) {
   role = "host"; panel("<h2>👫 Making your code…</h2>"); try { const p = newLine(far); plug(p.createDataChannel("farm")); await p.setLocalDescription(await p.createOffer()); await gathered(p); if (pc !== p) return; invite = packCode(p.localDescription.sdp, far); invitePage(); } catch (e) { hangUp(); invite = null; noLuck(); }
 }
 function invitePage(err) {
-  panel("<h2>👫 Invite a friend</h2><p><b>1.</b> Send this secret code to your friend:</p>" + codeBox(invite) + "<p><b>2.</b> They open Honeybrook Farm, press <b>Visit a friend's farm</b>, and paste it in. Then they send a code <b>back to you</b>.</p><p><b>3.</b> Paste their code here:</p>" + '<textarea class="code" id="theircode" rows="3" placeholder="Paste the reply code"></textarea>' + (err ? "<p>❌ That isn't a reply code. Copy all of it and try again.</p>" : "") + btn("Connect!", async () => { const v = el("theircode").value; try { const a = openCode(v, "answer"); if (v.replace(/\s/g, "") === invite) throw 1; await pc.setRemoteDescription(a.sdp); panel("<h2>👫 Connecting…</h2><p>This can take a few seconds.</p>"); giveUp(pc); } catch (e) { invitePage(true); } }) + btn("Stop inviting", () => { invite = null; hangUp(); closePanel(); }, "alt") + "<p><small>You can close this box and carry on playing. Press <b>T</b> to get back to it.</small></p>");
+  panel("<h2>👫 Invite a friend</h2><p><b>1.</b> Send this secret code to your friend:</p>" + codeBox(invite) + "<p><b>2.</b> On the same wifi, they open Honeybrook Farm, press <b>Visit a friend's farm</b>, and paste it in. Then they send a code <b>back to you</b>.</p><p><b>3.</b> Paste their code here:</p>" + '<textarea class="code" id="theircode" rows="3" placeholder="Paste the reply code"></textarea>' + (err ? "<p>❌ That isn't a reply code. Copy all of it and try again.</p>" : "") + btn("Connect!", async () => { const v = el("theircode").value; try { const a = openCode(v, "answer"); if (v.replace(/\s/g, "") === invite) throw 1; await pc.setRemoteDescription(a.sdp); panel("<h2>👫 Connecting…</h2><p>This can take a few seconds.</p>"); giveUp(pc); } catch (e) { invitePage(true); } }) + btn("Stop inviting", () => { invite = null; hangUp(); closePanel(); }, "alt") + "<p><small>You can close this box and carry on playing. Press <b>T</b> to get back to it.</small></p>");
 }
 function giveUp(p) { setTimeout(() => { if (pc === p && !linked) { invite = null; hangUp(); noLuck(); } }, 25000); }
 const TOPS = ["#e85a4a", "#6ab84a", "#ffb01f", "#8a5ac0", "#f08aa0", "#3a86c8"], HAIRS = ["#2b1d1a", "#6a3a1a", "#c87a30", "#ffcf5a", "#c8402a", "#5a7ae0", "#e070c0"], SKINS = ["#fae0c0", "#f0c090", "#c88a5a", "#8a5a3c", "#5a3a28"];
 function openVisit() {
   if (!visitor) { const s = loadSave(); visitor = freshSave(); if (s) ["name", "look", "pet", "petName"].forEach(k => visitor[k] = s[k]); else { visitor.name = "Visitor"; visitor.look.top = pick(TOPS); } }
   const keep = () => { visitor.name = el("in-vname").value.trim().slice(0, 14) || "Visitor"; };
-  panel('<h2>👫 Visit a friend\'s farm</h2><div class="who"><canvas id="face" width="156" height="204"></canvas><div>Name <input type="text" id="in-vname" maxlength="14" value="' + safe(visitor.name) + '"><p>' + btn("🎲 Change my look", () => { keep(); Object.assign(visitor.look = { ...visitor.look }, { top: pick(TOPS), hair: pick(HAIRS), skin: pick(SKINS), style: pick(["short", "long", "bun", "pigtails", "curly", "wild"]), hat: Math.random() < 0.6 }); openVisit(); }, "alt") + "</p></div></div><p>Your friend opens their farm, presses <b>T</b>, and sends you a secret code. Paste it here:</p><p><b>Only use a code from somebody you know in real life.</b></p>" + '<textarea class="code" id="theircode" rows="3" placeholder="Paste the invite code"></textarea><p id="verr"></p>' + btn("Next ▶", () => { keep(); let o; try { o = openCode(el("theircode").value, "offer"); } catch (e) { el("verr").textContent = "That isn't an invite code. Copy all of it and try again."; return; } if (o.far) panel("<h2>🌍 Ask a grown-up first</h2><p>This code is for two different houses. The game will ask a Google helper computer for your internet address, and your friend's computer will be able to see it. <b>Check with a grown-up</b> before you do it.</p>" + btn("A grown-up said yes", () => replyTo(o)) + btn("Go back", openVisit, "alt")); else replyTo(o); }) + btn("Back", openTitle, "alt"));
+  panel('<h2>👫 Visit a friend\'s farm</h2><div class="who"><canvas id="face" width="156" height="204"></canvas><div>Name <input type="text" id="in-vname" maxlength="14" value="' + safe(visitor.name) + '"><p>' + btn("🎲 Change my look", () => { keep(); Object.assign(visitor.look = { ...visitor.look }, { top: pick(TOPS), hair: pick(HAIRS), skin: pick(SKINS), style: pick(["short", "long", "bun", "pigtails", "curly", "wild"]), hat: Math.random() < 0.6 }); openVisit(); }, "alt") + "</p></div></div><p>Your friend opens their farm, presses <b>T</b>, and gets a secret code. Type the 8 numbers here:</p><p><b>Only use a code from somebody you know in real life.</b></p>" + '<textarea class="code digits" id="theircode" rows="1" placeholder="1234 5678"></textarea><p id="verr"></p>' + btn("Next ▶", () => { keep(); const digits = el("theircode").value.replace(/[\s-]/g, ""); if (/^\d{8}$/.test(digits)) return askFirst(() => visitWith(digits), openVisit); let o; try { o = openCode(el("theircode").value, "offer"); } catch (e) { el("verr").textContent = "That isn't an invite code. It should be 8 numbers."; return; } if (o.far) askFirst(() => replyTo(o), openVisit); else replyTo(o); }) + btn("Back", openTitle, "alt"));
   bigFace(el("face"), { ...visitor.look, legs: "#4a5a8a" });
 }
 async function replyTo(o) {
@@ -118,7 +167,11 @@ function gotHello(h) {
   if (linked) return;
   if (h.v !== GAME_VERSION) { send({ old: 1 }); setTimeout(() => { invite = null; hangUp(); wrongVersion(); }, 300); return; }
   pal = { name: String(h.name || "Friend").slice(0, 14), look: h.look && typeof h.look === "object" ? h.look : freshSave().look, pet: h.pet === "cat" ? "cat" : "dog", petName: h.petName, x: 0, y: 0, tx: 0, ty: 0, dir: 0, walk: 0, act: 0, place: "?", uid: null, hp: 1, safe: 0, held: null, says: null };
-  if (role !== "host") return; invite = null; if (!S.farmId) S.farmId = newId(); linked = true; const o = {}; for (const k of Object.keys(S)) if (!MINE.has(k)) o[k] = S[k]; const text = ser(o); o.objs = null; farSync = makeSync(farmRead, farmWrite, "farm"); coinsWas = S.coins; send({ start: JSON.parse(text) }); startBeat();
+  if (role !== "host") { if (meet) { meetStop(); panel("<h2>🚪 Knock knock!</h2><p>You found <b>" + safe(pal.name) + "</b>'s farm! Waiting for them to let you in…</p>" + btn("Stop", () => { hangUp(); openTitle(); }, "alt")); } return; }
+  if (meet) knock(); else letIn();
+}
+function letIn() {
+  if (!pal || linked) return; invite = null; if (!S.farmId) S.farmId = newId(); linked = true; const o = {}; for (const k of Object.keys(S)) if (!MINE.has(k)) o[k] = S[k]; const text = ser(o); o.objs = null; farSync = makeSync(farmRead, farmWrite, "farm"); coinsWas = S.coins; send({ start: JSON.parse(text) }); startBeat();
   onClose = null; closePanel(); store(); playJingle(); toast("👫 <b>" + safe(pal.name) + "</b> is here! Press <b>T</b> to wave or give presents."); if (cave && place === "cave") cave.uid = cave.uid || newId();
 }
 const wrongVersion = () => panel("<h2>👫 Different versions</h2><p>One of you has an older copy of the game. <b>Both</b> of you, reload the page, then try again.</p>" + closeBtn("OK"), () => { if (!S) openTitle(); });
@@ -138,10 +191,10 @@ function sayBye() { flushAll(); send({ bye: 1 }); setTimeout(() => { if (linked)
 const roomNow = () => place === "home" && home ? home.id + (home.big || "") : "";
 function tellMe() {
   if (wire && wire.bufferedAmount > 200000) return; const h = S.inv[sel - 5], r = v => Math.round(v * 100) / 100;
-  send({ me: { x: r(me.x), y: r(me.y), d: me.dir, w: me.walk > 0 ? 1 : 0, a: r(Math.max(0, me.act)), p: place, room: roomNow(), uid: place === "cave" ? cave.uid || null : null, kind: cave ? cave.kind : "", f: cave ? cave.floor : 0, hp: hpNow(), h: h ? h.id : null, tool: sel < 5 && (me.act > 0 || fishing) ? held().tool : null, ride: riding ? rideFace : 0, pt: [r(pet.x), r(pet.y), pet.face], b: S.boazAlong ? 1 : 0, ...(role === "host" ? { t: r(S.time) } : {}) } });
+  send({ me: { x: r(me.x), y: r(me.y), d: me.dir, w: me.walk > 0 ? 1 : 0, a: r(Math.max(0, me.act)), p: place, room: roomNow(), uid: place === "cave" ? cave.uid || null : null, kind: cave ? cave.kind : "", f: cave ? cave.floor : 0, hp: hpNow(), h: h ? h.id : null, tool: sel < 5 && (me.act > 0 || fishing) ? held().tool : null, ride: riding ? rideFace : 0, pt: [r(pet.x), r(pet.y), pet.face], b: S.boazAlong ? 1 : 0, k: kitOn("armour") ? 1 : 0, ...(role === "host" ? { t: r(S.time) } : {}) } });
 }
 function gotMe(m) {
-  const far = pal.place !== m.p || pal.room !== m.room || Math.hypot(num(m.x) - pal.x, num(m.y) - pal.y) > 3; pal.tx = num(m.x); pal.ty = num(m.y); if (far) { pal.x = pal.tx; pal.y = pal.ty; } pal.dir = [0, 1, 2, 3].includes(m.d) ? m.d : 0; pal.moving = !!m.w; if (num(m.a) > pal.act + 0.05) pal.act = Math.min(0.3, m.a); pal.place = String(m.p); pal.room = String(m.room); pal.kind = String(m.kind); pal.floor = num(m.f); pal.hp = num(m.hp, 1); pal.held = Object.hasOwn(ITEMS, m.h) ? m.h : null; pal.tool = ["hoe", "can", "axe", "pick", "rod"].includes(m.tool) ? m.tool : null; pal.ride = num(m.ride); pal.pt = Array.isArray(m.pt) ? m.pt.map(v => num(v)) : null;
+  const far = pal.place !== m.p || pal.room !== m.room || Math.hypot(num(m.x) - pal.x, num(m.y) - pal.y) > 3; pal.tx = num(m.x); pal.ty = num(m.y); if (far) { pal.x = pal.tx; pal.y = pal.ty; } pal.dir = [0, 1, 2, 3].includes(m.d) ? m.d : 0; pal.moving = !!m.w; pal.kit = !!m.k; if (num(m.a) > pal.act + 0.05) pal.act = Math.min(0.3, m.a); pal.place = String(m.p); pal.room = String(m.room); pal.kind = String(m.kind); pal.floor = num(m.f); pal.hp = num(m.hp, 1); pal.held = Object.hasOwn(ITEMS, m.h) ? m.h : null; pal.tool = ["hoe", "can", "axe", "pick", "rod"].includes(m.tool) ? m.tool : null; pal.ride = num(m.ride); pal.pt = Array.isArray(m.pt) ? m.pt.map(v => num(v)) : null;
   const was = pal.uid; pal.uid = typeof m.uid === "string" ? m.uid : null; if (role === "guest" && Number.isFinite(m.t)) S.time = m.t;
   // Both of you opened the same floor at the same moment: the visitor moves over to the farm owner's one
   if (role === "guest" && place === "cave" && cave.uid && pal.uid && pal.uid !== was && pal.uid !== cave.uid && sameFloor()) askFloor();
@@ -185,7 +238,7 @@ function gotBoss([kind, first]) { if (!BOSSES[kind]) return; if (cave) cave.foes
 function gotMessage(raw) {
   // Farm changes are cleaned as they're used, everything else is cleaned here
   if (raw.farm) { if (linked && S && farSync) farmTake(raw.farm); return; } if (raw.dig) { if (caveSync && palHere() && raw.dig.id === cave.uid) { caveSync.take(raw.dig); unstickCave(); } return; }
-  const m = clean(raw); if (m.hello) return gotHello(m.hello); if (m.old) { invite = null; hangUp(); return wrongVersion(); } if (m.start) return gotStart(m.start); if (!linked || !S || !pal) return;
+  const m = clean(raw); if (m.hello) return gotHello(m.hello); if (m.old) { invite = null; hangUp(); return wrongVersion(); } if (m.no && role === "guest" && !linked) { hangUp(); return panel("<h2>🚪 Not just now</h2><p>They can't have a visitor at the moment. Try again later.</p>" + closeBtn("OK"), openTitle); } if (m.start) return gotStart(m.start); if (!linked || !S || !pal) return;
   if (m.me) return gotMe(m.me); if (m.foes) return gotFoes(m.foes); if (m.coins) { S.coins += num(m.coins); coinsWas += num(m.coins); return; }
   if (m.ask) return giveFloor(m.ask); if (m.floor) return gotFloor(m.floor); if (m.nofloor) { pal.uid = null; pal.place = "?"; if (cave && place === "cave" && !cave.uid) enterCave(cave.floor, cave.kind); return; }
   if (m.hit) return gotHit(m.hit); if (m.hurt) { if (palHere()) hurtMe(Math.min(200, num(m.hurt[0])), num(m.hurt[1]), num(m.hurt[2])); return; } if (m.kill) return gotKill(m.kill); if (m.boss) return gotBoss(m.boss);
@@ -226,7 +279,7 @@ function palTick(dt) {
 function drawPal(x, add) {
   if (mySays) add(1e6, () => symbol(x, mySays.k, me.x * T, me.y * T - 118 + Math.sin(t * 5) * 3, 30)); if (place === "cave" && cave.open) drawBoaz(x, add); if (!palSeen()) return;
   add(pal.y * T, () => {
-    if (pal.ride) animal(x, "horse", pal.x * T, pal.y * T, pal.ride, pal.walk, t); const a = pal.act / 0.3; person(x, pal.x * T - pal.ride * 6, pal.y * T - (pal.ride ? 33 : 0), pal.dir, pal.ride ? 0 : pal.walk, { legs: "#6a4a7a", ...pal.look }, a);
+    if (pal.ride) animal(x, "horse", pal.x * T, pal.y * T, pal.ride, pal.walk, t); const a = pal.act / 0.3; person(x, pal.x * T - pal.ride * 6, pal.y * T - (pal.ride ? 33 : 0), pal.dir, pal.ride ? 0 : pal.walk, { legs: "#6a4a7a", ...pal.look, ...(pal.kit ? { top: "#8a5c34", legs: "#5a4634" } : {}) }, a);
     if (pal.held && ITEMS[pal.held].weapon && pal.act > 0) drawSwing(x, pal.held, a, pal); else if (pal.held && !pal.act && !pal.tool) symbol(x, ITEMS[pal.held].icon, pal.x * T, pal.y * T - 106, 24);
     if (pal.tool) { const s = pal.dir === 1 ? -1 : 1; x.save(); x.translate(snap(pal.x * T + s * 27), snap(pal.y * T - 69 + (1 - a) * 24)); x.scale(s, 1); x.drawImage(toolArt(pal.tool), -24, -24, 48, 48); x.restore(); }
   });

@@ -61,14 +61,36 @@ Object.assign(FOE_LOOK, {
 buildable("x", "trophy_bramble", "Bramble King Trophy", "You beat the Bramble King!", {}, 22, 28, q => trophyDraw(q, "#a8387a")); delete MAKE.x;
 CAVE_SOLID.push("briar", "hstone", "bnote");
 
+// ================= Boaz's kit bag: special gear that only works down here =================
+const BOAZ_KIT = {
+  armour: ["Ironbark Armour", "Monsters in Thornfang Deep hurt you a quarter less", q => { q(4, 3, 10, 12, "#7a5434"); q(2, 3, 3, 5, "#94683e"); q(13, 3, 3, 5, "#94683e"); q(7, 3, 4, 2, "#2e1a24"); [5, 8, 11].forEach((x, i) => q(x, 6 + i % 2, 1, 8, "#54361f")); q(4, 9, 10, 1, "#c8d0dc"); q(8, 8, 2, 3, "#ffc93a"); q(4, 14, 10, 1, "#c8d0dc"); q(3, 3, 2, 1, "#c89058"); q(12, 5, 2, 1, "#6cc83c"); }],
+  boots: ["Thornproof Boots", "Brambles can't prickle you any more", q => { [2, 10].forEach(x => { q(x, 4, 4, 9, "#6a4030"); q(x, 12, 6, 3, "#6a4030"); q(x, 15, 6, 1, "#2e1a24"); q(x, 4, 4, 2, "#c8d0dc"); q(x + 4, 12, 2, 2, "#c8d0dc"); q(x + 1, 7, 2, 1, "#ffc93a"); q(x + 1, 9, 2, 1, "#ffc93a"); }); }],
+  lantern: ["Ember Lantern", "Lights up much more of Thornfang Deep", q => { q(6, 1, 6, 1, "#c8d0dc"); q(5, 2, 1, 3, "#c8d0dc"); q(12, 2, 1, 3, "#c8d0dc"); q(4, 5, 10, 2, "#4a4258"); q(5, 7, 8, 7, "#ff8a2a"); q(6, 8, 6, 5, "#ffd63a"); q(8, 9, 2, 3, "#fffbd0"); q(5, 7, 1, 7, "#4a4258"); q(12, 7, 1, 7, "#4a4258"); q(4, 14, 10, 2, "#4a4258"); }],
+  charm: ["Second-Chance Charm", "Once a day in Thornfang Deep, it saves you from being knocked out", q => { q(4, 1, 1, 5, "#d8a040"); q(13, 1, 1, 5, "#d8a040"); q(5, 5, 2, 2, "#d8a040"); q(11, 5, 2, 2, "#d8a040"); q(5, 7, 8, 5, "#e8485a"); q(4, 8, 10, 3, "#e8485a"); q(6, 12, 6, 1, "#e8485a"); q(7, 13, 4, 1, "#e8485a"); q(8, 14, 2, 1, "#e8485a"); q(8, 7, 2, 1, "#a82a40"); q(5, 8, 2, 2, "#ffb0b8"); }],
+};
+Object.entries(BOAZ_KIT).forEach(([id, [name, about, draw]]) => thing("kit_" + id, name, 0, draw, { about, keep: true }));
+const kit = id => !!(S.kit && S.kit[id]), kitOn = id => kit(id) && place === "cave" && !!cave && cave.kind === "bramble", kitGlow = () => kitOn("lantern") ? 150 : 0;
+const kitIcon = id => ITEMS["kit_" + id].icon, charmReady = () => kit("charm") && S.charmDay !== today();
+const kitRows = () => S.kit ? "<h3>Boaz's gear</h3><div class='rows'>" + Object.keys(BOAZ_KIT).filter(kit).map(id => row(kitIcon(id), BOAZ_KIT[id][0], BOAZ_KIT[id][1], id === "charm" && !charmReady() ? "💤 Tomorrow" : "⭐ On")).join("") + "</div>" : "";
+const KIT_PAGES = () => [
+  [kitIcon("armour"), "Boaz's kit bag", "“And you're <b>not</b> going down there in your farm clothes,” says Boaz, and he opens a big leather bag. Out comes the <b>Ironbark Armour</b>. “Tough as an old oak. You'll hardly feel the little ones.”"],
+  [kitIcon("boots"), "Boots and a light", "“<b>Thornproof Boots</b>, so the brambles can't get you. And my <b>Ember Lantern</b> " + kitIcon("lantern") + ". There's a real spark from the Fire Scythe inside it.”"],
+  [kitIcon("charm"), "The Second-Chance Charm", "He goes quiet, and hangs a little red heart round your neck. “My gran gave me this. If a monster knocks you flat, it'll pick you up again. <b>But only once a day.</b> And here are three Healing Tonics.”"],
+];
+function getKit() { S.kit = {}; Object.keys(BOAZ_KIT).forEach(id => S.kit[id] = 1); give("tonic", 3, true); toast("🎒 You put on <b>Boaz's gear</b>! It works in Thornfang Deep."); }
+// Anyone who met Boaz before he packed the bag gets it the next time they come by
+function kitGift() { story([["🔨", "Wait for me!", "Boaz comes puffing through the trees with a big bag on his back. “There you are! I couldn't sleep for worrying. I've brought you some proper gear.”"], ...KIT_PAGES()], () => { getKit(); playJingle(); store(); liftPanel("bramble"); }); }
+function charmSaves() { if (!kitOn("charm") || !charmReady()) return false; S.charmDay = today(); S.hp = Math.round(maxHp() / 2); me.safe = 3; playJingle(); heartsAt(me.x, me.y - 1); store(); toast(kitIcon("charm") + " The <b>Second-Chance Charm</b> glows, and you jump back up! It needs to rest until tomorrow."); return true; }
+
 // Boaz meets you at the entrance, the very first time
 function deepGift() {
   story([
     ["🔨", "Somebody's here", "Boaz is sitting on a root by the dark hole, out of breath. “I <b>knew</b> you'd find it in the end,” he says. “This is Thornfang Deep. It's the most dangerous place I've ever been.”"],
     [ITEMS["sword" + SCYTHE].icon, "The Fire Scythe", "“When I was young and daft, I made a blade that never stops burning. <b>The Fire Scythe.</b> My strongest ever. It frightened me. So I carried it to the very bottom, and I hid it. Then the brambles grew… and other things.”"],
     [ITEMS["sword" + NIGHTTHORN].icon, "His second-best blade", "He puts something long and dark into your hands. “This is <b>Nightthorn</b>, my second best. It's sleepy up here, but it wakes up down there, close to the scythe.”"],
+    ...KIT_PAGES(),
     ["📜", "Four old notes", "“I left notes on floors <b>5, 10, 15 and 20</b>, so I'd remember which stone I hid it under. Read them all! And take food. <b>Lots</b> of food. If you want company, just ask me, and I'll come with you.”"],
-  ], () => { S.deepMet = 1; blades()[NIGHTTHORN] = 1; carryBlade(NIGHTTHORN); choose(5 + S.inv.findIndex(s => s.id === "sword" + NIGHTTHORN)); playJingle(); store(); toast("You got <b>Nightthorn</b>, Boaz's second-best blade!"); liftPanel("bramble"); });
+  ], () => { S.deepMet = 1; getKit(); blades()[NIGHTTHORN] = 1; carryBlade(NIGHTTHORN); choose(5 + S.inv.findIndex(s => s.id === "sword" + NIGHTTHORN)); playJingle(); store(); toast("You got <b>Nightthorn</b>, Boaz's second-best blade!"); liftPanel("bramble"); });
 }
 // Under one of five stones. Each note rules out one of the others
 const HIDE_STONES = [["Moon", "#c8d8ff"], ["Star", "#ffe85a"], ["Leaf", "#7ae07a"], ["Skull", "#f4ecdc"], ["Crown", "#ffb03a"]];
@@ -96,7 +118,7 @@ function deepAction(o, k) { return o.k === "bnote" ? ["Read the old note", () =>
 function deepTick(dt) {
   if (cave.bolts) cave.bolts = cave.bolts.filter(b => (b.life -= dt) > 0);
   for (const g of cave.foes.slice()) { if (g.cold > 0) g.cold -= dt; if (!(g.burn > 0) || mirror()) continue; g.burn -= dt; if ((g.burnT -= dt) <= 0) { g.burnT = 0.5; const n = Math.round(rnd(8, 13)); g.hp -= n; floatNum(g.x + 0.3, g.y - 1.2, "" + n, "#ff9a2a"); if (g.hp <= 0) { endFoe(g); if (!cave || panelOpen) return; } } }
-  if (cave.kind === "bramble" && me.safe <= 0) { const mx = Math.floor(me.x), my = Math.floor(me.y); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const o = cave.objs[key(mx + i, my + j)]; if (!o || o.k !== "briar") continue; const dx = me.x - (mx + i + 0.5), dy = me.y - (my + j + 0.5); if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.83) { const d = Math.hypot(dx, dy) || 1; hurtMe(9, dx / d, dy / d); tip("briar", "Ouch, brambles! Cut them down with your blade."); return; } } }
+  if (cave.kind === "bramble" && me.safe <= 0 && !kitOn("boots")) { const mx = Math.floor(me.x), my = Math.floor(me.y); for (let j = -1; j < 2; j++) for (let i = -1; i < 2; i++) { const o = cave.objs[key(mx + i, my + j)]; if (!o || o.k !== "briar") continue; const dx = me.x - (mx + i + 0.5), dy = me.y - (my + j + 0.5); if (Math.max(Math.abs(dx), Math.abs(dy)) < 0.83) { const d = Math.hypot(dx, dy) || 1; hurtMe(9, dx / d, dy / d); tip("briar", "Ouch, brambles! Cut them down with your blade."); return; } } }
 }
 
 // ================= What it looks like =================
@@ -127,4 +149,4 @@ function drawDeep(x, add) {
   for (const g of cave.foes) { if (g.burn > 0) add(g.y * T + 2, () => { for (let i = 0; i < 6; i++) { const a = (t * 3 + i * 0.37 + g.max) % 1; pdot(x, g.x * T + Math.sin(i * 2.1 + t * 5) * (g.boss ? 60 : 18), g.y * T - 8 - a * (g.boss ? 120 : 48), 4 - a * 3 + (g.boss ? 3 : 1), i % 2 ? "#ff6a1a" : "#ffd63a"); } }); if (g.cold > 0) add(g.y * T + 2, () => { for (let i = 0; i < 5; i++) pdot(x, g.x * T - 18 + i * 9, g.y * T - 6 - (i % 2) * 24, 3, "#d8f8ff"); }); }
   (cave.bolts || []).forEach(b => add(1e6, () => { let [u, v] = b.a; for (let i = 0; i <= 14; i++) { const e = i / 14; u = b.a[0] + (b.b[0] - b.a[0]) * e; v = b.a[1] + (b.b[1] - b.a[1]) * e; const j = i % 14 ? (hash(i, Math.floor(t * 30)) - 0.5) * 24 : 0; pdot(x, u * T + j, v * T + j, 5, "#ffe85a"); pdot(x, u * T + j, v * T + j, 2, "#ffffff"); } }));
 }
-MEDALS.push(["Into the Thorns", "Go into Thornfang Deep", () => !!S.deepMet], ["Bramble Crown", "Beat the Bramble King", () => !!S.bosses.bramble], ["Boaz's Strongest", "Find the Fire Scythe", () => !!(S.blades && S.blades[SCYTHE])], ["Blade Collector", "Own 8 different blades", () => S.blades && Object.keys(S.blades).length >= 8]);
+MEDALS.push(["Into the Thorns", "Go into Thornfang Deep", () => !!S.deepMet], ["Boaz's Best Gear", "Get Boaz's kit bag", () => !!S.kit], ["Bramble Crown", "Beat the Bramble King", () => !!S.bosses.bramble], ["Boaz's Strongest", "Find the Fire Scythe", () => !!(S.blades && S.blades[SCYTHE])], ["Blade Collector", "Own 8 different blades", () => S.blades && Object.keys(S.blades).length >= 8]);

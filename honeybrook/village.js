@@ -48,7 +48,7 @@ const charmRows = again => "<h3>Charms you're wearing (" + S.wear.length + " of 
 // ---- Lucky days ----
 const LUCK = ["🌤️ An ordinary sort of day.", "🍀 A lucky day! Good for the cave and for fishing.", "🌟 The luckiest day of all! Go and look for treasure!"];
 const luckNow = () => (S.luck || 0) + (wearing("luck") ? 1 : 0) + (power("luck") ? 1 : 0);
-const speedUp = () => (riding ? 1.6 : 1) * (wearing("swift") ? 1.15 : 1) * (gear("boots") ? 1.12 : 1) * (power("speed") ? 1.25 : 1), easier = n => n * (wearing("digger") ? 0.75 : 1) * (power("strong") ? 0.5 : 1), glowMore = () => (wearing("glow") ? 150 : 0) + (gear("lamp") && place === "cave" ? 150 : 0);
+const speedUp = () => (riding ? 1.6 : 1) * (wearing("swift") ? 1.15 : 1) * (gear("boots") ? 1.12 : 1) * (power("speed") ? 1.25 : 1), easier = n => n * (wearing("digger") ? 0.75 : 1) * (power("strong") ? 0.5 : 1), glowMore = () => kitGlow() + (wearing("glow") ? 150 : 0) + (gear("lamp") && place === "cave" ? 150 : 0);
 
 // ---- Fishing: bait and sunken chests ----
 const fishHelp = () => (wearing("angler") ? 0.2 : 0) + (power("fish") ? 0.25 : 0), waitLess = () => take("bait") ? 0.4 : 1;
