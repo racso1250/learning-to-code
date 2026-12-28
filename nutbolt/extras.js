@@ -1,0 +1,30 @@
+// Upgrade trees, boss treasures, secret rooms and floor puzzles.
+const TREE = {
+  cannon: [["Double Barrel", "Fires two bolts at once"], ["Pointy Bolts", "Bolts go right through bugs"]], fence: [["Extra Thorns", "Prickles hurt four times as much"], ["Growing Vines", "Slowly mends itself"]], sap: [["Great Big Splat", "Sticks lots of bugs at once"], ["Itchy Sap", "Sticky bugs keep getting hurt"]],
+  shroom: [["Mega Boing", "Bounces every bug nearby"], ["Dizzy Spores", "Bounced bugs stay dizzy"]], hive: [["Busy Bees", "Five bees instead of three"], ["Honey Snacks", "Bee stings heal you a little"]], lamp: [["Long Zap", "Jumps to three more bugs"], ["Tingly Zap", "Zapped bugs freeze for a moment"]],
+  mop: [["Soapy Mop", "Slippery bugs slow down"], ["Super Spin", "Reaches much further"]], mortar: [["Jumbo Berry", "A much bigger SPLAT"], ["Berry Bunch", "Splits into three more berries"]], snail: [["Speedy Snail", "Mends twice as fast"], ["Shell Armour", "Nearby gadgets are harder to break"]],
+};
+const spec = (id, k) => !!save.spec[id + k];
+const FINDS = [["🍳", "Saucepan Shield", "Blocks one hit, then needs 8 seconds to stop wobbling."], ["👢", "Rocket Clogs", "Rolling leaves a trail of sparks that burn bugs."], ["⚡", "Thunder Wrench", "Every third bonk zaps three bugs."], ["🎩", "Bee Hat", "A bee lives in it, and helps you fight."], ["🫖", "Golden Teapot", "Gadgets cost 15% fewer cogs."], ["🥁", "Clatterclan Drum", "Its beat makes your gadgets work 15% faster."]];
+const found = i => save.finds.includes(i), price = id => Math.round(GADGETS[id].cost * (found(4) ? 0.85 : 1));
+function panBlock(h) { if (!found(0) || h.pan > 0) return false; h.pan = 8; h.safe = 0.6; say(h.x, h.y - 24, "CLANG!", "#bfe8ff"); beep(0, 0.3, 900, 700, 0.07); return true; }
+function thunder(h) { let from = h; const hit = []; for (let i = 0; i < 3; i++) { const b2 = G.bugs.filter(o => o.born <= 0 && !hit.includes(o) && gap(o, from) < 80).sort((p, q) => gap(p, from) - gap(q, from))[0]; if (!b2) break; G.fx.push({ line: [from.x, from.y, b2.x, b2.y], t: 0.16 }); hit.push(b2); from = b2; } hit.forEach(b2 => hurt(b2, 16, "#e4ff8a")); hiss(0, 0.12, 6000, 900, 0.1); }
+function findsTick(dt) {
+  G.players.forEach(h => { h.pan = Math.max(0, (h.pan || 0) - dt); if (h.down) return; if (found(1) && h.roll > 0 && !G.flames.some(f => gap(f, h) < 9)) G.flames.push({ x: h.x, y: h.y + 4, t: 2 }); if (found(3) && (h.bee = (h.bee || 0) - dt) <= 0 && lead(h, 150)) { h.bee = 1.8; G.shots.push({ kind: "bee", x: h.x, y: h.y - 20, vx: 0, vy: -60, t: 2.2, d: 9, seek: 1 }); } });
+  G.flames = G.flames.filter(f => (f.t -= dt) > 0); if (G.flames.length) G.bugs.slice().forEach(b2 => { if (b2.born <= 0 && !(b2.hot > time) && G.flames.some(f => gap(f, b2) < b2.r + 7)) { b2.hot = time + 0.4; hurt(b2, 9, "#ff9a4a"); } }); if (!G.fight) platesTick();
+}
+// Treasure rooms: a hidden cupboard behind a cracked wall, and a number puzzle on the floor
+function extras() {
+  const L = W - 6; for (let j = 1; j < MID; j++) for (let i = L - 2; i < W - 1; i++) if (j < 7 || i < L) G.g[j][i] = G.g[j][i] === 4 ? 5 : 0; for (let j = 1; j < 5; j++) for (let i = L; i < W - 1; i++) G.g[j][i] = i === L || j === 4 ? 1 : 0; G.things = G.things.filter(t => !(t.i > L - 1 && t.j < 5)); const low = Math.random() < 0.5, i = low ? L + 2 : L, j = low ? 4 : 2; G.crack = { i, j, ...mid(i, j) }; G.things.push({ kind: "chest", big: true, i: L + 3, j: 2, ...mid(L + 3, 2) });
+  const top = { easy: 20, off: 20, medium: 100, hard: 999 }[save.maths], set = new Set(); while (set.size < 4) set.add(whole(1, top)); [...set].forEach(n => { for (let t = 0; t < 60; t++) { const a = whole(4, W - 10), c = whole(2, H - 3); if (G.g[c][a] === 0 && !G.things.some(o => Math.abs(o.i - a) < 2 && Math.abs(o.j - c) < 2)) { G.things.push({ kind: "plate", n, i: a, j: c, ...mid(a, c) }); return; } } });
+}
+function smashWall() { const { i, j, x, y } = G.crack; G.g[j][i] = 0; G.crack = null; G.mapT = 0; repaint(); puff(x, y, "#b8b0a8", 30, 130); shakeT = 0.25; hiss(0, 0.4, 900, 80, 0.3); say(x, y - 16, "A secret!", "#ffd84a"); [523, 659, 880].forEach((v, k) => beep(0.1 + k * 0.08, 0.2, v, v, 0.05)); }
+function platesTick() {
+  const P = G.things.filter(t => t.kind === "plate"); if (!P.length || G.platesDone === G.room + "-" + G.stage) return; alive().forEach(h => { const t = P.find(t => gap(t, h) < 11); if (t === h.onPlate) return; h.onPlate = t; if (!t || t.done) return; const next = P.filter(o => !o.done).sort((a, c) => a.n - c.n)[0];
+    if (t === next) { t.done = true; beep(0, 0.15, 440 + P.filter(o => o.done).length * 110, 440 + P.filter(o => o.done).length * 110, 0.06); puff(t.x, t.y, "#8af0a0", 8, 50); if (P.every(o => o.done)) { G.platesDone = G.room + "-" + G.stage; G.amber += 3; G.cogs += 30; say(h.x, h.y - 26, "Solved! +3 amber, +30 cogs", "#ffd84a"); [523, 659, 784, 1047].forEach((v, k) => beep(k * 0.08, 0.25, v, v, 0.05)); puff(h.x, h.y, "#ffd84a", 40, 140); } } else { P.forEach(o => o.done = false); beep(0, 0.2, 220, 160, 0.05); say(t.x, t.y - 14, "Smallest first!", "#ffb08a"); } });
+}
+function drawExtras() {
+  G.things.forEach(t => { if (t.kind !== "plate") return; const x = t.x - 10, y = t.y - 10; ctx.fillStyle = "#24140c"; ctx.fillRect(x + 1, y + 1, 18, 18); ctx.fillStyle = t.done ? "#5ac86a" : "#b8a888"; ctx.fillRect(x + 2, y + 2, 16, t.done ? 16 : 14); ctx.fillStyle = "#ffffff50"; ctx.fillRect(x + 2, y + 2, 16, 2); word(t.n, t.x, t.y + 5, t.done ? "#fff" : "#ffe08a", t.n > 99 ? 13 : 16); });
+  if (G.crack) { const { x, y } = G.crack; ctx.fillStyle = "#0c0808"; [[-7, -4, 5, 2], [-3, -3, 2, 6], [-2, 2, 6, 2], [3, 3, 2, 6], [1, -8, 2, 7], [4, -3, 5, 2]].forEach(([a, c, w, h]) => ctx.fillRect(x + a, y + c, w, h)); }
+  G.flames.forEach(f => { const s = Math.min(1, f.t); [["#e8582a", 4, 8], ["#ffd04a", 2, 5]].forEach(([k, w, h]) => { ctx.fillStyle = k; for (let j = 0; j < h * s; j++) { const c = Math.max(1, Math.round(w * (1 - j / h))); ctx.fillRect(Math.round(f.x) - c, Math.round(f.y) - j, c * 2, 1); } }); });
+}
