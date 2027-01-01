@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ripple Island: A Chaos Story</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bitter:wght@500;700&family=Karla:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+  <canvas id="view"></canvas><div id="vig"></div>
+  <div id="hud" hidden>
+    <div id="clock"><b id="time"></b><span id="dayn"></span></div><div id="drift" title="How different today is from yesterday"><span>Different from yesterday</span><canvas id="driftC" width="220" height="44"></canvas><b id="driftN"></b></div>
+    <div id="goal"></div><div id="news"></div><div id="ask"></div><div id="flares"></div><div id="pins"></div><div id="keys">WASD move · Arrows look · E use · F flare · H horn · N notebook · M map · Esc pause</div>
+    <div id="pad" hidden><div id="stick"><i></i></div><button data-k="KeyE">Use</button><button data-k="KeyF">Flare</button><button data-k="KeyH">Horn</button><button data-k="KeyN">Book</button><button data-k="KeyM">Map</button></div>
+  </div>
+  <div id="talk" hidden><b id="who"></b><p id="line"></p><span id="more">Space or click ▸</span></div>
+  <div id="fade"></div><div id="panel" hidden></div><a id="home" href="../index.html">← Arcade</a>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="../sounds.js"></script>
+  <script src="tex.js?v=1"></script><script src="body.js?v=1"></script><script src="cloth.js?v=1"></script><script src="people.js?v=1"></script><script src="gear.js?v=1"></script><script src="arms.js?v=1"></script><script src="world.js?v=1"></script><script src="leaf.js?v=1"></script><script src="move.js?v=1"></script><script src="lod.js?v=1"></script><script src="dino.js?v=1"></script><script src="island.js?v=1"></script><script src="day.js?v=1"></script><script src="play.js?v=1"></script><script src="pages.js?v=1"></script>
+</body>
+</html>
