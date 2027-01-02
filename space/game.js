@@ -941,6 +941,7 @@ function updateFlight(dt) {
   flight = null;
   if (WORLD.planet.boss) {
     // That was the last planet: you are home!
+    try { localStorage.setItem("academy-space", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
     localStorage.removeItem(SAVE_NAME);
     return showCard(["The ship drops out of the last jump... and there it is.", "A small blue planet. Home.", "\"We made it, Captain,\" says Nova. \"All of us.\"", "THE END. Thank you for flying with the Space Explorers!"], function () {
       sfx.win();

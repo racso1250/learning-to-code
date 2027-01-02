@@ -496,6 +496,7 @@ function win() {
   goal = 7;
   mode = "won";
   sound(playJingle);
+  try { localStorage.setItem("academy-fossilescape", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
   try { localStorage.removeItem(SAVE); } catch (problem) { /* never mind */ }
   el("won").hidden = false;
   if (document.exitPointerLock) document.exitPointerLock();

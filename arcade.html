@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Game Arcade</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;800&family=Press+Start+2P&display=swap">
+    <link rel="stylesheet" href="home.css">
+  </head>
+  <body>
+    <!-- Soft glowing blobs that drift slowly behind everything -->
+    <div class="glow glow-1"></div>
+    <div class="glow glow-2"></div>
+    <div class="glow glow-3"></div>
+
+    <header class="nav">
+      <a class="logo" href="index.html">
+        <span class="logo-icon">🎮</span>
+        <span>My Game Arcade</span>
+      </a>
+      <a class="game-count" href="index.html">Go into the Game Academy</a>
+    </header>
+
+    <main>
+      <!-- The big featured game at the top -->
+      <section class="hero">
+        <div class="hero-text">
+          <p class="eyebrow">Made while learning to code</p>
+          <h1>Welcome to my <span class="gradient">game arcade</span></h1>
+          <p class="lead">
+            Thirty-two games I built from scratch: from a number guessing game
+            all the way to giant worlds with dragons, temples, wizards, sparks and kingdoms to build.
+          </p>
+          <div class="hero-buttons">
+            <a class="button primary" href="dragon/index.html">▶ Play Dragon Tamers</a>
+            <a class="button secondary" href="#games">See all games</a>
+          </div>
+        </div>
+        <a class="hero-card" href="dragon/index.html">
+          <img src="images/dragon-big.jpg" alt="A red dragon with a rider breathing fire over a pixel-art village at sunset">
+          <span class="badge">NEW</span>
+          <div class="hero-card-label">
+            <strong>Legacy of the Dragon Tamers</strong>
+            <span>Four adventures: tame a dragon, play as Gandalf, and explore the Middle Lands</span>
+          </div>
+        </a>
+      </section>
+
+      <!-- All the games -->
+      <section id="games" class="games">
+        <div class="games-header">
+          <h2>All games</h2>
+          <div class="filters">
+            <button class="filter active" data-filter="all">All</button>
+            <button class="filter" data-filter="3d">3D worlds</button>
+            <button class="filter" data-filter="adventure">Adventure</button>
+            <button class="filter" data-filter="classic">Classic</button>
+          </div>
+        </div>
+
+        <div class="grid">
+          <a class="card" href="dragon/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/dragon.jpg" alt="Legacy of the Dragon Tamers" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Legacy of the Dragon Tamers</h3>
+              <p>Tame a baby dragon and play as yourself, your dragon or Gandalf, with a border terrier at your heels, on the road to the Temple of Sauron.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>Dragons</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="dragon2/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/dragon2.jpg" alt="Dragon Tamers 2: The Frozen Crown" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Dragon Tamers 2: The Frozen Crown</h3>
+              <p>A winter that won't end. Raise a new dragon, cross nine lands and beat the Ice Wyrm. With Free Play in the giant Middle Lands.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>9 lands</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="dragon3/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/dragon3.jpg" alt="Dragon Tamers 3: The Sands of Time" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Dragon Tamers 3: The Sands of Time</h3>
+              <p>The rivers have run dry. Cross deserts, ruins and jungle, beat four bosses and fly to the Sky Pyramid.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>4 bosses</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="dragon4/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/dragon4.jpg" alt="Dragon Tamers 4: The Last Flame" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Dragon Tamers 4: The Last Flame</h3>
+              <p>The longest of them all: twelve lands, five bosses and thirty quests to save the last dragon from the Shadow King.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>12 lands</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="emberwing/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/emberwing.jpg" alt="Emberwing: a knight riding a red dragon over a castle" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Emberwing</h3>
+              <p>The Queen needs a knight to face the dragon on the mountain. Ride, fight and climb to the top, and find out what is really going on up there.</p>
+              <div class="tags"><span>Adventure</span><span>3D</span><span>Knights</span><span>Dragons</span></div>
+            </div>
+          </a>
+          <a class="card" href="series/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/series.jpg" alt="Ripple Island: The Series, a feathery baby T. rex in the grass" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Ripple Island: The Series</h3>
+              <p>A dinosaur show you play. Twelve episodes, seven different people, and one missing T. rex egg.</p>
+              <div class="tags"><span>Adventure</span><span>3D</span><span>Dinosaurs</span><span>Chaos theory</span></div>
+            </div>
+          </a>
+          <a class="card" href="ripple/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/ripple.jpg" alt="Ripple Island: a ranger and a T. rex in the storm" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Ripple Island</h3>
+              <p>A storm is coming to the island of the dinosaurs, and the same day keeps starting again. Drive a jeep, throw flares, and find the seven small things that turn into big disasters. Change one tiny thing and the whole day goes differently!</p>
+              <div class="tags"><span>Adventure</span><span>3D</span><span>Dinosaurs</span><span>Chaos theory</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="coldforge2/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/coldforge2.jpg" alt="Coldforge 2: The Hollow Crown" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Coldforge 2: The Hollow Crown</h3>
+              <p>Your clan has been thrown out into the snow! Start with no weapon at all, search for things to make your own armour, then choose how to fight. Jump, use an inventor's crazy machines, and find out who is knocking. Your cape and hair wave as you run!</p>
+              <div class="tags"><span>Adventure</span><span>3D</span><span>Design armour</span><span>Twists</span></div>
+            </div>
+          </a>
+          <a class="card" href="coldforge/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/coldforge.jpg" alt="Coldforge: The Last Ember" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Coldforge: The Last Ember</h3>
+              <p>A big 3D adventure! The fire that keeps the dwarves warm has gone out, and your little brother won't wake up. Choose your looks and two weapons, ride your horse, climb snowy mountains, fly on a giant eagle, beat 5 huge bosses, and find out why the giant is so sad.</p>
+              <div class="tags"><span>Adventure</span><span>3D</span><span>Bosses</span><span>Story</span></div>
+            </div>
+          </a>
+          <a class="card" href="deepgate2/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/deepgate2.jpg" alt="Deepgate 2" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Deepgate 2: The Stolen Moon</h3>
+              <p>Somebody has pulled down the moon! Dad teaches you to throw your axe, and then he needs rescuing from a burning village. Sail the sea, trade at busy markets, keep your axes sharp at the blacksmith, fight saucepan-wearing orcs and beat 6 giant bosses.</p>
+              <div class="tags"><span>Adventure</span><span>Open world</span><span>Bosses</span><span>Story</span></div>
+            </div>
+          </a>
+          <a class="card" href="deepgate/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/deepgate.jpg" alt="Deepgate" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Deepgate</h3>
+              <p>The gate under the mountain has opened, and the Hollow King has taken your whole village! Choose what your dwarf looks like, grab your axe, collect parts and make your own machines. Explore forests, lakes, crystal caves and a fiery foundry, solve puzzles, rescue everyone and beat 4 giant bosses.</p>
+              <div class="tags"><span>Adventure</span><span>Crafting</span><span>Bosses</span><span>Story</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="nutbolt/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/nutbolt.jpg" alt="Nutbolt" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Nutbolt</h3>
+              <p>Cross the Green Gate and explore the Forgotten Halls as Hilda, a young dwarf inventor! Build bolt cannons, bee houses and bouncy mushrooms to stop rust bugs and saucepan-wearing orcs, find the pages of a lost notebook and beat 6 bosses in 15 levels. 1 or 2 players.</p>
+              <div class="tags"><span>Building</span><span>Dungeon</span><span>2 players</span><span>Maths</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="bellguard/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/bellguard.jpg" alt="Bellguard" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Bellguard</h3>
+              <p>Pick a flame knight and chase Lullaby Jack, the magpie who stole the Great Bell's clapper! Smash monsters, find magic spells, rescue lost friends to rebuild their ruined village, solve bell riddles and earn bells for better weapons and costumes. 1 or 2 players.</p>
+              <div class="tags"><span>Action</span><span>2 players</span><span>Maths</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="honeybrook/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/honeybrook.jpg" alt="Honeybrook Farm" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Honeybrook Farm</h3>
+              <p>Leave the noisy city and look after Great-Aunt Hattie's old farm! When 25 magic lanterns go dark and a creepy fog called the Hush drives your neighbours away, make 100 gifts from four long seasons to bring back the light. Fight monsters down a 100-floor mine, build, fish, raise animals and make friends.</p>
+              <div class="tags"><span>Pixel art</span><span>Farming</span><span>Friends</span><span>Four seasons</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="brickpark/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/brickpark.jpg" alt="Brick Dino Park" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Brick Dino Park</h3>
+              <p>Run a brick dinosaur park! Climb 15 ranks from Park Visitor to Brick Legend: build things brick by brick, crack the DNA code, fly a helicopter, ride the monorail, deliver dinosaurs in a truck, train raptors and catch the T. rex that escaped in the storm. Explore a volcano, a snowy ridge, a deep forest and more, with 24 kinds of dinosaur.</p>
+              <div class="tags"><span>3D</span><span>Bricks</span><span>Vehicles</span><span>Free Play</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="taekwondo/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/taekwondo.jpg" alt="Taekwondo Journey" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Taekwondo Journey</h3>
+              <p>Start as a white belt in a 3D dojang and earn every belt up to 9th Dan. Learn the moves and pattern for each level, then take your grading: theory, techniques, your pattern, 3-step, 2-step, 1-step and sitting sparring, self-defence, non-contact and then full-contact sparring, weapons from 2nd Dan, and breaking timber at your black belt gradings!</p>
+              <div class="tags"><span>3D</span><span>Belts</span><span>Sparring</span><span>Weapons</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="digcrew/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/digcrew.jpg" alt="Dino Dig Crew" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Dino Dig Crew</h3>
+              <p>Be a paleontologist in 3D! Walk your explorer round the dig pit and dig up 26 kinds of dinosaur with your crew. Brush carefully so the bones don't crack, sell fossils to the museum, and spend the money on your team, better tools and new dig sites. Buy the Reviver to bring dinosaurs back to life for Dino Kingdom park, and 3D print the Raptor Resonating Chamber to train raptors that dig with you.</p>
+              <div class="tags"><span>3D</span><span>Dig</span><span>Upgrades</span><span>Revive dinos</span><span>3D printer</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="doodleduel/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/doodleduel.jpg" alt="Doodle Duel" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Doodle Duel</h3>
+              <p>Draw your own weapon and it comes to life in your hand! The colours you use give it powers: fireballs, lightning, magic stars, healing leaves and bubble shields. Fight eight doodle monsters in first person, all the way to the Scribble King, or lead a team of 49 into a giant 50 against 50 battle in a meadow, on the ocean with submarines, or in the snowy mountains, with jets flying overhead.</p>
+              <div class="tags"><span>Draw</span><span>First person</span><span>50 vs 50</span><span>Jets &amp; subs</span></div>
+            </div>
+          </a>
+          <a class="card" href="orerush/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/orerush.jpg" alt="Ore Rush" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Ore Rush</h3>
+              <p>Name your miner and dig deep for coal, gold and glittering gems! Sell what you find in the town of Pebbleton, buy stronger pickaxes, bigger bags and brighter lamps, and ride the train to six different mines, from the Dusty Desert to Fire Mountain and the Crystal Caverns. Then spend your coins on a bigger home, from a little tent to a Gem Palace, and fill it with furniture.</p>
+              <div class="tags"><span>Mining</span><span>Shops</span><span>Build a home</span><span>Six mines</span></div>
+            </div>
+          </a>
+          <a class="card" href="treetop3/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/treetop3.jpg" alt="Treetop Island 3" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Treetop Island 3</h3>
+              <p>Climb to the top of Rex Ridge, fix the old radio tower, and call Builder Bea! Her crew flies in by helicopter and builds you a Grand Treehouse: a huge new floor with a big bed, a kitchen, a fireplace and a balcony all the way round. Then call her back for the Sky Lodge, with a pool and a zip line, and then the massive Treetop Castle! Make friends with monkeys by giving them bananas. Explore a waterfall, a glowing mushroom grove, an old temple and a shipwreck too, and decorate your treehouse for New Year, Halloween, Christmas and more.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Grand Treehouse</span><span>Explore</span></div>
+            </div>
+          </a>
+          <a class="card" href="groundforce/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/groundforce.jpg" alt="Nova Squadron: Ground Force" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Nova Squadron: Ground Force</h3>
+              <p>Land on the mossy moon Verdant and fight the Iron Armada's robot army on foot! Blast Iron Troopers, knock their shots back with your plasma blade, free colonists from energy cages, shut down a robot factory, and bring down the giant Iron Crawler, with your little drone Pip showing the way.</p>
+              <div class="tags"><span>3D</span><span>Space</span><span>Robots</span><span>Missions</span></div>
+            </div>
+          </a>
+          <a class="card" href="nova/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/nova.jpg" alt="Nova Squadron" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Nova Squadron</h3>
+              <p>Climb into your starfighter and join Nova Squadron! Fly through training rings, battle Raiders in an asteroid field, guard a convoy of freighters, and take down the giant Iron Dreadnought with lasers and homing missiles, with your two wingmen at your side.</p>
+              <div class="tags"><span>3D</span><span>Space</span><span>Starfighters</span><span>Missions</span></div>
+            </div>
+          </a>
+          <a class="card" href="treetop2/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/treetop2.jpg" alt="Treetop Island 2" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Treetop Island 2</h3>
+              <p>The island has grown! Beyond your forest lie the freezing Tundra, the baking Desert and the fiery Volcano Lands. Make a Warm coat, a Water flask and Lava boots to get in, dig up fossils, climb the volcano for the Fire crystal, find the Frost crystal in the Ice Cave, fix up an old jeep, build a tranquilliser gun, and raise up to 12 dinosaur pets.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Snow, sand and lava</span><span>Survival</span></div>
+            </div>
+          </a>
+          <a class="card" href="escape/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/escape.jpg" alt="The Puzzle House" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>The Puzzle House</h3>
+              <p>Your great-aunt, the explorer Captain Finch, has left you her house. The catch: all 28 rooms are locked! Crack codes, mix paints, balance scales, read mirror writing, solve riddles and play the chimes to find the front door key. Stuck? Ask for a hint.</p>
+              <div class="tags"><span>3D</span><span>Escape room</span><span>28 rooms</span><span>Puzzles</span></div>
+            </div>
+          </a>
+          <a class="card" href="campers/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/campers.jpg" alt="Camp Fossil Bay" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Camp Fossil Bay</h3>
+              <p>The ferry left without you! Find your five friends, swap between six campers who each have a special skill, and cross an island of loose dinosaurs with Bonk the baby dinosaur. Dodge a stampede, sneak past raptors, and watch out for the Shimmer, which you can hardly see at all.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Six campers</span><span>Adventure</span></div>
+            </div>
+          </a>
+          <a class="card" href="clovercove/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/clovercove.jpg" alt="Clover Cove" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Clover Cove</h3>
+              <p>Move into a tiny village by the sea. Shake trees for fruit, catch bugs and fish, dig up fossils for the museum, make friends with six animal neighbours, and fill your house with furniture. The seasons change, night falls, and there is no way to lose.</p>
+              <div class="tags"><span>3D</span><span>Cosy village</span><span>Fishing</span><span>Decorate</span></div>
+            </div>
+          </a>
+          <a class="card" href="wildagain/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/wildagain.jpg" alt="Fossil Bay: Wild Again" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Fossil Bay: Wild Again</h3>
+              <p>The park closed years ago and the island has gone wild. Sail in by boat, scan every creature on land, in the sea and in the sky, and find the three lost data drives. But the old lab made secret hybrids, and the biggest one is only sleeping...</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Boat</span><span>Hybrids</span></div>
+            </div>
+          </a>
+          <a class="card" href="treetop/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/treetop.jpg" alt="Treetop Island" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Treetop Island</h3>
+              <p>You live in a giant tree on an island full of dinosaurs. First design your own treehouse: its shape, roof, colours, a slide, a swing and a name. Then climb down into the forest to find food, make tools, explore old ruins, and get back to your hammock before the raptors come out at night. Climb to the lookout at the top of the tree, fight off swooping pterosaurs, hatch a whole zoo of pets (6 raptors, plus a baby T. rex, a Gallimimus to ride, a Triceratops bodyguard and lots more), build rooms in the trees, and lock your dinosaurs in the barn at night.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Design a treehouse</span><span>Survival</span></div>
+            </div>
+          </a>
+          <a class="card" href="dino100/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/dino100.jpg" alt="Dino Island 100" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Dino Island 100</h3>
+              <p>You are the new boss of a park that is already open, and it is in trouble. Get it under control, then explore a huge island of eight regions to discover over 100 dinosaurs, sea reptiles and flying reptiles. Build lagoons, aviaries, a raptor den and museums, fight off the Pteranodons that attack your monorail, and make 22 hybrids. The Overlord needs a giant vault with doors you open and close!</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>124 to discover</span><span>Hybrids</span></div>
+            </div>
+          </a>
+          <a class="card" href="fossilbay3/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/fossilbay3.jpg" alt="Fossil Bay 3" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Fossil Bay 3</h3>
+              <p>This time you are down on the ground. Walk five sections of the island, from a deep dark forest to a snowy plateau. Put wild dinosaurs to sleep with your dart gun, carry them home under your helicopter, and build the whole park by hand, wherever you look.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Helicopter</span><span>Build on foot</span></div>
+            </div>
+          </a>
+          <a class="card" href="fossilescape/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/fossilescape.jpg" alt="Fossil Bay: Lights Out" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Fossil Bay: Lights Out</h3>
+              <p>You slept through the night every dinosaur escaped. Now it is morning and you are alone in the park. Creep past the hunters, hide in buildings, find the car the rangers left behind with its darts and flares, fetch fuel, and drive to the helipad before something catches you.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Sneaking</span><span>Escape</span></div>
+            </div>
+          </a>
+          <a class="card" href="fossilbay2/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/fossilbay2.jpg" alt="Fossil Bay 2" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Fossil Bay 2</h3>
+              <p>A whole island to build on: jungle, desert, swamp and snow. Link the biomes by monorail, hatch 25 kinds of dinosaur, sea reptile and flying reptile, dig lagoons and raise aviaries. Build research labs to find new DNA, and hire keepers, rangers, scientists and tour guides.</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Park builder</span><span>4 biomes</span></div>
+            </div>
+          </a>
+          <a class="card" href="rara/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/rara.jpg" alt="Ra Ra Escape" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Ra Ra Escape</h3>
+              <p>Ra... ra... ra... A tiny stick bug grows as big as a bus, and it is after you! Run through the City, the Swamp, the Mountains and the Alaskan Redwood Forest. Hide in the right buildings, push boulders, cut a rope bridge, and face the evil scientist who made it.</p>
+              <div class="tags"><span>3D</span><span>Chase</span><span>4 biomes</span><span>Boss fight</span></div>
+            </div>
+          </a>
+          <a class="card" href="fossilbay/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/fossilbay.jpg" alt="Fossil Bay" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Fossil Bay</h3>
+              <p>Build your own dinosaur park. Fence in paddocks, hatch twelve kinds of dinosaur from eggs, and keep them fed and happy. Lay paths, viewing decks and shops for your visitors. If an angry dinosaur smashes its fence, jump in the ranger jeep and catch it!</p>
+              <div class="tags"><span>3D</span><span>Dinosaurs</span><span>Park builder</span></div>
+            </div>
+          </a>
+          <a class="card" href="farshore/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/farshore.jpg" alt="Farshore" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Farshore</h3>
+              <p>Your landing pod has come down on a world of pink-topped islands and warm seas. Walk the beaches, climb a mountain and dive under the waves. Build your own base from room blocks, on land or on the sea bed. Find five star stones, and watch out for three leviathans: one walks, one swims and one flies.</p>
+              <div class="tags"><span>3D</span><span>Islands and sea</span><span>Base building</span><span>Leviathans</span></div>
+            </div>
+          </a>
+          <a class="card" href="trenchlight/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/trenchlight.jpg" alt="Trenchlight" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Trenchlight</h3>
+              <p>Pilot a little yellow submarine under the ice of a frozen moon. Drill for crystals, build your own bases with turbines, workshops and shock towers, and dive down five layers of a giant crater. Four leviathans guard the power cores you need to get home.</p>
+              <div class="tags"><span>3D</span><span>Submarine</span><span>Base building</span><span>Leviathans</span></div>
+            </div>
+          </a>
+          <a class="card" href="deepwild/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/deepwild.jpg" alt="Deepwild" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Deepwild</h3>
+              <p>Dive from your floating pod into a huge hidden sea with ten zones. Watch your air, food and water, survive the dark nights, make gear at the fabricator, and build a base of rooms with hatches, tunnels and towers. Fill the rooms yourself and power them with solar panels. Keep clear of the leviathans!</p>
+              <div class="tags"><span>3D</span><span>Diving</span><span>Base building</span></div>
+            </div>
+          </a>
+          <a class="card" href="wind/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/wind.jpg" alt="Wildlings: Wind Isles" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Wildlings: Wind Isles</h3>
+              <p>Sail your own boat between eight windy islands. Catch 60 new Wildlings, win six Wind Chimes and sail into the storm to become the Wind Champion.</p>
+              <div class="tags"><span>3D islands</span><span>Sailing</span><span>Wind power</span></div>
+            </div>
+          </a>
+          <a class="card" href="champion/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/champion.jpg" alt="Champion of the Wildlings" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Champion of the Wildlings</h3>
+              <p>Design your trainer, arrive by train and pick a starter. Climb 100 ranks to Champion, using type weaknesses, and sell star shards to buy capture orbs.</p>
+              <div class="tags"><span>3D city</span><span>100 ranks</span><span>12 types</span></div>
+            </div>
+          </a>
+          <a class="card" href="ride/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/ride.jpg" alt="Wildlings: Thunder Ride" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Wildlings: Thunder Ride</h3>
+              <p>Ride Voltrev, the motorbike Wildling, through five 3D places. Chase and catch wild Wildlings from the saddle, hop off to battle, unlock Overdrive, and stop the Rust Riders gang.</p>
+              <div class="tags"><span>3D cartoon</span><span>Ride and catch</span><span>Story</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="horizon/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/horizon.jpg" alt="Wildlings: Wild Horizon" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Wildlings: Wild Horizon</h3>
+              <p>A 3D open-world island with 57 new Wildlings. Ride Zephyrun, battle and catch in real time, win five Trial Badges, wake the giant Elders and find the legendary Wildlings.</p>
+              <div class="tags"><span>3D open world</span><span>Ride a Wildling</span><span>Legendaries</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="beasts/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/beasts.jpg" alt="Beastlings" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Beastlings</h3>
+              <p>A creature-catching adventure in colour handheld style. Design your character, travel the routes of Kova, catch 68 Beastlings, win five gym badges and find the legendary ones.</p>
+              <div class="tags"><span>Retro colour</span><span>Creature RPG</span><span>Design your character</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="neon/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/neon.jpg" alt="Wildlings: Neon City" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Wildlings: Neon City</h3>
+              <p>A huge round 3D city with real-time creature battles. Design your outfit, catch Wildlings in the parks, win rare ones in raids, and climb the Night League from Rank Z to Rank A.</p>
+              <div class="tags"><span>3D</span><span>Real-time battles</span><span>Design your outfit</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="wildlings/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/wildlings.jpg" alt="Wildlings" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Wildlings</h3>
+              <p>Explore a huge land and battle, catch and evolve 151 original creatures. Beat the Guardians for their badges and fill your Wilddex.</p>
+              <div class="tags"><span>16-bit</span><span>Creature RPG</span><span>151 to catch</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="jelly/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/jelly.jpg" alt="Jelly Town" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Jelly Town</h3>
+              <p>Be a wobbly jelly person in a 3D town. Do jobs for coins, throw things, flop and dance, fix the rocket to fly to the Moon, and find the secret in the mountain.</p>
+              <div class="tags"><span>3D</span><span>Sandbox</span><span>Moon rocket</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="lotr/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/lotr.jpg" alt="The Hobbit and The Lord of the Rings" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>The Hobbit and The Lord of the Rings</h3>
+              <p>Both books as one 16-bit adventure in 25 chapters: there and back again with Bilbo, then to Mount Doom with Frodo and Sam. Finish the tale to unlock Free Play.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>25 chapters</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="rings/index.html" data-tags="adventure">
+            <div class="thumb"><img src="images/rings.jpg" alt="Rings of Power" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Rings of Power</h3>
+              <p>A 16-bit adventure. As Galadriel, win back five rings from the giants who stole them. Each ring gives you a new power and opens the way to the next land.</p>
+              <div class="tags"><span>16-bit</span><span>Adventure</span><span>5 rings</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="forest/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/forest.jpg" alt="Nightwood" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Nightwood</h3>
+              <p>A first-person forest horror. Find six rune keys to escape, keep your campfire burning, and don't turn your back on the things in the trees.</p>
+              <div class="tags"><span>3D</span><span>Horror</span><span>Jump scares</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="space/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/space.jpg" alt="Space Explorers" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Space Explorers</h3>
+              <p>A first-person space horror. You and your crew are lost among five planets. Search by day, and at night keep your torch on the dark: the demons creep closer when you look away.</p>
+              <div class="tags"><span>3D</span><span>Horror</span><span>5 planets</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="cubewild/index.html" data-tags="3d">
+            <div class="thumb"><img src="images/cubewild.jpg" alt="Cubewild" loading="lazy"><span class="badge">NEW</span></div>
+            <div class="card-body">
+              <h3>Cubewild</h3>
+              <p>A world of blocks that goes on forever. Dig, build and craft with over 80 kinds of block, make friends with the animals, and fight seven kinds of monster with swords, a hammer and a bow. Or fly and build freely in Creative mode.</p>
+              <div class="tags"><span>3D</span><span>Building</span><span>Monsters</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="spark/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/spark.jpg" alt="Spark Knights" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Spark Knights</h3>
+              <p>Be a little spark! Visit 24 worlds through the tear, level up, uncover your home and forge the Spark Sceptre.</p>
+              <div class="tags"><span>3D</span><span>Adventure</span><span>24 worlds</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="temple/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/temple.jpg" alt="Temple Guardian" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Temple Guardian</h3>
+              <p>Save four temples from the Gloom. Gather, craft, fight and swim, then build a kingdom in Free Play.</p>
+              <div class="tags"><span>3D</span><span>Adventure</span><span>Crafting</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="mountain/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/pinecrest.jpg" alt="Pinecrest" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Pinecrest</h3>
+              <p>Mine endless mountains, sell your treasure and go from a campfire to a castle. There's a secret temple too!</p>
+              <div class="tags"><span>3D</span><span>Endless</span><span>Mining</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="diamonds/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/diamonds.jpg" alt="Diamond Isles" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Diamond Isles</h3>
+              <p>Climb cliffs, collect every diamond and travel through portals to four different islands.</p>
+              <div class="tags"><span>3D</span><span>Exploring</span><span>Islands</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="undying/index.html" data-tags="3d adventure">
+            <div class="thumb"><img src="images/undying.jpg" alt="The Undying Lands" loading="lazy"></div>
+            <div class="card-body">
+              <h3>The Undying Lands</h3>
+              <p>A 16-bit adventure with quests, friends to help and a whole island to explore.</p>
+              <div class="tags"><span>3D</span><span>Adventure</span><span>Story</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="carpet.html" data-tags="3d">
+            <div class="thumb"><img src="images/carpet.jpg" alt="Carpet People" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Carpet People</h3>
+              <p>Collect crumbs and dodge dust bunnies and Mouls across 10 levels, then explore Free Play.</p>
+              <div class="tags"><span>3D</span><span>Levels</span><span>Characters</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="rps.html" data-tags="classic">
+            <div class="thumb"><img src="images/rps.jpg" alt="Rock, Paper, Scissors" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Rock, Paper, Scissors</h3>
+              <p>The classic game against the computer. Can you beat it?</p>
+              <div class="tags"><span>Classic</span><span>Quick</span></div>
+            </div>
+          </a>
+
+          <a class="card" href="guess.html" data-tags="classic">
+            <div class="thumb"><img src="images/guess.jpg" alt="Guess the Number" loading="lazy"></div>
+            <div class="card-body">
+              <h3>Guess the Number</h3>
+              <p>Find the secret number between 1 and 100 in as few guesses as you can.</p>
+              <div class="tags"><span>Classic</span><span>Puzzle</span></div>
+            </div>
+          </a>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Built with HTML, CSS and JavaScript · 3D games use Three.js and need the internet</p>
+    </footer>
+
+    <script>
+      // The filter buttons: show only the games with that tag
+      const filters = document.querySelectorAll(".filter");
+      const cards = document.querySelectorAll(".card");
+
+      for (const button of filters) {
+        button.addEventListener("click", function () {
+          for (const other of filters) other.classList.remove("active");
+          button.classList.add("active");
+          const tag = button.dataset.filter;
+          for (const card of cards) {
+            const show = tag === "all" || card.dataset.tags.split(" ").includes(tag);
+            card.hidden = !show;
+          }
+        });
+      }
+    </script>
+  </body>
+</html>

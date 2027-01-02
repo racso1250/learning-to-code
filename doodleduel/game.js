@@ -1465,6 +1465,7 @@ function showResult() {
         <p>Thanks for playing! You can start a new tournament with the same weapon.</p>
         <div><button id="again" class="big">Play again</button><button id="redraw">Draw something new</button></div>`;
       game.round = 0;
+      try { localStorage.setItem("academy-doodleduel", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
       save();
       box.innerHTML = html;
       box.hidden = false;

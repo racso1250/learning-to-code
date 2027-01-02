@@ -495,6 +495,7 @@ function update(dt) {
   // Out through the gate!
   if (player.y < TILE * 2.5 && state.keys.length >= 6) {
     playing = false;
+    try { localStorage.setItem("academy-forest", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
     localStorage.removeItem(SAVE_NAME);
     if (document.pointerLockElement) document.exitPointerLock();
     return showCard(["You run through the gate and do not look back.", "Behind you, the trees close over the path.", "You are out of Nightwood. You are safe.", "THE END. (Probably.)"], function () {

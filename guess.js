@@ -28,6 +28,7 @@ function checkGuess() {
     message.textContent = "You got it! The number was " + secretNumber + "!";
     guessButton.disabled = true;
     playAgainButton.hidden = false;
+    rememberWin();
   } else if (guess < secretNumber) {
     message.textContent = guess + " is too low! Try higher.";
   } else {
@@ -62,3 +63,13 @@ input.addEventListener("keydown", function (event) {
 
 // Run playAgain when the Play again button is clicked
 playAgainButton.addEventListener("click", playAgain);
+
+// Tell the Game Academy about a win, so it can pay you when you go back
+function rememberWin() {
+  try {
+    const wins = JSON.parse(localStorage.getItem("academy-quick")) || {};
+    wins.guess = (wins.guess || 0) + 1;
+    wins.guessBest = Math.min(wins.guessBest || 99, guesses);
+    localStorage.setItem("academy-quick", JSON.stringify(wins));
+  } catch (error) { /* storage is switched off: never mind */ }
+}

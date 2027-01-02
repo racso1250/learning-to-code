@@ -526,6 +526,7 @@ function stage(dt) {
     if (stageTime > 7.6) {
       mode = "won";
       sound(playJingle);
+      try { localStorage.setItem("academy-rara", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
       try { localStorage.removeItem(SAVE); } catch (problem) { /* never mind */ }
       el("won").hidden = false;
     }

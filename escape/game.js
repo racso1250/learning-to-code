@@ -652,6 +652,7 @@ function win() {
   el("won").hidden = false;
   mode = "won";
   if (document.exitPointerLock) document.exitPointerLock();
+  try { localStorage.setItem("academy-escape", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
   try { localStorage.removeItem(SAVE); } catch (problem) { /* never mind */ }
 }
 

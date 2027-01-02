@@ -517,6 +517,7 @@ function win() {
   state.won = true;
   sound(playJingle);
   checkGoals();
+  try { localStorage.setItem("academy-campers", '{"won":1}'); } catch (e) { /* never mind */ } // tells the Game Academy you won
   try { localStorage.removeItem(SAVE); } catch (problem) { /* never mind */ }
   el("won-text").textContent = "The ferry bumps against the pier, and six campers and one small dinosaur tumble aboard. Behind you the T. rex roars at the sea. It took you " + Math.round(state.time / 60) + " minutes to cross the island. The captain looks at Bonk. Bonk looks at the captain. 'He's with us,' says Ren.";
   el("won").hidden = false;

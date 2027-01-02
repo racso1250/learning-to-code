@@ -57,6 +57,8 @@ function play(playerMove) {
     message.textContent = "It's a draw!";
   }
 
+  rememberRound(winner);
+
   score.textContent = "You: " + playerScore + "   Computer: " + computerScore;
 }
 
@@ -72,3 +74,19 @@ document.getElementById("paper-button").addEventListener("click", function () {
 document.getElementById("scissors-button").addEventListener("click", function () {
   play("scissors");
 });
+
+// Tell the Game Academy about your wins, so it can pay you when you go back.
+// winsInARow goes back to 0 when the computer wins (a draw doesn't spoil it)
+let winsInARow = 0;
+
+function rememberRound(winner) {
+  if (winner === "computer") winsInARow = 0;
+  if (winner !== "player") return;
+  winsInARow = winsInARow + 1;
+  try {
+    const wins = JSON.parse(localStorage.getItem("academy-quick")) || {};
+    wins.rps = (wins.rps || 0) + 1;
+    wins.rpsRow = Math.max(wins.rpsRow || 0, winsInARow);
+    localStorage.setItem("academy-quick", JSON.stringify(wins));
+  } catch (error) { /* storage is switched off: never mind */ }
+}
